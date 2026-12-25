@@ -27,3 +27,7 @@
 - Starting totals can have four digits, but the leaderboard's columns are only wide enough for three.
 - Known gap: if a player was deleted at the moment someone put them in a game, their leaderboard row opens nothing.
 - For ticket 17: what ticket 11 calls `countedGames` is now `listCountedGames` in `src/session/groupSession.ts`. Every leaderboard, including date ranges, uses it.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app. Starting totals, a player's record and a date range were checked there in a desktop browser, and the test group was deleted. Nothing has been tried on a real phone.
