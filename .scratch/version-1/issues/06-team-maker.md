@@ -19,7 +19,7 @@
 
 ## Comments
 
-**2026-12-25: built, not published yet**
+**2026-12-25: published**
 
 - Checked with both kinds of test, and in a desktop browser at phone size against the local emulators.
 - Choosing who's here again starts with everyone on the current teams ticked, and the same number of teams. Nothing clears this, so at the next meetup people who aren't there must be unticked.
@@ -28,3 +28,4 @@
 - The teams are saved as a whole. If two people move players at the same moment, the last move to reach the database wins and the other is undone.
 - The access rules check who may change the teams and that there are at least 2, but not that everyone listed is a player on one team only. The group session checks that.
 - "Teams" is now the main button on the group's screen, in place of "Invite friends".
+- Live at https://sybowl-650fe.web.app. Adding players from the attendance list, making teams, moving a player, reshuffling and reloading were checked there from one sign-in. The test group was deleted. Two phones at once were checked only by the automated tests, and nothing has been tried on a real phone.
