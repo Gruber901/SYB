@@ -24,3 +24,7 @@
 - An edit made without signal is refused if the game was deleted before the edit arrived, and that person is told. Restoring the game brings it back without that edit.
 - If another phone deletes a game while it is being edited, the edit closes and History is shown, without saying why.
 - The access rules changed, so publishing must include them. `npm run deploy` does.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app, with the new access rules. Deleting a game, restoring it and reloading were checked there from one sign-in, and the test group was deleted. Opening without signal wasn't checked: the service worker is unchanged and is served, but the browser used couldn't register it.
