@@ -4,7 +4,7 @@
 
 **Blocked by:** 11 (All-time leaderboard)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 50, 51, 52, 54
 
@@ -40,3 +40,7 @@
 **2026-12-25: date fields that fit an iPhone, published**
 
 - Live at https://sybowl-650fe.web.app. The live script is identical to the local build and the page opens. The new date fields have not been seen on a real iPhone yet.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner, who confirmed that the date fields fit on their iPhone. Starting totals and the player page weren't reported from a real phone, so ticket 23 should cover them.
