@@ -39,3 +39,7 @@
 - An iPhone keeps the home screen app's data apart from Safari's, and links open in Safari. So "Create a group" now also has a field to paste an invite link.
 - Known gap: if the app was closed before a change was sent, and the database then refuses it, the change is undone without a message. Firestore doesn't report those.
 - The home screen icon is a simple bracket drawn for this ticket. The browser tab still has Expo's.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app. Checked there from one sign-in in headless Edge: the app opened with no network, a game recorded that way was sent after reopening with a connection, and the test group was deleted. Two phones at once were checked only by the automated tests.
