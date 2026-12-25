@@ -1,0 +1,16 @@
+# 05: Reset invites and remove members
+
+**What to build:** Any member can reset the invite so old links stop working, without affecting people already in. The creator can remove a member's access. Removing someone also resets the invite, so they can't rejoin with the current link. This last rule was agreed when the tickets were approved and is not in the spec.
+
+**Blocked by:** 04 (Join by invite link or QR code)
+
+**Status:** ready-for-agent
+
+**Spec:** `docs/specs/version-1.md`, user stories 18, 19, 20
+
+- [ ] Any member can reset the invite; the old link and QR code are then refused
+- [ ] Existing members keep access after a reset
+- [ ] Only the creator can remove a member's access; the removed member can no longer read or change the group
+- [ ] Removing a member resets the invite in the same change, and the creator is told a new link is needed
+- [ ] Removing a member's access keeps their player and record
+- [ ] Emulator tests cover the old code, a removed member trying to read, write and rejoin with the old link, and other members being refused creator-only actions

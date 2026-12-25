@@ -1,0 +1,15 @@
+# 22: Touchdown totals
+
+**What to build:** The player page shows long-term totals for touchdowns as quarterback and touchdowns caught, across all bowls.
+
+**Blocked by:** 12 (Date ranges, starting totals and player page), 19 (Overtime)
+
+**Status:** ready-for-agent
+
+**Spec:** `docs/specs/version-1.md`, user stories 54, 92
+
+- [ ] The player page shows touchdowns as quarterback and touchdowns caught
+- [ ] Touchdowns marked "No catch" count for the quarterback and nobody else
+- [ ] Overtime touchdowns count
+- [ ] Totals are calculated from drives, and drives in deleted matchups don't count
+- [ ] Group session tests cover regulation, overtime, "No catch" and deleted matchups
