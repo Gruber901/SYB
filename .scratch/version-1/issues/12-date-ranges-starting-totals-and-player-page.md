@@ -31,3 +31,8 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app. Starting totals, a player's record and a date range were checked there in a desktop browser, and the test group was deleted. Nothing has been tried on a real phone.
+
+**2026-12-25: date fields that fit an iPhone, built, not published**
+
+- On the owner's iPhone, "From" and "To" overlapped and ran off the screen, because iPhones add a date field's own border and padding to its width. They are now on a box around the field. The date on the game screen uses the same field, so it changes too.
+- Checked in a desktop browser at 402 and 375 points wide, also with the browser made to add padding and border to the width.

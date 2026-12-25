@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { shared } from './style';
 
@@ -14,24 +14,36 @@ export function DateField({ label, value, onChange }: DateFieldProps) {
   return (
     <View style={{ gap: 8 }}>
       <Text style={shared.heading}>{label}</Text>
-      <input
-        type="date"
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        style={inputStyle}
-      />
+      <View style={boxStyle}>
+        <input
+          type="date"
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          style={inputStyle}
+        />
+      </View>
     </View>
   );
 }
 
+// Together these match `shared.input`, which only React Native's own fields can use.
+// The border and padding are on a box around the field, because iPhones add a date
+// field's own to its width, which pushes it off the screen.
+const { fontSize, color, ...boxStyle } = shared.input;
+
 const inputStyle = {
-  // Matches `shared.input`, which only React Native's own fields can use.
-  ...StyleSheet.flatten(shared.input),
+  appearance: 'none',
   boxSizing: 'border-box',
   width: '100%',
   minWidth: 0,
-  padding: '0 12px',
-  borderStyle: 'solid',
+  // Fills the box inside its border, so that all of its height can be tapped.
+  height: 45,
+  margin: 0,
+  padding: 0,
+  border: 0,
+  backgroundColor: 'transparent',
+  fontSize,
+  color,
   fontFamily: 'system-ui, sans-serif',
 } as const;
