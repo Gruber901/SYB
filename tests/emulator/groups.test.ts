@@ -146,7 +146,8 @@ async function connectMember(creator: Storage, groupId: string) {
   const { storage, statusOfReading } = connectPhone();
   const userId = await storage.signIn();
   const playerId = `player-of-${userId}`;
-  // Like a player saved before hiding existed, this one has no `hidden` field.
+  // Like a player saved before hiding and starting totals existed, this one has
+  // neither field.
   await saveAsOwner(`groups/${groupId}/players/${playerId}`, {
     kind: 'player',
     id: playerId,
@@ -239,7 +240,15 @@ test.concurrent('someone outside the group cannot add themselves or change it', 
 
   await expect(
     outsider.write([
-      { ...fields, kind: 'player', id: 'p', groupId, name: 'Outsider', hidden: false },
+      {
+        ...fields,
+        kind: 'player',
+        id: 'p',
+        groupId,
+        name: 'Outsider',
+        hidden: false,
+        startingTotals: { wins: 0, losses: 0, ties: 0 },
+      },
       { ...fields, kind: 'member', id: outsiderId, groupId, playerId: 'p' },
     ]),
   ).rejects.toMatchObject(refused);
@@ -337,6 +346,11 @@ test.concurrent('the access rules refuse changes that would break a player', asy
     { ...change, name: '' },
     { ...change, name: 'x'.repeat(41) },
     { ...change, hidden: 'yes' },
+    { ...change, startingTotals: { wins: -1, losses: 0, ties: 0 } },
+    { ...change, startingTotals: { wins: 1, losses: 1.5, ties: 0 } },
+    { ...change, startingTotals: { wins: 1, losses: 0 } },
+    { ...change, startingTotals: { wins: 1, losses: 0, ties: 0, draws: 1 } },
+    { ...change, startingTotals: null },
     { ...change, id: 'another' },
     { ...change, name: 'Sam', updatedBy: 'someone-else' },
   ];
@@ -345,6 +359,36 @@ test.concurrent('the access rules refuse changes that would break a player', asy
       storage.update(players[0], changes as Partial<PlayerRecord>),
     ).rejects.toMatchObject(refused);
   }
+});
+
+test.concurrent('starting totals reach the other phones, and protect the player', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { storage: memberStorage, userId, session: member } = await connectMember(
+    storage,
+    groupId,
+  );
+  const patId = await member.addPlayer('Pat');
+
+  // Alex was saved before starting totals existed, and Pat after.
+  for (const { id } of (await until(member, 'group')).group.players) {
+    await member.setStartingTotals(id, { wins: 3, losses: 1, ties: 0 });
+  }
+
+  const { leaderboard } = await untilGroup(
+    creator,
+    ({ group }) => group.leaderboard.length === 3,
+  );
+  expect(leaderboard.map(({ player, wins, gamesPlayed }) => [player.name, wins, gamesPlayed]))
+    .toEqual([['Alex', 3, 4], ['Pat', 3, 4], ['Sam', 3, 4]]);
+
+  // As from a phone that hasn't heard of the starting totals yet.
+  const { players } = await readGroup(memberStorage, groupId);
+  const pat = players.find(({ id }) => id === patId)!;
+  await expect(
+    memberStorage.updateNow(pat, { deleted: true, updatedAt: 2, updatedBy: userId }),
+  ).rejects.toMatchObject({ code: 'permission-denied' });
 });
 
 test.concurrent('a friend joins with the current code and both phones update live', async () => {
@@ -396,7 +440,14 @@ test.concurrent('a guest can read only the group and its players, and only add t
   const { storage: guest, firestore } = connectPhone();
   const guestId = await guest.signIn();
   const fields = { createdAt: 1, updatedAt: 1, updatedBy: guestId, deleted: false };
-  const player = { ...fields, kind: 'player', groupId, name: 'Alex', hidden: false } as const;
+  const player = {
+    ...fields,
+    kind: 'player',
+    groupId,
+    name: 'Alex',
+    hidden: false,
+    startingTotals: { wins: 0, losses: 0, ties: 0 },
+  } as const;
   const member = { ...fields, kind: 'member', id: guestId, groupId } as const;
   const pass = { ...fields, kind: 'guest', id: guestId, groupId, code } as const;
   const refused = { code: 'permission-denied' };

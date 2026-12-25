@@ -31,9 +31,22 @@ export function isCalendarDate(date: string): boolean {
   return !Number.isNaN(time.getTime()) && time.toISOString().startsWith(date);
 }
 
+/** Calendar dates, such as "2026-12-25". Both are part of the range. */
+export type DateRange = { from: string; to: string };
+
+export function isWithin(date: string, { from, to }: DateRange): boolean {
+  // Written this way, dates sort as text.
+  return from <= date && date <= to;
+}
+
 /** Whether both sides have whole numbers of points, from 0 up. */
 export function isValidScore({ a, b }: Score): boolean {
-  return [a, b].every((points) => Number.isSafeInteger(points) && points >= 0);
+  return [a, b].every(isCount);
+}
+
+/** Whether `value` is a whole number from 0 up. */
+export function isCount(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
 }
 
 /** Whether both sides have someone, and nobody is listed twice. */

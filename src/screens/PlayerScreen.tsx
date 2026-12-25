@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
-import type { GroupSession, PlayerView } from '../session/groupSession';
+import {
+  type GroupSession,
+  hasStartingTotals,
+  type LeaderboardRow,
+  type PlayerView,
+  type StartingTotals,
+} from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { NameField } from './NameField';
@@ -13,13 +19,19 @@ type PlayerScreenProps = {
   session: GroupSession;
   player: PlayerView;
   isHidden: boolean;
+  /** For all time. Missing until the player has a game or starting totals. */
+  record?: LeaderboardRow;
+  onEditStartingTotals: () => void;
   onDone: () => void;
 };
 
-export function PlayerScreen({ session, player, isHidden, onDone }: PlayerScreenProps) {
+/** Shows a player's record, and changes what the group keeps about them. */
+export function PlayerScreen(props: PlayerScreenProps) {
+  const { session, player, isHidden, record, onEditStartingTotals, onDone } = props;
   const [name, setName] = useState(player.name);
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
+  const hasTotals = hasStartingTotals(player.startingTotals);
   const canRename =
     !saving.isSaving && name.trim() !== '' && name.trim() !== player.name;
 
@@ -51,6 +63,30 @@ export function PlayerScreen({ session, player, isHidden, onDone }: PlayerScreen
         <Text role="heading" style={shared.title}>
           {player.name}
         </Text>
+        <View>
+          <Text style={shared.heading}>All-time record</Text>
+          {record ? (
+            <>
+              <Text style={shared.body}>{describeResults(record)}</Text>
+              <Text style={shared.body}>
+                {record.winPercentage.toFixed(1)}% wins in {count(record.gamesPlayed, 'game')}
+              </Text>
+              <Text style={shared.body}>Rank {record.rank} on the leaderboard</Text>
+            </>
+          ) : (
+            <Text style={shared.body}>No games yet.</Text>
+          )}
+          {hasTotals && (
+            <Text style={shared.body}>
+              Includes starting totals: {describeResults(player.startingTotals)}
+            </Text>
+          )}
+        </View>
+        <Button
+          label={hasTotals ? 'Change starting totals' : 'Add starting totals'}
+          look="plain"
+          onPress={onEditStartingTotals}
+        />
         <NameField
           label="Name"
           value={name}
@@ -98,12 +134,13 @@ export function PlayerScreen({ session, player, isHidden, onDone }: PlayerScreen
           />
         ) : (
           <Text style={shared.body}>
-            Players with a phone linked or games, even deleted ones, can’t be deleted.
+            Players with a phone linked, starting totals or games, even deleted ones, can’t
+            be deleted.
           </Text>
         )}
       </ScrollView>
       <SavingProblem saving={saving} failure="The change wasn’t saved." />
-      <Button label="Back to players" look="plain" onPress={onDone} />
+      <Button label="Back" look="plain" onPress={onDone} />
       <Button
         label={saving.isSaving ? 'Saving…' : 'Save name'}
         disabled={!canRename}
@@ -111,4 +148,13 @@ export function PlayerScreen({ session, player, isHidden, onDone }: PlayerScreen
       />
     </View>
   );
+}
+
+function describeResults({ wins, losses, ties }: StartingTotals): string {
+  return [count(wins, 'win'), count(losses, 'loss', 'losses'), count(ties, 'tie')].join(', ');
+}
+
+/** Such as "1 win" or "2 wins". */
+function count(amount: number, one: string, many = `${one}s`): string {
+  return `${amount} ${amount === 1 ? one : many}`;
 }

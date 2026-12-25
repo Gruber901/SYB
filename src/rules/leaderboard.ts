@@ -1,4 +1,16 @@
-import { bothSides, type GameResult, type Sides } from './games';
+import {
+  bothSides,
+  type DateRange,
+  type GameResult,
+  isCount,
+  isWithin,
+  type Sides,
+} from './games';
+
+/** Results from before the app, which have no dates. */
+export type StartingTotals = { wins: number; losses: number; ties: number };
+
+export const NO_STARTING_TOTALS: StartingTotals = { wins: 0, losses: 0, ties: 0 };
 
 /** A player's record, and where it puts them among the others. */
 export type Standing<Player> = {
@@ -16,18 +28,28 @@ type Results = {
   winPercentage: number;
 };
 
-type FinishedGame = { sides: Sides<string[]>; result: GameResult };
+type FinishedGame = { date: string; sides: Sides<string[]>; result: GameResult };
 
 /**
- * Ranks the players who have a game by wins, then win percentage. Players equal on
- * both share a rank, and stay in the order given.
+ * Ranks the players who have a record by wins, then win percentage. Players equal on
+ * both share a rank, and stay in the order given. With a range, only games played
+ * in it count. Without one, starting totals count too.
  */
-export function rankPlayers<Player extends { id: string }>(
+export function rankPlayers<Player extends { id: string; startingTotals: StartingTotals }>(
   players: Player[],
   games: FinishedGame[],
+  range?: DateRange,
 ): Standing<Player>[] {
+  const counted = range ? games.filter(({ date }) => isWithin(date, range)) : games;
   const ordered = players
-    .map((player) => ({ player, ...countResults(player.id, games) }))
+    .map((player) => ({
+      player,
+      ...countResults(
+        player.id,
+        counted,
+        range ? NO_STARTING_TOTALS : player.startingTotals,
+      ),
+    }))
     .filter(({ gamesPlayed }) => gamesPlayed > 0)
     .sort(byBest);
   return ordered.map((standing) => ({
@@ -37,20 +59,35 @@ export function rankPlayers<Player extends { id: string }>(
   }));
 }
 
+export function areValidStartingTotals({ wins, losses, ties }: StartingTotals): boolean {
+  return [wins, losses, ties].every(isCount);
+}
+
+export function hasStartingTotals({ wins, losses, ties }: StartingTotals): boolean {
+  return wins + losses + ties > 0;
+}
+
 function byBest(a: Results, b: Results): number {
   return b.wins - a.wins || b.winPercentage - a.winPercentage;
 }
 
-function countResults(playerId: string, games: FinishedGame[]): Results {
+function countResults(
+  playerId: string,
+  games: FinishedGame[],
+  starting: StartingTotals,
+): Results {
   const played = games.filter(({ sides }) => bothSides(sides).includes(playerId));
-  const ties = played.filter(({ result }) => result === 'tie').length;
-  const wins = played.filter(
+  const tiedGames = played.filter(({ result }) => result === 'tie').length;
+  const wonGames = played.filter(
     ({ sides, result }) => result !== 'tie' && sides[result].includes(playerId),
   ).length;
-  const gamesPlayed = played.length;
+  const wins = starting.wins + wonGames;
+  const losses = starting.losses + played.length - wonGames - tiedGames;
+  const ties = starting.ties + tiedGames;
+  const gamesPlayed = wins + losses + ties;
   return {
     wins,
-    losses: gamesPlayed - wins - ties,
+    losses,
     ties,
     gamesPlayed,
     winPercentage: (100 * (wins + ties / 2)) / gamesPlayed,

@@ -122,16 +122,40 @@ service cloud.firestore {
         allow create: if (isCreatingGroup(groupId)
             || canChangeGroup(groupId)
             || isJoiningAs(groupId, playerId))
-          && isNewRecord('player', playerId, ['groupId', 'name', 'hidden'])
+          && isNewRecord('player', playerId, ['groupId', 'name', 'hidden', 'startingTotals'])
           && request.resource.data.groupId == groupId
           && request.resource.data.hidden == false
+          && hasValidStartingTotals()
           && hasValidName();
         // That a player with games or a phone linked can't be deleted is
         // checked in the group session, because rules can't search for those.
         allow update: if canChangeGroup(groupId)
-          && isChangeTo(['name', 'hidden'])
+          && isChangeTo(['name', 'hidden', 'startingTotals'])
           && request.resource.data.get('hidden', false) is bool
+          && hasValidStartingTotals()
+          && (request.resource.data.deleted == false || startingTotals() == noTotals())
           && hasValidName();
+
+        function noTotals() {
+          return { 'wins': 0, 'losses': 0, 'ties': 0 };
+        }
+
+        // Players saved before starting totals existed have none.
+        function startingTotals() {
+          return request.resource.data.get('startingTotals', noTotals());
+        }
+
+        function hasValidStartingTotals() {
+          let totals = startingTotals();
+          return totals is map
+            && totals.keys().hasOnly(['wins', 'losses', 'ties'])
+            && totals.wins is int
+            && totals.losses is int
+            && totals.ties is int
+            && totals.wins >= 0
+            && totals.losses >= 0
+            && totals.ties >= 0;
+        }
       }
 
       // That everyone listed is a player is checked in the group session, because

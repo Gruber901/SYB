@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import {
+  Pressable,
   ScrollView,
   type StyleProp,
   StyleSheet,
@@ -8,26 +9,54 @@ import {
   View,
 } from 'react-native';
 
-import type { LeaderboardRow } from '../session/groupSession';
+import type {
+  DateRange,
+  GroupSession,
+  GroupView,
+  LeaderboardRow,
+} from '../session/groupSession';
 import { Button } from './Button';
+import { ButtonPair } from './ButtonPair';
+import { Choice } from './Choice';
+import { DateField } from './DateField';
 import { colors, shared } from './style';
 
+/**
+ * What the leaderboard covers. The dates are kept while they aren't used. One is
+ * missing until it is changed, and empty while it is incomplete.
+ */
+export type Period = { isAllTime: boolean } & Partial<DateRange>;
+
 type LeaderboardScreenProps = {
-  /** The best first. */
-  leaderboard: LeaderboardRow[];
+  session: GroupSession;
+  group: GroupView;
+  period: Period;
+  onChangePeriod: (period: Period) => void;
+  onOpenPlayer: (playerId: string) => void;
   onBack: () => void;
 };
 
-/** Shows everyone's record from the games that count. */
-export function LeaderboardScreen({ leaderboard, onBack }: LeaderboardScreenProps) {
+/** Shows everyone's record from the games that count, for all time or between two dates. */
+export function LeaderboardScreen(props: LeaderboardScreenProps) {
+  const { session, group, period, onChangePeriod, onOpenPlayer, onBack } = props;
+  const { isAllTime } = period;
+  // This year so far, unless changed. Worked out here, so that an app left open
+  // overnight includes the new day.
+  const today = session.today();
+  const range = { from: period.from ?? `${today.slice(0, 4)}-01-01`, to: period.to ?? today };
+  const problem = isAllTime ? undefined : describeProblem(range);
+  const leaderboard = isAllTime ? group.leaderboard : session.leaderboardBetween(range);
+
   return (
     <View style={shared.screen}>
       <ScrollView contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           Leaderboard
         </Text>
-        {leaderboard.length === 0 ? (
-          <Text style={shared.body}>No games yet.</Text>
+        {problem || leaderboard.length === 0 ? (
+          <Text role="status" style={shared.body}>
+            {problem ?? (isAllTime ? 'No games yet.' : 'No games between these dates.')}
+          </Text>
         ) : (
           <View role="table" aria-label="Leaderboard">
             <View role="row" style={styles.row}>
@@ -40,14 +69,54 @@ export function LeaderboardScreen({ leaderboard, onBack }: LeaderboardScreenProp
               <Heading label="GP" spokenLabel="Games played" style={styles.count} />
             </View>
             {leaderboard.map((row) => (
-              <Row key={row.player.id} row={row} />
+              <Row key={row.player.id} row={row} onOpen={() => onOpenPlayer(row.player.id)} />
             ))}
           </View>
         )}
       </ScrollView>
+      {!isAllTime && (
+        <ButtonPair
+          left={
+            <DateField
+              label="From"
+              value={range.from}
+              onChange={(from) => onChangePeriod({ ...period, from })}
+            />
+          }
+          right={
+            <DateField
+              label="To"
+              value={range.to}
+              onChange={(to) => onChangePeriod({ ...period, to })}
+            />
+          }
+        />
+      )}
+      <ButtonPair
+        left={
+          <Choice
+            label="All time"
+            isChosen={isAllTime}
+            onPress={() => onChangePeriod({ ...period, isAllTime: true })}
+          />
+        }
+        right={
+          <Choice
+            label="Date range"
+            isChosen={!isAllTime}
+            onPress={() => onChangePeriod({ ...period, isAllTime: false })}
+          />
+        }
+      />
       <Button label="Back" look="plain" onPress={onBack} />
     </View>
   );
+}
+
+function describeProblem({ from, to }: DateRange): string | undefined {
+  if (from === '' || to === '') return 'Choose both dates.';
+  if (from > to) return 'The “From” date is after the “To” date.';
+  return undefined;
 }
 
 type HeadingProps = {
@@ -65,15 +134,20 @@ function Heading({ label, spokenLabel, style }: HeadingProps) {
   );
 }
 
-function Row({ row }: { row: LeaderboardRow }) {
+function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
   const { player, rank, wins, losses, ties, winPercentage, gamesPlayed } = row;
   return (
     <View role="row" style={styles.row}>
       <Cell style={styles.rank}>{rank}</Cell>
-      <Cell style={[styles.name, styles.strong]}>
-        {player.name}
-        {player.isYou && ' (you)'}
-      </Cell>
+      <View role="cell" style={[styles.name, styles.unpositioned]}>
+        <Pressable role="button" onPress={onOpen} style={styles.unpositioned}>
+          <Text style={[styles.cell, styles.strong]}>
+            {player.name}
+            {player.isYou && ' (you)'}
+          </Text>
+          <View style={StyleSheet.absoluteFill} />
+        </Pressable>
+      </View>
       <Cell style={[styles.count, styles.strong]}>{wins}</Cell>
       <Cell style={styles.count}>{losses}</Cell>
       <Cell style={styles.count}>{ties}</Cell>
@@ -104,6 +178,9 @@ const styles = StyleSheet.create({
   heading: { fontSize: 15, fontWeight: '700', color: colors.text },
   cell: { fontSize: 17, color: colors.text, fontVariant: ['tabular-nums'] },
   strong: { fontWeight: '700' },
+  // Lets what fills the button spread over the whole row, above the other cells, so
+  // that the row can be tapped anywhere.
+  unpositioned: { position: 'static', zIndex: 1 },
   rank: { width: 24 },
   // Wide enough for three digits in an iPhone's font, which is wider than most.
   count: { width: 34, textAlign: 'right' },

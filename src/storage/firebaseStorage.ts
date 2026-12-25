@@ -17,6 +17,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
+import { NO_STARTING_TOTALS } from '../rules/leaderboard';
 import type {
   CurrentTeamsRecord,
   GameRecord,
@@ -116,8 +117,14 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         // Every group has a player. Without signal, none only means that the group
         // was never loaded on this phone, and the rest of it is missing too.
         if (players.length === 0) return;
-        // Players saved before hiding existed have no `hidden` field.
-        onData(players.map((player) => ({ ...player, hidden: player.hidden ?? false })));
+        // Players saved before hiding or starting totals existed lack those fields.
+        onData(
+          players.map((player) => ({
+            ...player,
+            hidden: player.hidden ?? false,
+            startingTotals: player.startingTotals ?? NO_STARTING_TOTALS,
+          })),
+        );
       },
       onError,
     );

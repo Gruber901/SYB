@@ -4,13 +4,26 @@
 
 **Blocked by:** 11 (All-time leaderboard)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 50, 51, 52, 54
 
-- [ ] The leaderboard can show all time or a date range, and ranges include both end dates
-- [ ] Players with no games in the chosen period are not listed
-- [ ] Any member can enter a player's starting wins, losses and ties
-- [ ] Starting totals count only in "All time", including in win percentage and games played; a player with only starting totals is listed there
-- [ ] A player page shows that player's record and opens from the leaderboard
-- [ ] Group session tests cover date range edges, starting totals in and out of "All time", and hidden players
+- [x] The leaderboard can show all time or a date range, and ranges include both end dates
+- [x] Players with no games in the chosen period are not listed
+- [x] Any member can enter a player's starting wins, losses and ties
+- [x] Starting totals count only in "All time", including in win percentage and games played; a player with only starting totals is listed there
+- [x] A player page shows that player's record and opens from the leaderboard
+- [x] Group session tests cover date range edges, starting totals in and out of "All time", and hidden players
+
+## Comments
+
+**2026-12-25: built, not published**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Nothing has been tried on a real phone.
+- The player page is the screen that already opened from the player list, with the all-time record and rank added. It shows the all-time record even when opened from a date range.
+- A date range starts as January 1 to today.
+- A player with starting totals can't be deleted until they are set back to 0, so that a record isn't lost. The access rules check this too.
+- The access rules changed, so they must be published together with the site. `npm run deploy` does both.
+- Starting totals can have four digits, but the leaderboard's columns are only wide enough for three.
+- Known gap: if a player was deleted at the moment someone put them in a game, their leaderboard row opens nothing.
+- For ticket 17: what ticket 11 calls `countedGames` is now `listCountedGames` in `src/session/groupSession.ts`. Every leaderboard, including date ranges, uses it.

@@ -1,4 +1,5 @@
 import type { GameResult, Score, Sides } from '../rules/games';
+import type { StartingTotals } from '../rules/leaderboard';
 
 /** Fields every stored record has. Times are milliseconds since 1970. */
 export type RecordFields = {
@@ -23,6 +24,8 @@ export type PlayerRecord = RecordFields & {
   name: string;
   /** Whether the player is left out of attendance and active lists. */
   hidden: boolean;
+  /** Kept as one field, so that all three change together. */
+  startingTotals: StartingTotals;
 };
 
 /** A member's `id` is their sign-in ID, so a person has one per group. */

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   bothSides,
@@ -19,6 +19,7 @@ import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
+import { NumberInput } from './NumberInput';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -92,8 +93,8 @@ export function GameScreen(props: GameScreenProps) {
     setSideOf((all) => ({ ...all, [playerId]: all[playerId] === side ? undefined : side }));
   }
 
-  function enterPoints(side: SideKey, text: string) {
-    const entered = { ...points, [side]: text.replace(/\D/g, '') };
+  function enterPoints(side: SideKey, digits: string) {
+    const entered = { ...points, [side]: digits };
     setPoints(entered);
     // So that clearing the score leaves the winner it last gave.
     const enteredScore = readScore(entered);
@@ -128,14 +129,10 @@ export function GameScreen(props: GameScreenProps) {
   const pointsField = (side: SideKey, label: string) => (
     <View style={styles.third}>
       <Text style={shared.body}>{label}</Text>
-      <TextInput
-        aria-label={`${label} score`}
-        style={shared.input}
-        inputMode="numeric"
-        maxLength={4}
-        autoComplete="off"
+      <NumberInput
+        accessibleLabel={`${label} score`}
         value={points[side]}
-        onChangeText={(text) => enterPoints(side, text)}
+        onChange={(digits) => enterPoints(side, digits)}
       />
     </View>
   );

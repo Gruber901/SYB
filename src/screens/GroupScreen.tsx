@@ -18,11 +18,12 @@ import { GameScreen } from './GameScreen';
 import { GroupsScreen } from './GroupsScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
-import { LeaderboardScreen } from './LeaderboardScreen';
+import { LeaderboardScreen, type Period } from './LeaderboardScreen';
 import { ListRow } from './ListRow';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
 import { RecentlyDeletedScreen } from './RecentlyDeletedScreen';
+import { StartingTotalsScreen } from './StartingTotalsScreen';
 import { shared } from './style';
 import { TeamsScreen } from './TeamsScreen';
 
@@ -52,10 +53,16 @@ type Place =
   | { name: 'new-game'; cameFrom: 'teams' | 'pick-teams'; teams: Sides<TeamView> }
   | { name: 'game'; gameId: string }
   | { name: 'attendance'; startsOver: boolean }
-  | { name: 'player'; playerId: string };
+  | {
+      name: 'player' | 'starting-totals';
+      playerId: string;
+      cameFrom: 'players' | 'leaderboard';
+    };
 
 export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const [place, setPlace] = useState<Place>({ name: 'players' });
+  // Kept here, so that coming back from a player shows the same leaderboard.
+  const [period, setPeriod] = useState<Period>({ isAllTime: true });
   const goToPlayers = () => setPlace({ name: 'players' });
   const goToTeams = () => setPlace({ name: 'teams' });
   const goToAttendance = () => setPlace({ name: 'attendance', startsOver: false });
@@ -151,7 +158,18 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     return null;
   }
   if (place.name === 'leaderboard') {
-    return <LeaderboardScreen leaderboard={group.leaderboard} onBack={goToPlayers} />;
+    return (
+      <LeaderboardScreen
+        session={session}
+        group={group}
+        period={period}
+        onChangePeriod={setPeriod}
+        onOpenPlayer={(playerId) =>
+          setPlace({ name: 'player', playerId, cameFrom: 'leaderboard' })
+        }
+        onBack={goToPlayers}
+      />
+    );
   }
   if (place.name === 'recently-deleted') {
     return (
@@ -175,21 +193,34 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       />
     );
   }
-  if (place.name === 'player') {
+  if (place.name === 'player' || place.name === 'starting-totals') {
     const isSelected = ({ id }: PlayerView) => id === place.playerId;
     const hiddenPlayer = group.hiddenPlayers.find(isSelected);
     const player = hiddenPlayer ?? group.players.find(isSelected);
-    // Someone else may have deleted the player; then the list is shown instead.
+    if (player && place.name === 'starting-totals') {
+      return (
+        <StartingTotalsScreen
+          session={session}
+          player={player}
+          onDone={() => setPlace({ ...place, name: 'player' })}
+        />
+      );
+    }
     if (player) {
       return (
         <PlayerScreen
           session={session}
           player={player}
           isHidden={hiddenPlayer !== undefined}
-          onDone={goToPlayers}
+          record={group.leaderboard.find((row) => isSelected(row.player))}
+          onEditStartingTotals={() => setPlace({ ...place, name: 'starting-totals' })}
+          onDone={() => setPlace({ name: place.cameFrom })}
         />
       );
     }
+    // Someone else may have deleted the player.
+    setPlace({ name: place.cameFrom });
+    return null;
   }
 
   const row = (player: PlayerView) => (
@@ -197,7 +228,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       key={player.id}
       name={player.name}
       note={playerNote(player)}
-      onPress={() => setPlace({ name: 'player', playerId: player.id })}
+      onPress={() => setPlace({ name: 'player', playerId: player.id, cameFrom: 'players' })}
     />
   );
   return (

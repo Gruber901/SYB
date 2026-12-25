@@ -6,6 +6,7 @@ import {
   createGroupSession,
   type GameDetails,
   type LastGroup,
+  type LeaderboardRow,
   type SessionState,
 } from './groupSession';
 
@@ -139,6 +140,7 @@ test('a created group opens with its creator as a player', async () => {
           name: 'Sam',
           isYou: true,
           isCreator: true,
+          startingTotals: { wins: 0, losses: 0, ties: 0 },
           canDelete: false,
           canRemoveAccess: false,
         },
@@ -1164,11 +1166,11 @@ test('a player whose only game is deleted cannot be deleted, so it can be restor
   ]);
 });
 
+const withNames = (leaderboard: LeaderboardRow[]) =>
+  leaderboard.map(({ player, ...record }) => ({ name: player.name, ...record }));
+
 const leaderboardIn = (session: ReturnType<typeof openApp>) =>
-  groupIn(session).leaderboard.map(({ player, ...record }) => ({
-    name: player.name,
-    ...record,
-  }));
+  withNames(groupIn(session).leaderboard);
 
 /** Records games between two players, given as the outcome for the first of them. */
 async function recordResults(
@@ -1290,6 +1292,129 @@ test('a game counts for everyone on both sides, and correcting who played moves 
     { name: 'Sam', wins: 1, losses: 0 },
     { name: 'Pat', wins: 0, losses: 1 },
   ]);
+});
+
+/** Alex loses to Sam the day before and on both days of a weekend, and to Jo the day after. */
+async function openAppAroundWeekend() {
+  const opened = await openAppWithFourPlayers();
+  const { session, sam, alex, jo } = opened;
+  for (const date of ['2026-12-18', '2026-12-19', '2026-12-20']) {
+    await session.recordGame({ date, sides: { a: [sam], b: [alex] }, outcome: 'a' });
+  }
+  await session.recordGame({
+    date: '2026-12-21',
+    sides: { a: [jo], b: [alex] },
+    outcome: 'a',
+  });
+  return opened;
+}
+
+test('a date range counts games on both end dates, and none outside them', async () => {
+  const { session } = await openAppAroundWeekend();
+
+  const weekend = session.leaderboardBetween({ from: '2026-12-19', to: '2026-12-20' });
+
+  // Jo only played the day after, so isn't listed.
+  expect(withNames(weekend)).toEqual([
+    { name: 'Sam', rank: 1, wins: 2, losses: 0, ties: 0, gamesPlayed: 2, winPercentage: 100 },
+    { name: 'Alex', rank: 2, wins: 0, losses: 2, ties: 0, gamesPlayed: 2, winPercentage: 0 },
+  ]);
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Sam', wins: 3 },
+    { name: 'Jo', wins: 1 },
+    { name: 'Alex', gamesPlayed: 4 },
+  ]);
+});
+
+test('a date range can be one day, and lists nobody when it has no games', async () => {
+  const { session } = await openAppAroundWeekend();
+
+  const monday = session.leaderboardBetween({ from: '2026-12-21', to: '2026-12-21' });
+
+  expect(withNames(monday)).toMatchObject([{ name: 'Jo' }, { name: 'Alex' }]);
+  expect(session.leaderboardBetween({ from: '2026-12-22', to: '2026-12-31' })).toEqual([]);
+});
+
+test('a date range lists hidden players and leaves out deleted games', async () => {
+  const { session, jo } = await openAppAroundWeekend();
+  const range = { from: '2026-12-20', to: '2026-12-21' };
+  await session.hidePlayer(jo);
+  const sunday = groupIn(session).games.find(({ date }) => date === '2026-12-20')!;
+
+  await session.deleteGame(sunday.id);
+
+  expect(withNames(session.leaderboardBetween(range))).toMatchObject([
+    { name: 'Jo', wins: 1 },
+    { name: 'Alex', losses: 1 },
+  ]);
+});
+
+test('starting totals count in all time, but not in a date range', async () => {
+  const { session, sam, alex, jo } = await openAppWithFourPlayers();
+  await recordResults(session, sam, alex, ['a']);
+
+  await session.setStartingTotals(alex, { wins: 4, losses: 1, ties: 2 });
+  await session.setStartingTotals(jo, { wins: 0, losses: 3, ties: 0 });
+
+  // Alex also lost a game. Jo has only starting totals.
+  expect(leaderboardIn(session)).toEqual([
+    { name: 'Alex', rank: 1, wins: 4, losses: 2, ties: 2, gamesPlayed: 8, winPercentage: 62.5 },
+    { name: 'Sam', rank: 2, wins: 1, losses: 0, ties: 0, gamesPlayed: 1, winPercentage: 100 },
+    { name: 'Jo', rank: 3, wins: 0, losses: 3, ties: 0, gamesPlayed: 3, winPercentage: 0 },
+  ]);
+  const thatDay = session.leaderboardBetween({ from: '2026-12-25', to: '2026-12-25' });
+  expect(withNames(thatDay)).toEqual([
+    { name: 'Sam', rank: 1, wins: 1, losses: 0, ties: 0, gamesPlayed: 1, winPercentage: 100 },
+    { name: 'Alex', rank: 2, wins: 0, losses: 1, ties: 0, gamesPlayed: 1, winPercentage: 0 },
+  ]);
+});
+
+test('any member can enter starting totals, and correct them later', async () => {
+  const { session, friend, sam } = await openTwoPhones();
+
+  await friend.setStartingTotals(sam, { wins: 12, losses: 3, ties: 0 });
+  expect(playerNamed(session, 'Sam').startingTotals).toEqual({ wins: 12, losses: 3, ties: 0 });
+
+  await session.setStartingTotals(sam, { wins: 2, losses: 3, ties: 0 });
+  expect(leaderboardIn(friend)).toMatchObject([{ name: 'Sam', wins: 2, gamesPlayed: 5 }]);
+
+  await session.setStartingTotals(sam, { wins: 0, losses: 0, ties: 0 });
+  expect(leaderboardIn(friend)).toEqual([]);
+});
+
+test('a hidden player with starting totals is on the leaderboard', async () => {
+  const { session, alex } = await openAppWithFourPlayers();
+  await session.setStartingTotals(alex, { wins: 1, losses: 0, ties: 0 });
+
+  await session.hidePlayer(alex);
+
+  expect(leaderboardIn(session)).toMatchObject([{ name: 'Alex', wins: 1 }]);
+});
+
+test.each([
+  ['negative', -1],
+  ['not whole', 1.5],
+  ['not a number', NaN],
+])('starting totals are refused when one is %s', async (_, losses) => {
+  const { session, sam } = await openAppWithFourPlayers();
+
+  await expect(
+    session.setStartingTotals(sam, { wins: 1, losses, ties: 0 }),
+  ).rejects.toThrow();
+
+  expect(leaderboardIn(session)).toEqual([]);
+});
+
+test('a player with starting totals cannot be deleted until they are cleared', async () => {
+  const { session, alex } = await openAppWithFourPlayers();
+  await session.setStartingTotals(alex, { wins: 0, losses: 0, ties: 1 });
+  expect(playerNamed(session, 'Alex').canDelete).toBe(false);
+  await expect(session.deletePlayer(alex)).rejects.toThrow();
+
+  await session.setStartingTotals(alex, { wins: 0, losses: 0, ties: 0 });
+  await session.deletePlayer(alex);
+
+  expect(namesOf(groupIn(session).players)).toEqual(['Jo', 'Pat', 'Sam']);
 });
 
 test('a game can be deleted and restored without signal', async () => {

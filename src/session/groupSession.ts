@@ -1,6 +1,7 @@
 import {
   areValidSides,
   bothSides,
+  type DateRange,
   type GameResult,
   isCalendarDate,
   isValidScore,
@@ -10,7 +11,14 @@ import {
   type Sides,
   toCalendarDate,
 } from '../rules/games';
-import { rankPlayers, type Standing } from '../rules/leaderboard';
+import {
+  areValidStartingTotals,
+  hasStartingTotals,
+  NO_STARTING_TOTALS,
+  rankPlayers,
+  type Standing,
+  type StartingTotals,
+} from '../rules/leaderboard';
 import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
   type CurrentTeamsRecord,
@@ -34,11 +42,14 @@ import {
 export { MIN_TEAMS };
 export {
   bothSides,
+  type DateRange,
   type GameResult,
+  hasStartingTotals,
   resultOfScore,
   type Score,
   type SideKey,
   type Sides,
+  type StartingTotals,
 };
 export const MAX_NAME_LENGTH = 40;
 
@@ -48,6 +59,8 @@ export type PlayerView = {
   /** Whether this is the player linked to this phone. */
   isYou: boolean;
   isCreator: boolean;
+  /** Results from before the app. They count only in the leaderboard for all time. */
+  startingTotals: StartingTotals;
   /** Whether the player can be deleted outright, rather than only hidden. */
   canDelete: boolean;
   /** Whether this person may remove the access of phones linked to the player. */
@@ -115,7 +128,7 @@ export type GroupView = {
   games: GameView[];
   /** Games that can be restored, the last one deleted first. */
   deletedGames: GameView[];
-  /** Everyone with a game that counts, hidden players included, the best first. */
+  /** For all time: everyone with a record, hidden players included, the best first. */
   leaderboard: LeaderboardRow[];
   /** Whether this person may delete the group. */
   canDelete: boolean;
@@ -206,6 +219,8 @@ export type GroupSession = {
   /** Leaves the player out of the active list, keeping everything linked to them. */
   hidePlayer(playerId: string): Promise<void>;
   restorePlayer(playerId: string): Promise<void>;
+  /** Replaces the player's starting totals. Refused unless all are whole numbers from 0. */
+  setStartingTotals(playerId: string, totals: StartingTotals): Promise<void>;
   /** Refused unless the player's `canDelete` is true. */
   deletePlayer(playerId: string): Promise<void>;
   /**
@@ -224,6 +239,11 @@ export type GroupSession = {
   movePlayer(playerId: string, teamNumber: number): Promise<void>;
   /** The calendar date where this phone is, such as "2026-12-25". */
   today(): string;
+  /**
+   * The leaderboard from only the games played in the range, listing only players
+   * with one. It is worked out when called, so call it again when the state changes.
+   */
+  leaderboardBetween(range: DateRange): LeaderboardRow[];
   /**
    * Saves a finished game. Hidden players can be in it, but not deleted ones.
    * Refused for a date or score that isn't one, and unless each side has a player
@@ -297,6 +317,8 @@ export function createGroupSession({
   };
   /** The open group's records, once loaded. */
   let openGroupData: GroupData | undefined;
+  /** This person's sign-in ID, once they are signed in. */
+  let signedInUserId: string | undefined;
   let invitation: Invitation | undefined;
   let hasUnsharedChanges = false;
   /** The group in which a change was last refused. */
@@ -320,7 +342,14 @@ export function createGroupSession({
     groupId: string,
     name: string,
   ): PlayerRecord {
-    return { ...newRecord(id, userId), kind: 'player', groupId, name, hidden: false };
+    return {
+      ...newRecord(id, userId),
+      kind: 'player',
+      groupId,
+      name,
+      hidden: false,
+      startingTotals: NO_STARTING_TOTALS,
+    };
   }
 
   function newMember(userId: string, groupId: string, playerId: string): MemberRecord {
@@ -626,6 +655,7 @@ export function createGroupSession({
       async function run() {
         const userId = await storage.signIn();
         if (stopped) return;
+        signedInUserId = userId;
         refresh = () => {
           if (failed) return;
           const invited = followInvitation(userId);
@@ -780,10 +810,18 @@ export function createGroupSession({
       await change(requirePlayer(playerId), { hidden: false });
     },
 
+    async setStartingTotals(playerId, { wins, losses, ties }) {
+      const startingTotals = { wins, losses, ties };
+      if (!areValidStartingTotals(startingTotals)) {
+        throw new Error('Starting totals must be whole numbers from 0 up');
+      }
+      await change(requirePlayer(playerId), { startingTotals });
+    },
+
     async deletePlayer(playerId) {
       const player = requirePlayer(playerId);
-      if (!canDeletePlayer(playerId, requireOpenGroup())) {
-        throw new Error('A player with games or a phone linked can only be hidden');
+      if (!canDeletePlayer(player, requireOpenGroup())) {
+        throw new Error('A player with a record or a phone linked can only be hidden');
       }
       await deleteNow(player);
     },
@@ -814,6 +852,12 @@ export function createGroupSession({
     },
 
     today: () => toCalendarDate(now()),
+
+    leaderboardBetween(range) {
+      const data = requireOpenGroup();
+      if (signedInUserId === undefined) throw new Error('Nobody is signed in');
+      return viewLeaderboard(data, signedInUserId, range);
+    },
 
     async recordGame({ date, sides, outcome }) {
       const data = requireOpenGroup();
@@ -972,10 +1016,13 @@ function canDeleteGroup(group: GroupRecord, userId: string): boolean {
 }
 
 /** Deleted games count too, because they can be restored. */
-function canDeletePlayer(playerId: string, { members, games }: GroupData): boolean {
-  const hasPhone = members.some((m) => m.playerId === playerId && !m.deleted);
-  const hasGames = games.some((g) => bothSides(g.sides).includes(playerId));
-  return !hasPhone && !hasGames;
+function canDeletePlayer(
+  { id, startingTotals }: PlayerRecord,
+  { members, games }: GroupData,
+): boolean {
+  const hasPhone = members.some((m) => m.playerId === id && !m.deleted);
+  const hasGames = games.some((g) => bothSides(g.sides).includes(id));
+  return !hasPhone && !hasGames && !hasStartingTotals(startingTotals);
 }
 
 /** The player's phones that this person may remove. */
@@ -988,24 +1035,52 @@ function listRemovableMembers(
   return members.filter((m) => m.playerId === playerId && !m.deleted && m.id !== userId);
 }
 
-function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
-  const { group, players, members, games, currentTeams, invite } = data;
-  const playerIdOf = (memberId: string) =>
-    members.find((member) => member.id === memberId)?.playerId;
-  const view = ({ id, name }: PlayerRecord): PlayerView => ({
+function playerIdOf(memberId: string, { members }: GroupData): string | undefined {
+  return members.find((member) => member.id === memberId)?.playerId;
+}
+
+function viewPlayer(player: PlayerRecord, data: GroupData, userId: string): PlayerView {
+  const { id, name, startingTotals } = player;
+  return {
     id,
     name,
-    isYou: id === playerIdOf(userId),
-    isCreator: id === playerIdOf(group.creatorId),
-    canDelete: canDeletePlayer(id, data),
+    isYou: id === playerIdOf(userId, data),
+    isCreator: id === playerIdOf(data.group.creatorId, data),
+    startingTotals,
+    canDelete: canDeletePlayer(player, data),
     canRemoveAccess: listRemovableMembers(id, data, userId).length > 0,
-  });
+  };
+}
+
+/**
+ * Every player by name, hidden ones included. Deleted players are kept, in case one
+ * was put in a game as they were deleted.
+ */
+function viewEveryone(data: GroupData, userId: string): PlayerView[] {
+  return [...data.players].sort(byName).map((player) => viewPlayer(player, data, userId));
+}
+
+function listCountedGames({ games }: GroupData): GameRecord[] {
+  return games.filter((game) => !game.deleted);
+}
+
+/** For all time, unless given a range. */
+function viewLeaderboard(
+  data: GroupData,
+  userId: string,
+  range?: DateRange,
+): LeaderboardRow[] {
+  return rankPlayers(viewEveryone(data, userId), listCountedGames(data), range);
+}
+
+function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
+  const { group, players, games, currentTeams, invite } = data;
+  const view = (player: PlayerRecord) => viewPlayer(player, data, userId);
   const teams = currentTeams && listTeams(currentTeams, data);
   const teamViews = teams?.map(
     (team, index): TeamView => ({ number: index + 1, players: team.map(view) }),
   );
-  // Deleted players are kept, in case one was put in a game as they were deleted.
-  const everyone = [...players].sort(byName).map(view);
+  const everyone = viewEveryone(data, userId);
   const viewSide = (playerIds: string[]) =>
     everyone.filter(({ id }) => playerIds.includes(id));
   const viewGame = ({ id, date, sides, result, score, updatedBy }: GameRecord): GameView => ({
@@ -1014,9 +1089,8 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     sides: { a: viewSide(sides.a), b: viewSide(sides.b) },
     result,
     score: score ?? undefined,
-    lastChangedBy: everyone.find((player) => player.id === playerIdOf(updatedBy)),
+    lastChangedBy: everyone.find((player) => player.id === playerIdOf(updatedBy, data)),
   });
-  const countedGames = games.filter((game) => !game.deleted);
   return {
     id: group.id,
     name: group.name,
@@ -1033,13 +1107,13 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
         teamViews.length,
       ),
     },
-    games: [...countedGames].sort(byNewest).map(viewGame),
+    games: listCountedGames(data).sort(byNewest).map(viewGame),
     deletedGames: games
       .filter((game) => game.deleted)
       // Deleting was the last change, since a deleted game can't be edited.
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(viewGame),
-    leaderboard: rankPlayers(everyone, countedGames),
+    leaderboard: viewLeaderboard(data, userId),
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),
   };
