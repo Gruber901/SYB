@@ -29,3 +29,7 @@
 - For ticket 15: a result can already be corrected or deleted until the next match is played from it. After that, changing who won, or deleting the game, is refused (`isSettled` in `src/session/groupSession.ts`). Replace that refusal with the warning and the clearing of later matches. The score and date can always be corrected.
 - For ticket 16: `restoreGame` doesn't yet check that a match still has the same two teams. If a result is deleted, the order changed and the game restored, it counts on the leaderboard but not in the bracket. Deleting it again fixes that.
 - Known gap: the order lock is checked on the phone, not by the access rules. If someone changes the order without signal while another phone records results, the new order wins on reconnecting. Results between teams that no longer meet stop counting in the bracket, but still count on the leaderboard until those matches are played again or the games are deleted.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app, with the access rules. Playing a 3-team bracket to a champion, with a level final, then reloading and checking History and the leaderboard, was done there in a desktop browser, and the test group was deleted. Nothing has been tried on a real phone.
