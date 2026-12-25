@@ -14,3 +14,9 @@
 - [ ] Removing a member resets the invite in the same change, and the creator is told a new link is needed
 - [ ] Removing a member's access keeps their player and record
 - [ ] Emulator tests cover the old code, a removed member trying to read, write and rejoin with the old link, and other members being refused creator-only actions
+
+## Comments
+
+**2026-12-25: from ticket 03**
+
+- The group session watches every group a person belongs to, and an error on any one puts the whole app in the failed state. Someone removed from one group must not lose their other groups.

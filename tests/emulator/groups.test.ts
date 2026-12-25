@@ -17,7 +17,7 @@ import { afterAll, expect, test } from 'vitest';
 import { createGroupSession, type SessionState } from '../../src/session/groupSession';
 import { connectToEmulators } from '../../src/storage/emulators';
 import { createFirebaseStorage } from '../../src/storage/firebaseStorage';
-import type { GroupData, Storage } from '../../src/storage/storage';
+import type { GroupData, PlayerRecord, Storage } from '../../src/storage/storage';
 
 const apps: FirebaseApp[] = [];
 const stops: (() => void)[] = [];
@@ -42,6 +42,7 @@ function connectPhone() {
 function openSession(storage: Storage) {
   const session = createGroupSession({
     storage,
+    lastGroup: { read: () => undefined, save: () => {} },
     now: () => new Date('2026-12-25T12:00:00Z'),
     createId: () => crypto.randomUUID(),
     random: () => 0,
@@ -75,6 +76,62 @@ async function createGroup(storage: Storage) {
 function readGroup(storage: Storage, groupId: string) {
   return new Promise<GroupData>((resolve, reject) => {
     stops.push(storage.watchGroup(groupId, resolve, reject));
+  });
+}
+
+/** Saves a document without the access rules, as the emulator's owner. */
+async function saveAsOwner(path: string, data: Record<string, string | number | boolean>) {
+  const fields = Object.fromEntries(
+    Object.entries(data).map(([key, value]) => {
+      if (typeof value === 'string') return [key, { stringValue: value }];
+      if (typeof value === 'boolean') return [key, { booleanValue: value }];
+      return [key, { integerValue: value }];
+    }),
+  );
+  const response = await fetch(
+    `http://127.0.0.1:8080/v1/projects/sybowl-650fe/databases/(default)/documents/${path}`,
+    {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+    },
+  );
+  if (!response.ok) throw new Error(await response.text());
+}
+
+/** Makes a new phone a member. Joining by invite will replace this. */
+async function connectMember(groupId: string) {
+  const { storage } = connectPhone();
+  const userId = await storage.signIn();
+  const fields = { groupId, createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
+  const playerId = `player-of-${userId}`;
+  // Like a player saved before hiding existed, this one has no `hidden` field.
+  await saveAsOwner(`groups/${groupId}/players/${playerId}`, {
+    ...fields,
+    kind: 'player',
+    id: playerId,
+    name: 'Alex',
+  });
+  await saveAsOwner(`groups/${groupId}/members/${userId}`, {
+    ...fields,
+    kind: 'member',
+    id: userId,
+    playerId,
+  });
+  return { storage, userId };
+}
+
+function untilGroup(
+  session: ReturnType<typeof openSession>,
+  matches: (state: Extract<SessionState, { status: 'group' }>) => boolean,
+) {
+  return new Promise<Extract<SessionState, { status: 'group' }>['group']>((resolve) => {
+    const check = () => {
+      const state = session.getState();
+      if (state.status === 'group' && matches(state)) resolve(state.group);
+    };
+    stops.push(session.subscribe(check));
+    check();
   });
 }
 
@@ -120,6 +177,7 @@ test.concurrent('someone outside the group cannot read it', async () => {
   await expect(
     getDocs(query(collectionGroup(firestore, 'members'), where('id', '==', creatorId))),
   ).rejects.toMatchObject(refused);
+  await expect(getDocs(collection(group, 'games'))).rejects.toMatchObject(refused);
 });
 
 test.concurrent('someone outside the group cannot add themselves or change it', async () => {
@@ -138,7 +196,7 @@ test.concurrent('someone outside the group cannot add themselves or change it', 
 
   await expect(
     outsider.write([
-      { ...fields, kind: 'player', id: 'p', groupId, name: 'Outsider' },
+      { ...fields, kind: 'player', id: 'p', groupId, name: 'Outsider', hidden: false },
       { ...fields, kind: 'member', id: outsiderId, groupId, playerId: 'p' },
     ]),
   ).rejects.toMatchObject(refused);
@@ -150,4 +208,97 @@ test.concurrent('someone outside the group cannot add themselves or change it', 
   await expect(
     outsider.write([{ ...data.group, name: 'Taken over', updatedBy: outsiderId }]),
   ).rejects.toMatchObject(refused);
+  await expect(
+    outsider.update(data.group, { name: 'Taken over', updatedAt: 2, updatedBy: outsiderId }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    outsider.update(data.players[0], { hidden: true, updatedAt: 2, updatedBy: outsiderId }),
+  ).rejects.toMatchObject(refused);
+});
+
+test.concurrent('changes a member makes to players reach the other phones', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { storage: memberStorage } = await connectMember(groupId);
+  const member = openSession(memberStorage);
+  const { group } = await until(member, 'group');
+  const alex = group.players.find(({ isYou }) => isYou)!;
+
+  await member.renamePlayer(alex.id, 'Alexa');
+  await member.hidePlayer(alex.id);
+  await untilGroup(creator, ({ group }) => group.hiddenPlayers[0]?.name === 'Alexa');
+
+  await member.restorePlayer(alex.id);
+  await member.addPlayer('Pat');
+  const { players } = await untilGroup(creator, ({ group }) => group.players.length === 3);
+
+  await creator.deletePlayer(players.find(({ name }) => name === 'Pat')!.id);
+  await untilGroup(member, ({ group }) => group.players.length === 2);
+});
+
+test.concurrent('a member can rename the group but only the creator can delete it', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { storage: memberStorage, userId } = await connectMember(groupId);
+  const member = openSession(memberStorage);
+  await until(member, 'group');
+  const refused = { code: 'permission-denied' };
+
+  await member.renameGroup('Saturday Football');
+  await untilGroup(creator, ({ group }) => group.name === 'Saturday Football');
+
+  const { group } = await readGroup(memberStorage, groupId);
+  const byMember = { updatedAt: 2, updatedBy: userId };
+  await expect(
+    memberStorage.update(group, { deleted: true, ...byMember }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    memberStorage.update(group, { creatorId: userId, ...byMember }),
+  ).rejects.toMatchObject(refused);
+
+  await creator.deleteGroup();
+  await until(member, 'no-group');
+});
+
+test.concurrent('a deleted group cannot be changed or brought back', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const data = await readGroup(storage, groupId);
+  const userId = await storage.signIn();
+  const session = openSession(storage);
+  await until(session, 'group');
+  await session.deleteGroup();
+  const refused = { code: 'permission-denied' };
+  const change = { updatedAt: 2, updatedBy: userId };
+
+  await expect(
+    storage.update(data.group, { deleted: false, ...change }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(data.players[0], { name: 'Late', ...change }),
+  ).rejects.toMatchObject(refused);
+});
+
+test.concurrent('the access rules refuse changes that would break a player', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const { players } = await readGroup(storage, groupId);
+  const userId = await storage.signIn();
+  const change = { updatedAt: 2, updatedBy: userId };
+  const refused = { code: 'permission-denied' };
+
+  const broken = [
+    { ...change, name: '' },
+    { ...change, name: 'x'.repeat(41) },
+    { ...change, hidden: 'yes' },
+    { ...change, id: 'another' },
+    { ...change, name: 'Sam', updatedBy: 'someone-else' },
+  ];
+  for (const changes of broken) {
+    await expect(
+      storage.update(players[0], changes as Partial<PlayerRecord>),
+    ).rejects.toMatchObject(refused);
+  }
 });

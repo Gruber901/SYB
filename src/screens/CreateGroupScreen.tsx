@@ -1,29 +1,32 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import type { GroupSession } from '../session/groupSession';
+import { Button } from './Button';
 import { NameField } from './NameField';
+import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
-import { useIsSlow } from './useIsSlow';
+import { useSaving } from './useSaving';
 
-export function CreateGroupScreen({ session }: { session: GroupSession }) {
+type CreateGroupScreenProps = {
+  session: GroupSession;
+  /** Given when there is a group to go back to. */
+  onCancel?: () => void;
+};
+
+export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps) {
   const [groupName, setGroupName] = useState('');
   const [playerName, setPlayerName] = useState('');
-  const [progress, setProgress] = useState<'idle' | 'saving' | 'failed'>('idle');
+  const [isCreated, setIsCreated] = useState(false);
+  const saving = useSaving();
 
-  const isSlow = useIsSlow(progress === 'saving');
-
-  const canCreate =
-    progress !== 'saving' && groupName.trim() !== '' && playerName.trim() !== '';
+  // Once created, the new group is about to open in place of this screen.
+  const isBusy = saving.isSaving || isCreated;
+  const canCreate = !isBusy && groupName.trim() !== '' && playerName.trim() !== '';
 
   async function create() {
     if (!canCreate) return;
-    setProgress('saving');
-    try {
-      await session.createGroup({ groupName, playerName });
-    } catch {
-      setProgress('failed');
-    }
+    setIsCreated(await saving.save(() => session.createGroup({ groupName, playerName })));
   }
 
   return (
@@ -49,26 +52,15 @@ export function CreateGroupScreen({ session }: { session: GroupSession }) {
           onSubmitEditing={create}
         />
       </ScrollView>
-      {progress === 'failed' && (
-        <Text role="alert" style={shared.problem}>
-          The group wasn’t created. Check your connection and try again.
-        </Text>
+      <SavingProblem saving={saving} failure="The group wasn’t created." />
+      {onCancel && (
+        <Button label="Cancel" look="plain" disabled={isBusy} onPress={onCancel} />
       )}
-      {isSlow && (
-        <Text role="alert" style={shared.problem}>
-          This is taking a while. Check your connection and keep this page open.
-        </Text>
-      )}
-      <Pressable
-        role="button"
+      <Button
+        label={isBusy ? 'Creating group…' : 'Create group'}
         disabled={!canCreate}
         onPress={create}
-        style={[shared.button, !canCreate && shared.buttonDisabled]}
-      >
-        <Text style={shared.buttonText}>
-          {progress === 'saving' ? 'Creating group…' : 'Create group'}
-        </Text>
-      </Pressable>
+      />
     </View>
   );
 }

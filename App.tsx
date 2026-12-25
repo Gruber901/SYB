@@ -26,7 +26,14 @@ export default function App() {
         </View>
       )}
       {state.status === 'no-group' && <CreateGroupScreen session={session} />}
-      {state.status === 'group' && <GroupScreen group={state.group} />}
+      {state.status === 'group' && (
+        <GroupScreen
+          key={state.group.id}
+          session={session}
+          group={state.group}
+          groups={state.groups}
+        />
+      )}
     </View>
   );
 }

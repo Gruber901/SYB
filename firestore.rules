@@ -24,6 +24,12 @@ service cloud.firestore {
         && get(memberPath(groupId, request.auth.uid)).data.deleted == false;
     }
 
+    // Members can read a deleted group, so their phones learn it was deleted,
+    // but nobody can change it.
+    function canChangeGroup(groupId) {
+      return isMember(groupId) && get(groupPath(groupId)).data.deleted == false;
+    }
+
     // True only while the signed-in person is creating this group, for the
     // records written together with it.
     function isCreatingGroup(groupId) {
@@ -45,6 +51,17 @@ service cloud.firestore {
         && record.deleted == false;
     }
 
+    // Deleting is final for the records that use this.
+    function isChangeTo(ownFields) {
+      let record = request.resource.data;
+      return resource.data.deleted == false
+        && record.diff(resource.data).affectedKeys().hasOnly(
+          ['updatedAt', 'updatedBy', 'deleted'].concat(ownFields))
+        && record.updatedAt is number
+        && record.updatedBy == request.auth.uid
+        && record.deleted is bool;
+    }
+
     // Keep the length in step with MAX_NAME_LENGTH in groupSession.ts.
     function hasValidName() {
       let name = request.resource.data.name;
@@ -57,13 +74,29 @@ service cloud.firestore {
         && isNewRecord('group', groupId, ['name', 'creatorId'])
         && hasValidName()
         && existsAfter(memberPath(groupId, request.auth.uid));
+      allow update: if canChangeGroup(groupId)
+        && isChangeTo(['name'])
+        && hasValidName()
+        && (request.resource.data.deleted == false
+          || resource.data.creatorId == request.auth.uid);
 
       match /players/{playerId} {
         allow read: if isMember(groupId);
-        allow create: if isCreatingGroup(groupId)
-          && isNewRecord('player', playerId, ['groupId', 'name'])
+        allow create: if (isCreatingGroup(groupId) || canChangeGroup(groupId))
+          && isNewRecord('player', playerId, ['groupId', 'name', 'hidden'])
           && request.resource.data.groupId == groupId
+          && request.resource.data.hidden == false
           && hasValidName();
+        // That a player with games or a phone linked can't be deleted is
+        // checked in the group session, because rules can't search for those.
+        allow update: if canChangeGroup(groupId)
+          && isChangeTo(['name', 'hidden'])
+          && request.resource.data.get('hidden', false) is bool
+          && hasValidName();
+      }
+
+      match /games/{gameId} {
+        allow read: if isMember(groupId);
       }
 
       match /members/{userId} {

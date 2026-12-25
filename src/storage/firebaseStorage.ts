@@ -3,20 +3,24 @@ import {
   collection,
   collectionGroup,
   doc,
+  type DocumentData,
   type Firestore,
   onSnapshot,
   query,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
 
 import type {
+  GameRecord,
   GroupData,
   GroupRecord,
   MemberRecord,
   PlayerRecord,
   Storage,
   StoredRecord,
+  Unsubscribe,
 } from './storage';
 
 /**
@@ -24,6 +28,25 @@ import type {
  * collections beneath, so that the access rules can protect a group as a whole.
  */
 export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage {
+  function watchGroupRecord(
+    groupId: string,
+    onData: (group: GroupRecord) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe {
+    return onSnapshot(
+      doc(firestore, 'groups', groupId),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (snapshot.exists()) {
+          onData(snapshot.data() as GroupRecord);
+        } else if (!snapshot.metadata.fromCache) {
+          onError(new Error(`There is no group ${groupId}`));
+        }
+      },
+      onError,
+    );
+  }
+
   return {
     async signIn() {
       await auth.authStateReady();
@@ -37,6 +60,10 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         batch.set(doc(firestore, pathOf(record)), record);
       }
       await batch.commit();
+    },
+
+    async update(record, changes) {
+      await updateDoc(doc(firestore, pathOf(record)), changes as DocumentData);
     },
 
     watchMemberships(userId, onData, onError) {
@@ -55,44 +82,39 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       );
     },
 
+    watchGroupRecord,
+
     watchGroup(groupId, onData, onError) {
       const loaded: Partial<GroupData> = {};
       const report = () => {
-        const { group, players, members } = loaded;
-        if (group && players && members) onData({ group, players, members });
+        const { group, players, members, games } = loaded;
+        if (group && players && members && games) onData({ group, players, members, games });
       };
-      const groupRef = doc(firestore, 'groups', groupId);
+      const watchCollection = <K extends 'players' | 'members' | 'games'>(
+        name: K,
+        read: (data: DocumentData) => GroupData[K][number],
+      ) =>
+        onSnapshot(
+          collection(firestore, 'groups', groupId, name),
+          (snapshot) => {
+            loaded[name] = snapshot.docs.map((d) => read(d.data())) as GroupData[K];
+            report();
+          },
+          onError,
+        );
       const stops = [
-        onSnapshot(
-          groupRef,
-          { includeMetadataChanges: true },
-          (snapshot) => {
-            if (!snapshot.exists()) {
-              if (snapshot.metadata.fromCache) return;
-              onError(new Error(`There is no group ${groupId}`));
-              return;
-            }
-            loaded.group = snapshot.data() as GroupRecord;
+        watchGroupRecord(
+          groupId,
+          (group) => {
+            loaded.group = group;
             report();
           },
           onError,
         ),
-        onSnapshot(
-          collection(groupRef, 'players'),
-          (snapshot) => {
-            loaded.players = snapshot.docs.map((d) => d.data() as PlayerRecord);
-            report();
-          },
-          onError,
-        ),
-        onSnapshot(
-          collection(groupRef, 'members'),
-          (snapshot) => {
-            loaded.members = snapshot.docs.map((d) => d.data() as MemberRecord);
-            report();
-          },
-          onError,
-        ),
+        // Players saved before hiding existed have no `hidden` field.
+        watchCollection('players', (data) => ({ hidden: false, ...data }) as PlayerRecord),
+        watchCollection('members', (data) => data as MemberRecord),
+        watchCollection('games', (data) => data as GameRecord),
       ];
       return () => stops.forEach((stop) => stop());
     },
@@ -107,5 +129,7 @@ function pathOf(record: StoredRecord): string {
       return `groups/${record.groupId}/players/${record.id}`;
     case 'member':
       return `groups/${record.groupId}/members/${record.id}`;
+    case 'game':
+      return `groups/${record.groupId}/games/${record.id}`;
   }
 }

@@ -16,3 +16,11 @@
 - [ ] The site can be added to the home screen on iPhone and Android, and opens without signal after a first visit
 - [ ] Joining for the first time without a connection gives a clear message
 - [ ] An emulator test covers offline changes arriving after reconnecting
+
+## Comments
+
+**2026-12-25: from ticket 03**
+
+- Screens wait for a save to reach the database before moving on, so without signal they stay on "Saving…" (`src/screens/useSaving.ts`).
+- Without signal, switching to a group that isn't loaded stays on "Loading…" with no way back.
+- A deleted player or group disappears before the database accepts it. If it is refused, it comes back with no message.

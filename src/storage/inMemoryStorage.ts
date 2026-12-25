@@ -23,7 +23,15 @@ export function createInMemoryDatabase() {
       group,
       players: all.filter((r) => r.kind === 'player' && r.groupId === groupId),
       members: all.filter((r) => r.kind === 'member' && r.groupId === groupId),
+      games: all.filter((r) => r.kind === 'game' && r.groupId === groupId),
     } as GroupData;
+  }
+
+  function reportToAll() {
+    for (const report of [...watchers]) {
+      // An earlier report may have stopped this one.
+      if (watchers.has(report)) report();
+    }
   }
 
   function connect(userId: string): Storage {
@@ -33,10 +41,16 @@ export function createInMemoryDatabase() {
       },
       async write(changed) {
         for (const record of changed) {
-          const groupId = record.kind === 'group' ? record.id : record.groupId;
-          records.set(keyOf(record.kind, groupId, record.id), record);
+          records.set(keyOfRecord(record), record);
         }
-        for (const report of [...watchers]) report();
+        reportToAll();
+      },
+      async update(record, changes) {
+        const key = keyOfRecord(record);
+        const saved = records.get(key);
+        if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
+        records.set(key, { ...saved, ...changes } as StoredRecord);
+        reportToAll();
       },
       watchMemberships(memberId, onData) {
         return watch(() =>
@@ -46,6 +60,13 @@ export function createInMemoryDatabase() {
             ) as Parameters<typeof onData>[0],
           ),
         );
+      },
+      watchGroupRecord(groupId, onData, onError) {
+        return watch(() => {
+          const data = readGroup(groupId);
+          if (data) onData(data.group);
+          else onError(new Error(`There is no group ${groupId}`));
+        });
       },
       watchGroup(groupId, onData, onError) {
         return watch(() => {
@@ -58,6 +79,11 @@ export function createInMemoryDatabase() {
   }
 
   return { connect };
+}
+
+function keyOfRecord(record: StoredRecord) {
+  const groupId = record.kind === 'group' ? record.id : record.groupId;
+  return keyOf(record.kind, groupId, record.id);
 }
 
 function keyOf(kind: StoredRecord['kind'], groupId: string, id: string) {

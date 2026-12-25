@@ -1,0 +1,36 @@
+import { Pressable, StyleSheet, Text } from 'react-native';
+
+import { colors, shared } from './style';
+
+type ButtonProps = {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  /** `main` for a screen's main action, `danger` for one that deletes. */
+  look?: 'main' | 'plain' | 'danger';
+};
+
+export function Button({ label, onPress, disabled = false, look = 'main' }: ButtonProps) {
+  return (
+    <Pressable
+      role="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={[shared.button, looks[look], disabled && shared.buttonDisabled]}
+    >
+      <Text style={[shared.buttonText, look === 'plain' && styles.plainText]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const looks = StyleSheet.create({
+  main: {},
+  plain: {
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  danger: { backgroundColor: colors.problem },
+});
+
+const styles = StyleSheet.create({ plainText: { color: colors.text } });

@@ -1,12 +1,28 @@
 import { expect, test } from 'vitest';
 
 import { createInMemoryDatabase } from '../storage/inMemoryStorage';
-import { createGroupSession, type SessionState } from './groupSession';
+import { createGroupSession, type LastGroup, type SessionState } from './groupSession';
 
-function openApp(database = createInMemoryDatabase(), userId = 'phone-1') {
-  let nextId = 1;
+function createDevice(): LastGroup {
+  let lastGroupId: string | undefined;
+  return {
+    read: () => lastGroupId,
+    save: (groupId) => {
+      lastGroupId = groupId;
+    },
+  };
+}
+
+let nextId = 1;
+
+function openApp(
+  database = createInMemoryDatabase(),
+  userId = 'phone-1',
+  lastGroup = createDevice(),
+) {
   const session = createGroupSession({
     storage: database.connect(userId),
+    lastGroup,
     now: () => new Date('2026-12-25T12:00:00Z'),
     createId: () => `${userId}-id-${nextId++}`,
     random: () => 0,
@@ -15,21 +31,74 @@ function openApp(database = createInMemoryDatabase(), userId = 'phone-1') {
   return session;
 }
 
-function until(
+type StateOf<S extends SessionState['status']> = Extract<SessionState, { status: S }>;
+
+function until<S extends SessionState['status']>(
   session: ReturnType<typeof openApp>,
-  status: SessionState['status'],
-): Promise<SessionState> {
+  status: S,
+  matches: (state: StateOf<S>) => boolean = () => true,
+): Promise<StateOf<S>> {
   return new Promise((resolve, reject) => {
     const check = () => {
-      if (session.getState().status === 'failed') reject(new Error('The session failed'));
-      if (session.getState().status !== status) return;
+      const state = session.getState();
+      if (state.status === 'failed') reject(new Error('The session failed'));
+      if (state.status !== status || !matches(state as StateOf<S>)) return;
       unsubscribe();
-      resolve(session.getState());
+      resolve(state as StateOf<S>);
     };
     const unsubscribe = session.subscribe(check);
     queueMicrotask(check);
   });
 }
+
+async function openAppWithGroup(
+  database = createInMemoryDatabase(),
+  lastGroup = createDevice(),
+) {
+  const session = openApp(database, 'phone-1', lastGroup);
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  return session;
+}
+
+function groupIn(session: ReturnType<typeof openApp>) {
+  const state = session.getState();
+  if (state.status !== 'group') throw new Error(`The session is ${state.status}`);
+  return state.group;
+}
+
+function playerNamed(session: ReturnType<typeof openApp>, name: string) {
+  const { players, hiddenPlayers } = groupIn(session);
+  const player = [...players, ...hiddenPlayers].find((p) => p.name === name);
+  if (!player) throw new Error(`There is no player ${name}`);
+  return player;
+}
+
+function untilOpen(session: ReturnType<typeof openApp>, groupName: string) {
+  return until(session, 'group', ({ group }) => group.name === groupName);
+}
+
+/** Written straight to storage until people can join through the session. */
+async function joinOpenGroup(
+  database: ReturnType<typeof createInMemoryDatabase>,
+  session: ReturnType<typeof openApp>,
+  userId: string,
+) {
+  await session.addPlayer('Alex');
+  const fields = { createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
+  await database.connect(userId).write([
+    {
+      ...fields,
+      kind: 'member',
+      id: userId,
+      groupId: groupIn(session).id,
+      playerId: playerNamed(session, 'Alex').id,
+    },
+  ]);
+}
+
+const namesOf = (players: { name: string }[]) => players.map(({ name }) => name);
 
 test('a created group opens with its creator as a player', async () => {
   const session = openApp();
@@ -43,9 +112,18 @@ test('a created group opens with its creator as a player', async () => {
       id: expect.any(String),
       name: 'Sunday Football',
       players: [
-        { id: expect.any(String), name: 'Sam', isYou: true, isCreator: true },
+        {
+          id: expect.any(String),
+          name: 'Sam',
+          isYou: true,
+          isCreator: true,
+          canDelete: false,
+        },
       ],
+      hiddenPlayers: [],
+      canDelete: true,
     },
+    groups: [{ id: expect.any(String), name: 'Sunday Football' }],
   });
 });
 
@@ -71,4 +149,176 @@ test.each([
   await expect(session.createGroup(names)).rejects.toThrow();
 
   expect(session.getState()).toEqual({ status: 'no-group' });
+});
+
+test('a player can be added by name without a phone', async () => {
+  const session = await openAppWithGroup();
+
+  await session.addPlayer(' Alex ');
+
+  expect(groupIn(session).players).toMatchObject([
+    { name: 'Alex', isYou: false, isCreator: false },
+    { name: 'Sam', isYou: true },
+  ]);
+});
+
+test('renaming a player keeps the same player', async () => {
+  const session = await openAppWithGroup();
+  const sam = playerNamed(session, 'Sam');
+
+  await session.renamePlayer(sam.id, ' Samuel ');
+
+  expect(groupIn(session).players).toEqual([{ ...sam, name: 'Samuel' }]);
+});
+
+test('a player is not added or renamed with a blank name', async () => {
+  const session = await openAppWithGroup();
+
+  await expect(session.addPlayer(' ')).rejects.toThrow();
+  await expect(
+    session.renamePlayer(playerNamed(session, 'Sam').id, ' '),
+  ).rejects.toThrow();
+
+  expect(namesOf(groupIn(session).players)).toEqual(['Sam']);
+});
+
+test('a hidden player leaves the active list and can be restored', async () => {
+  const session = await openAppWithGroup();
+  await session.addPlayer('Alex');
+  const alex = playerNamed(session, 'Alex');
+
+  await session.hidePlayer(alex.id);
+  expect(namesOf(groupIn(session).players)).toEqual(['Sam']);
+  expect(groupIn(session).hiddenPlayers).toEqual([alex]);
+
+  await session.restorePlayer(alex.id);
+  expect(groupIn(session).players).toContainEqual(alex);
+  expect(groupIn(session).hiddenPlayers).toEqual([]);
+});
+
+test('a player with no games can be deleted outright', async () => {
+  const session = await openAppWithGroup();
+  await session.addPlayer('Alex');
+  const alex = playerNamed(session, 'Alex');
+  expect(alex.canDelete).toBe(true);
+
+  await session.deletePlayer(alex.id);
+
+  expect(namesOf(groupIn(session).players)).toEqual(['Sam']);
+  expect(groupIn(session).hiddenPlayers).toEqual([]);
+});
+
+test('a player with a phone linked cannot be deleted', async () => {
+  const session = await openAppWithGroup();
+
+  await expect(session.deletePlayer(playerNamed(session, 'Sam').id)).rejects.toThrow();
+
+  expect(namesOf(groupIn(session).players)).toEqual(['Sam']);
+});
+
+// Written straight to storage until games can be recorded through the session.
+test.each([
+  ['a game', false],
+  ['a deleted game, which could be restored', true],
+])('a player with %s cannot be deleted', async (_, deleted) => {
+  const database = createInMemoryDatabase();
+  const session = await openAppWithGroup(database);
+  await session.addPlayer('Alex');
+  const alex = playerNamed(session, 'Alex');
+  await database.connect('phone-1').write([
+    {
+      kind: 'game',
+      id: 'game-1',
+      groupId: groupIn(session).id,
+      sideA: [playerNamed(session, 'Sam').id],
+      sideB: [alex.id],
+      createdAt: 1,
+      updatedAt: 1,
+      updatedBy: 'phone-1',
+      deleted,
+    },
+  ]);
+
+  expect(playerNamed(session, 'Alex').canDelete).toBe(false);
+  await expect(session.deletePlayer(alex.id)).rejects.toThrow();
+
+  expect(namesOf(groupIn(session).players)).toEqual(['Alex', 'Sam']);
+});
+
+test('a person can belong to several groups and switch between them', async () => {
+  const session = await openAppWithGroup();
+  const football = groupIn(session);
+
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Sammy' });
+
+  const { group: basketball, groups } = await untilOpen(session, 'Basketball');
+  expect(namesOf(basketball.players)).toEqual(['Sammy']);
+  expect(groups).toEqual([
+    { id: basketball.id, name: 'Basketball' },
+    { id: football.id, name: 'Sunday Football' },
+  ]);
+
+  session.openGroup(football.id);
+
+  expect((await untilOpen(session, 'Sunday Football')).group).toEqual(football);
+});
+
+test.each(['Sunday Football', 'Basketball'])(
+  'the app reopens the last group used: %s',
+  async (lastUsed) => {
+    const database = createInMemoryDatabase();
+    const device = createDevice();
+    const session = await openAppWithGroup(database, device);
+    await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+    const { groups } = await untilOpen(session, 'Basketball');
+    session.openGroup(groups.find(({ name }) => name === lastUsed)!.id);
+    await untilOpen(session, lastUsed);
+
+    const reopened = await until(openApp(database, 'phone-1', device), 'group');
+
+    expect(reopened.group.name).toBe(lastUsed);
+  },
+);
+
+test('any member can rename the group', async () => {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  await joinOpenGroup(database, creator, 'phone-2');
+  const member = openApp(database, 'phone-2');
+  await until(member, 'group');
+
+  await member.renameGroup(' Saturday Football ');
+
+  const { group, groups } = await untilOpen(creator, 'Saturday Football');
+  expect(groups).toEqual([{ id: group.id, name: 'Saturday Football' }]);
+  await expect(member.renameGroup(' ')).rejects.toThrow();
+});
+
+test('only the creator can delete the group', async () => {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  await joinOpenGroup(database, creator, 'phone-2');
+  const member = openApp(database, 'phone-2');
+  expect((await until(member, 'group')).group.canDelete).toBe(false);
+
+  await expect(member.deleteGroup()).rejects.toThrow();
+  expect(groupIn(creator).canDelete).toBe(true);
+
+  await creator.deleteGroup();
+  await until(creator, 'no-group');
+  await until(member, 'no-group');
+});
+
+test('deleting a group opens another one the person belongs to', async () => {
+  const database = createInMemoryDatabase();
+  const device = createDevice();
+  const session = await openAppWithGroup(database, device);
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await untilOpen(session, 'Basketball');
+
+  await session.deleteGroup();
+
+  const { groups } = await untilOpen(session, 'Sunday Football');
+  expect(namesOf(groups)).toEqual(['Sunday Football']);
+  await untilOpen(openApp(database, 'phone-1', device), 'Sunday Football');
 });
