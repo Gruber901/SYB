@@ -34,3 +34,7 @@
 - Asked for by the owner. Swiping a game left in History uncovers "Delete", which deletes it without asking again. "Delete game" on the Edit game page still asks.
 - Buttons, fields, rows and text are smaller on every screen. Tap targets are now at least 48 points tall instead of 56, and the spec says so.
 - Checked in a desktop browser at phone size, sliding the row by scrolling. A finger swipe on a real phone hasn't been tried.
+
+**2026-12-25: swipe to delete and slimmer screens published**
+
+- Live at https://sybowl-650fe.web.app. Uncovering "Delete" and deleting a game were checked there in a desktop browser at phone size, and the test group was deleted. A finger swipe on a real phone still hasn't been tried.
