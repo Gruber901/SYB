@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 (Record and edit a game)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 43, 44, 99
 
@@ -46,3 +46,7 @@
 **2026-12-25: round delete button published**
 
 - Live at https://sybowl-650fe.web.app. Only that the site serves the new build was checked there; the button itself was tried locally.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner, who confirmed that the swipe and the round delete button look right on their iPhone. Restoring a game, two phones at once and working without signal weren't reported from a real phone, so ticket 23 should cover them.
