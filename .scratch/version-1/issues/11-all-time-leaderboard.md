@@ -24,3 +24,7 @@
 - "Leaderboard" is a button on the group's page, above "Teams" and "New game". The spec's tabs don't exist yet.
 - Players who share a rank are listed by name. Win percentage is shown to one decimal, so two very close records can look equal but have different ranks.
 - Every saved game is finished for now. Ticket 17 adds the state, and must then leave unfinished and forfeited games out of `countedGames` in `src/session/groupSession.ts`.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app. Recording a game and seeing it on the leaderboard were checked there in a desktop browser at phone size, and the test group was deleted. Nothing has been tried on a real phone.
