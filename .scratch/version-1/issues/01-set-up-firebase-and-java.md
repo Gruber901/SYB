@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, Platform and Owner setup
 
-- [ ] A Firebase project exists on the no-payment-card plan, with Firestore, anonymous sign-in and web hosting turned on
+- [x] A Firebase project exists on the no-payment-card plan, with Firestore, anonymous sign-in and web hosting turned on
 - [x] The development PC is signed in to Firebase and can see the project
 - [x] Java is installed and the Firebase emulator starts on the PC
 - [x] The free plan's hosting limits are checked against Firebase's current documentation and noted under Comments
@@ -37,3 +37,7 @@
 
 - Eclipse Temurin JDK 25.0.5.1 is installed. The Firestore and sign-in emulators start, refuse a signed-out write and allow a signed-in one under a test rule.
 - Still to confirm, by the owner in the Firebase console: anonymous sign-in is on and the project is on the Spark plan.
+
+**2026-12-25: closed**
+
+- The owner confirmed in the Firebase console that anonymous sign-in is on and the project is on the Spark plan. Nothing is left to confirm.
