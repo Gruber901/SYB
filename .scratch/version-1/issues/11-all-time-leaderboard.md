@@ -33,3 +33,7 @@
 
 - On the owner's iPhone the "Games" heading broke onto two lines and "Win %" was crowded, because its font is wider than the desktop browser's. The headings are now "Win%" and "GP", read aloud as "Win percentage" and "Games played", and the columns are spaced evenly.
 - Checked in a desktop browser at 402 and 375 points wide, with text stretched to the widths in the owner's screenshot. Three-digit totals fit on one line.
+
+**2026-12-25: columns that fit an iPhone published**
+
+- Live at https://sybowl-650fe.web.app. The new columns were checked there in a desktop browser at the width of the owner's iPhone, and the test group was deleted. They haven't been seen on a real phone yet.
