@@ -4,12 +4,23 @@
 
 **Blocked by:** 06 (Team maker), 07 (Record and edit a game)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 35, 36, 37
 
-- [ ] With two teams, a new game opens with both sides filled in
-- [ ] With 3 or more teams, the recorder picks which two played, and the others get no result
-- [ ] Current teams are unchanged after the game is saved, and another game can be started from them straight away
-- [ ] Reshuffling later doesn't change the sides of games already recorded
-- [ ] Group session tests cover two teams, 3 or more teams, and a rematch
+- [x] With two teams, a new game opens with both sides filled in
+- [x] With 3 or more teams, the recorder picks which two played, and the others get no result
+- [x] Current teams are unchanged after the game is saved, and another game can be started from them straight away
+- [x] Reshuffling later doesn't change the sides of games already recorded
+- [x] Group session tests cover two teams, 3 or more teams, and a rematch
+
+## Comments
+
+**2026-12-25: built, not published**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Nothing has been tried on a real phone.
+- "New game" is now the main button on the Teams page, and "Reshuffle" is a plain one. The buttons take up about half of a small phone's screen there.
+- With 3 or more teams, "Which teams played?" opens first. The first team tapped is side A, and tapping the second opens the game. Teams left without players aren't offered, so if only two have players the game opens straight away.
+- Saving a game started from the teams goes back to the Teams page, which says it was saved, instead of to History. A rematch without a score is then "New game", the winner and "Save".
+- The group session tests cover which teams can play, and that games and teams don't affect each other. How the screens fill in the sides was checked only by hand.
+- If another phone reshuffles between the two taps, the first team stays picked by its number, with its new players shown.

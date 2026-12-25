@@ -12,6 +12,7 @@ import {
   type Score,
   type SideKey,
   type Sides,
+  type TeamView,
 } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
@@ -26,15 +27,18 @@ type GameScreenProps = {
   group: GroupView;
   /** The saved game to edit, or nothing to record a new one. */
   game?: GameView;
+  /** The current teams that played, to fill in the sides of a new game. */
+  teams?: Sides<TeamView>;
   onSaved: () => void;
   onBack: () => void;
 };
 
 /** Records a game, or edits one that is saved. */
-export function GameScreen({ session, group, game, onSaved, onBack }: GameScreenProps) {
+export function GameScreen(props: GameScreenProps) {
+  const { session, group, game, teams, onSaved, onBack } = props;
   // What was there on opening. Only what differs from it is saved, so that
   // changes made meanwhile on another phone aren't undone.
-  const [opened] = useState(() => readGame(game, session.today()));
+  const [opened] = useState(() => readGame(game, teams, session.today()));
   const [date, setDate] = useState(opened.date);
   const [sideOf, setSideOf] = useState(opened.sideOf);
   const [winner, setWinner] = useState(opened.winner);
@@ -141,6 +145,12 @@ export function GameScreen({ session, group, game, onSaved, onBack }: GameScreen
             Last changed by {opened.lastChangedBy.isYou ? 'you' : opened.lastChangedBy.name}
           </Text>
         )}
+        {opened.teamNumbers && (
+          <Text style={shared.body}>
+            Side A starts as Team {opened.teamNumbers.a}, and side B as Team{' '}
+            {opened.teamNumbers.b}.
+          </Text>
+        )}
         <View style={styles.list}>
           <Text style={shared.heading}>Who played?</Text>
           {selectable.map(({ id, name }) => (
@@ -203,12 +213,18 @@ export function GameScreen({ session, group, game, onSaved, onBack }: GameScreen
 }
 
 /** What the form shows for a saved game, or for a new one played today. */
-function readGame(game: GameView | undefined, today: string) {
+function readGame(
+  game: GameView | undefined,
+  teams: Sides<TeamView> | undefined,
+  today: string,
+) {
+  const sides = game?.sides ?? (teams && { a: teams.a.players, b: teams.b.players });
   const sideOf: Record<string, SideKey | undefined> = {};
-  game?.sides.a.forEach(({ id }) => (sideOf[id] = 'a'));
-  game?.sides.b.forEach(({ id }) => (sideOf[id] = 'b'));
+  sides?.a.forEach(({ id }) => (sideOf[id] = 'a'));
+  sides?.b.forEach(({ id }) => (sideOf[id] = 'b'));
   return {
     lastChangedBy: game?.lastChangedBy,
+    teamNumbers: teams && { a: teams.a.number, b: teams.b.number },
     date: game?.date ?? today,
     sideOf,
     /** What was tapped or last followed from a score. A score is used in its place. */

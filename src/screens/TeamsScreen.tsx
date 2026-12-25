@@ -5,6 +5,7 @@ import {
   type CurrentTeamsView,
   type GroupSession,
   MIN_TEAMS,
+  type Sides,
   type TeamView,
 } from '../session/groupSession';
 import { Button } from './Button';
@@ -18,15 +19,30 @@ import { useSaving } from './useSaving';
 type TeamsScreenProps = {
   session: GroupSession;
   currentTeams: CurrentTeamsView;
+  /** Whether to say that a game was just saved, so that it isn't recorded twice. */
+  isGameSaved: boolean;
   onChoosePlayers: () => void;
   onStartOver: () => void;
+  /** Starts a game between two teams. */
+  onPlay: (teams: Sides<TeamView>) => void;
+  /** Asks which teams played, when there are more than two. */
+  onPickTeams: () => void;
   onBack: () => void;
 };
 
 /** Shows the current teams. Tapping a player and then a team moves the player. */
 export function TeamsScreen(props: TeamsScreenProps) {
-  const { session, currentTeams, onChoosePlayers, onStartOver, onBack } = props;
-  const { teams, canReshuffle } = currentTeams;
+  const {
+    session,
+    currentTeams,
+    isGameSaved,
+    onChoosePlayers,
+    onStartOver,
+    onPlay,
+    onPickTeams,
+    onBack,
+  } = props;
+  const { teams, playable, canReshuffle } = currentTeams;
   const [movingId, setMovingId] = useState<string>();
   const saving = useSaving();
   const everyone = teams.flatMap(({ players }) => players);
@@ -45,6 +61,11 @@ export function TeamsScreen(props: TeamsScreenProps) {
     saving.save(() => session.reshuffleTeams(teamCount));
   }
 
+  function startGame() {
+    if (playable.length > 2) onPickTeams();
+    else onPlay({ a: playable[0], b: playable[1] });
+  }
+
   return (
     <View style={shared.screen}>
       <ScrollView contentContainerStyle={shared.content}>
@@ -54,7 +75,9 @@ export function TeamsScreen(props: TeamsScreenProps) {
         <Text role="status" style={shared.body}>
           {moving
             ? `Now tap a team to move ${moving.name} there.`
-            : 'To move someone, tap their name and then a team.'}
+            : isGameSaved
+              ? 'The game was saved. The teams are kept for another.'
+              : 'To move someone, tap their name and then a team.'}
         </Text>
         {teams.map(({ number, players }) => {
           const canMoveHere =
@@ -104,10 +127,16 @@ export function TeamsScreen(props: TeamsScreenProps) {
         right={
           <Button
             label={saving.isSaving ? 'Saving…' : 'Reshuffle'}
+            look="plain"
             disabled={!canReshuffle || saving.isSaving}
             onPress={() => reshuffle()}
           />
         }
+      />
+      <Button
+        label="New game"
+        disabled={playable.length < 2 || saving.isSaving}
+        onPress={startGame}
       />
     </View>
   );

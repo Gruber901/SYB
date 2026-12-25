@@ -880,6 +880,74 @@ test.each([
   expect(groupIn(session).games).toMatchObject([{ result, score: { a, b } }]);
 });
 
+/** Records a game between two of the current teams, by number, that side A wins. */
+async function playTeams(session: ReturnType<typeof openApp>, a: number, b: number) {
+  const { teams } = groupIn(session).currentTeams!;
+  const sides = { a: idsOf(teams[a - 1].players), b: idsOf(teams[b - 1].players) };
+  await session.recordGame({ date: '2026-12-25', sides, outcome: 'a' });
+}
+
+function gamesIn(session: ReturnType<typeof openApp>) {
+  return groupIn(session).games.map(({ sides, result }) => ({
+    a: namesOf(sides.a),
+    b: namesOf(sides.b),
+    result,
+  }));
+}
+
+test('a game between two teams has everyone on them, and the teams stay for a rematch', async () => {
+  const session = await openAppWithPlayers(5);
+  await session.makeTeams(idsOf(groupIn(session).players), 2);
+  const [first, second] = teamsIn(session);
+
+  await playTeams(session, 1, 2);
+  expect(gamesIn(session)).toEqual([{ a: first, b: second, result: 'a' }]);
+  expect(teamsIn(session)).toEqual([first, second]);
+
+  await playTeams(session, 1, 2);
+  expect(gamesIn(session)).toEqual([
+    { a: first, b: second, result: 'a' },
+    { a: first, b: second, result: 'a' },
+  ]);
+  expect(teamsIn(session)).toEqual([first, second]);
+});
+
+test('with 3 or more teams, those who sat out are not in the game', async () => {
+  const session = await openAppWithPlayers(7);
+  await session.makeTeams(idsOf(groupIn(session).players), 3);
+  const [first, second, third] = teamsIn(session);
+
+  await playTeams(session, 3, 1);
+
+  expect(gamesIn(session)).toEqual([{ a: third, b: first, result: 'a' }]);
+  expect(teamsIn(session)).toEqual([first, second, third]);
+});
+
+test('a team left without players cannot be picked for a game', async () => {
+  const session = await openAppWithPlayers(3);
+  await session.makeTeams(idsOf(groupIn(session).players), 3);
+  const playable = () =>
+    groupIn(session).currentTeams!.playable.map(({ number }) => number);
+  expect(playable()).toEqual([1, 2, 3]);
+
+  await session.movePlayer(playerNamed(session, teamsIn(session)[1][0]).id, 3);
+
+  expect(playable()).toEqual([1, 3]);
+});
+
+test('changing the teams later leaves the sides of recorded games alone', async () => {
+  const session = await openAppWithPlayers(6);
+  await session.makeTeams(idsOf(groupIn(session).players), 2);
+  const [first, second] = teamsIn(session);
+  await playTeams(session, 1, 2);
+
+  await session.movePlayer(playerNamed(session, first[0]).id, 2);
+  await session.reshuffleTeams(3);
+
+  expect(teamsIn(session)).toHaveLength(3);
+  expect(gamesIn(session)).toEqual([{ a: first, b: second, result: 'a' }]);
+});
+
 test('today is the calendar date where the phone is', () => {
   const openAt = (time: Date) =>
     openApp(undefined, undefined, undefined, undefined, { now: () => time });

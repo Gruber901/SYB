@@ -6,6 +6,8 @@ import type {
   GroupSummary,
   GroupView,
   PlayerView,
+  Sides,
+  TeamView,
 } from '../session/groupSession';
 import { AddPlayerScreen } from './AddPlayerScreen';
 import { AttendanceScreen } from './AttendanceScreen';
@@ -17,6 +19,7 @@ import { GroupsScreen } from './GroupsScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { ListRow } from './ListRow';
+import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
 import { shared } from './style';
 import { TeamsScreen } from './TeamsScreen';
@@ -27,10 +30,22 @@ type GroupScreenProps = {
   groups: GroupSummary[];
 };
 
+/** Places that need nothing else to be known about them. */
+type SimplePlace =
+  | 'players'
+  | 'add-player'
+  | 'invite'
+  | 'groups'
+  | 'create-group'
+  | 'teams'
+  | 'pick-teams'
+  | 'history';
+
 type Place =
-  | { name: 'players' | 'add-player' | 'invite' | 'groups' | 'create-group' }
-  | { name: 'teams' | 'history' }
+  /** `isGameSaved` is for the teams, on coming back from recording their game. */
+  | { name: SimplePlace; isGameSaved?: boolean }
   | { name: 'new-game'; cameFrom: 'players' | 'history' }
+  | { name: 'new-game'; cameFrom: 'teams' | 'pick-teams'; teams: Sides<TeamView> }
   | { name: 'game'; gameId: string }
   | { name: 'attendance'; startsOver: boolean }
   | { name: 'player'; playerId: string };
@@ -68,9 +83,21 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       <TeamsScreen
         session={session}
         currentTeams={group.currentTeams}
+        isGameSaved={place.isGameSaved ?? false}
         onChoosePlayers={goToAttendance}
         onStartOver={() => setPlace({ name: 'attendance', startsOver: true })}
+        onPlay={(teams) => setPlace({ name: 'new-game', cameFrom: 'teams', teams })}
+        onPickTeams={() => setPlace({ name: 'pick-teams' })}
         onBack={goToPlayers}
+      />
+    );
+  }
+  if (place.name === 'pick-teams' && group.currentTeams) {
+    return (
+      <PickTeamsScreen
+        playable={group.currentTeams.playable}
+        onPicked={(teams) => setPlace({ name: 'new-game', cameFrom: 'pick-teams', teams })}
+        onBack={goToTeams}
       />
     );
   }
@@ -86,12 +113,17 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     );
   }
   if (place.name === 'new-game') {
+    const teams = 'teams' in place ? place.teams : undefined;
     return (
       <GameScreen
         session={session}
         group={group}
-        onSaved={goToHistory}
-        onBack={place.cameFrom === 'history' ? goToHistory : goToPlayers}
+        teams={teams}
+        // Back to the teams, so that a rematch takes few taps.
+        onSaved={
+          teams ? () => setPlace({ name: 'teams', isGameSaved: true }) : goToHistory
+        }
+        onBack={() => setPlace({ name: place.cameFrom })}
       />
     );
   }

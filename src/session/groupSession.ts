@@ -62,6 +62,8 @@ export type TeamView = {
 
 export type CurrentTeamsView = {
   teams: TeamView[];
+  /** The teams that have a player, so that a game can be recorded for them. */
+  playable: TeamView[];
   /** Whether enough players are left to give every team one. */
   canReshuffle: boolean;
 };
@@ -973,6 +975,9 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     canRemoveAccess: listRemovableMembers(id, data, userId).length > 0,
   });
   const teams = currentTeams && listTeams(currentTeams, data);
+  const teamViews = teams?.map(
+    (team, index): TeamView => ({ number: index + 1, players: team.map(view) }),
+  );
   // Deleted players are kept, in case one was put in a game as they were deleted.
   const everyone = [...players].sort(byName).map(view);
   const viewSide = (playerIds: string[]) =>
@@ -993,9 +998,13 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       .filter((player) => !player.deleted && player.hidden)
       .sort(byName)
       .map(view),
-    currentTeams: teams && {
-      teams: teams.map((team, index) => ({ number: index + 1, players: team.map(view) })),
-      canReshuffle: canSplit(teams.flat().length, teams.length),
+    currentTeams: teamViews && {
+      teams: teamViews,
+      playable: teamViews.filter(({ players }) => players.length > 0),
+      canReshuffle: canSplit(
+        teamViews.flatMap(({ players }) => players).length,
+        teamViews.length,
+      ),
     },
     games: games
       .filter((game) => !game.deleted)
