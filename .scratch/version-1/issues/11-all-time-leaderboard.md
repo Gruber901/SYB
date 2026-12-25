@@ -28,3 +28,8 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app. Recording a game and seeing it on the leaderboard were checked there in a desktop browser at phone size, and the test group was deleted. Nothing has been tried on a real phone.
+
+**2026-12-25: columns that fit an iPhone, built, not published**
+
+- On the owner's iPhone the "Games" heading broke onto two lines and "Win %" was crowded, because its font is wider than the desktop browser's. The headings are now "Win%" and "GP", read aloud as "Win percentage" and "Games played", and the columns are spaced evenly.
+- Checked in a desktop browser at 402 and 375 points wide, with text stretched to the widths in the owner's screenshot. Three-digit totals fit on one line.

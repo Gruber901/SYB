@@ -36,8 +36,8 @@ export function LeaderboardScreen({ leaderboard, onBack }: LeaderboardScreenProp
               <Heading label="W" spokenLabel="Wins" style={styles.count} />
               <Heading label="L" spokenLabel="Losses" style={styles.count} />
               <Heading label="T" spokenLabel="Ties" style={styles.count} />
-              <Heading label="Win %" style={styles.percentage} />
-              <Heading label="Games" style={styles.games} />
+              <Heading label="Win%" spokenLabel="Win percentage" style={styles.percentage} />
+              <Heading label="GP" spokenLabel="Games played" style={styles.count} />
             </View>
             {leaderboard.map((row) => (
               <Row key={row.player.id} row={row} />
@@ -78,7 +78,7 @@ function Row({ row }: { row: LeaderboardRow }) {
       <Cell style={styles.count}>{losses}</Cell>
       <Cell style={styles.count}>{ties}</Cell>
       <Cell style={styles.percentage}>{winPercentage.toFixed(1)}</Cell>
-      <Cell style={styles.games}>{gamesPlayed}</Cell>
+      <Cell style={styles.count}>{gamesPlayed}</Cell>
     </View>
   );
 }
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     borderBottomWidth: 1,
     borderColor: colors.border,
   },
@@ -105,10 +105,9 @@ const styles = StyleSheet.create({
   cell: { fontSize: 17, color: colors.text, fontVariant: ['tabular-nums'] },
   strong: { fontWeight: '700' },
   rank: { width: 24 },
-  // Wide enough for three digits.
-  count: { width: 32, textAlign: 'right' },
-  percentage: { width: 52, textAlign: 'right' },
-  games: { width: 50, textAlign: 'right' },
+  // Wide enough for three digits in an iPhone's font, which is wider than most.
+  count: { width: 34, textAlign: 'right' },
+  percentage: { width: 50, textAlign: 'right' },
   // Lets a long name wrap instead of pushing the numbers off the screen.
   name: { flex: 1, minWidth: 0 },
 });
