@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 (Team maker), 07 (Record and edit a game)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 35, 36, 37
 
@@ -28,3 +28,7 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app. Picking two of three teams, a game between two teams, and reloading were checked there from one sign-in, and the test group was deleted. Opening without signal wasn't checked: the service worker is unchanged and is served, but the browser used couldn't register it.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner after it was published. No result from a real phone was recorded, so ticket 23 should cover it.
