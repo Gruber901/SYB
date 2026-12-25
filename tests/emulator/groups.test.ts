@@ -22,6 +22,7 @@ import {
 import { connectToEmulators } from '../../src/storage/emulators';
 import { createFirebaseStorage } from '../../src/storage/firebaseStorage';
 import type {
+  BracketRecord,
   CurrentTeamsRecord,
   GameRecord,
   GroupData,
@@ -222,6 +223,7 @@ test.concurrent('someone outside the group cannot read it', async () => {
     getDocs(query(collectionGroup(firestore, 'members'), where('id', '==', creatorId))),
   ).rejects.toMatchObject(refused);
   await expect(getDocs(collection(group, 'games'))).rejects.toMatchObject(refused);
+  await expect(getDocs(collection(group, 'brackets'))).rejects.toMatchObject(refused);
 });
 
 test.concurrent('someone outside the group cannot add themselves or change it', async () => {
@@ -460,7 +462,7 @@ test.concurrent('a guest can read only the group and its players, and only add t
   await expect(guest.write([{ ...pass, id: 'another' }])).rejects.toMatchObject(refused);
   await guest.write([pass]);
 
-  for (const name of ['members', 'games', 'currentTeams', 'invites', 'guests']) {
+  for (const name of ['members', 'games', 'brackets', 'currentTeams', 'invites', 'guests']) {
     await expect(getDocs(collection(group, name))).rejects.toMatchObject(refused);
   }
   await expect(guest.write([{ ...player, id: 'p1' }])).rejects.toMatchObject(refused);
@@ -723,6 +725,78 @@ test.concurrent('the access rules refuse teams that would break the group', asyn
   for (const changes of [{ teams: [] }, { deleted: true }, { updatedBy: 'someone-else' }]) {
     await expect(storage.update(teams, changes)).rejects.toMatchObject(refused);
   }
+});
+
+test.concurrent('a bracket made and changed on one phone reaches the other', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const pat = await member.addPlayer('Pat');
+  const { players } = await untilGroup(member, ({ group }) =>
+    group.players.some(({ id }) => id === pat),
+  );
+  const orderIn = (group: GroupView) => group.brackets[0]?.teams.map(({ id }) => id).join();
+
+  const id = await member.createBracket({
+    name: 'Christmas Cup',
+    teams: players.map((player) => ({ name: player.name, playerIds: [player.id] })),
+  });
+  const { brackets } = await untilGroup(creator, ({ group }) => group.brackets.length === 1);
+  const [first, second, third] = brackets[0].teams.map((team) => team.id);
+  expect(brackets).toMatchObject([{ id, name: 'Christmas Cup' }]);
+
+  await creator.swapBracketTeams(id, first, third);
+  await untilGroup(member, ({ group }) => orderIn(group) === [third, second, first].join());
+});
+
+test.concurrent('the access rules refuse brackets that would break the group', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId, players } = await createGroup(storage);
+  const team = (number: number) => ({
+    id: `team-${number}`,
+    name: `Team ${number}`,
+    playerIds: [players[0].id],
+  });
+  const listTeams = (count: number) =>
+    Array.from({ length: count }, (_, index) => team(index + 1));
+  const bracket: BracketRecord = {
+    kind: 'bracket',
+    id: crypto.randomUUID(),
+    groupId,
+    name: 'Christmas Cup',
+    teams: listTeams(4),
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: await storage.signIn(),
+    deleted: false,
+  };
+  const outsider = connectPhone().storage;
+  const byOutsider = { updatedBy: await outsider.signIn() };
+  const refused = { code: 'permission-denied' };
+
+  for (const spoiled of [
+    { teams: listTeams(2) },
+    { teams: listTeams(17) },
+    { name: '' },
+    { groupId: 'another-group-id' },
+  ]) {
+    const record = { ...bracket, ...spoiled };
+    await expect(storage.write([record])).rejects.toMatchObject(refused);
+  }
+  await expect(outsider.write([{ ...bracket, ...byOutsider }])).rejects.toMatchObject(refused);
+  await storage.write([bracket]);
+  for (const changes of [
+    { teams: listTeams(3) },
+    { deleted: true },
+    { updatedBy: 'someone-else' },
+  ]) {
+    await expect(storage.update(bracket, changes)).rejects.toMatchObject(refused);
+  }
+  await expect(
+    outsider.update(bracket, { teams: listTeams(4), ...byOutsider }),
+  ).rejects.toMatchObject(refused);
+  await storage.update(bracket, { teams: listTeams(4).reverse() });
 });
 
 test.concurrent('members record and edit games, and each sees the other’s live', async () => {

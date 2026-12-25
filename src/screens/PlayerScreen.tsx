@@ -134,8 +134,8 @@ export function PlayerScreen(props: PlayerScreenProps) {
           />
         ) : (
           <Text style={shared.body}>
-            Players with a phone linked, starting totals or games, even deleted ones, can’t
-            be deleted.
+            Players with a phone linked, starting totals, a bracket or games, even deleted
+            ones, can’t be deleted.
           </Text>
         )}
       </ScrollView>

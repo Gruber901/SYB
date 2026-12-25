@@ -1,3 +1,5 @@
+import { shuffle } from './shuffle';
+
 export const MIN_TEAMS = 2;
 
 /** Whether the players can make that many teams, with at least one player on each. */
@@ -22,13 +24,4 @@ export function splitIntoTeams(
     dealingOrder[position % teamCount].push(playerId);
   });
   return teams;
-}
-
-function shuffle<T>(items: T[], random: () => number): T[] {
-  const shuffled = [...items];
-  for (let last = shuffled.length - 1; last > 0; last--) {
-    const chosen = Math.floor(random() * (last + 1));
-    [shuffled[last], shuffled[chosen]] = [shuffled[chosen], shuffled[last]];
-  }
-  return shuffled;
 }

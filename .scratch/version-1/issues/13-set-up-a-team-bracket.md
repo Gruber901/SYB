@@ -4,15 +4,30 @@
 
 **Blocked by:** 06 (Team maker)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 55, 56, 57, 58, 59, 60, 61
 
-- [ ] A named bracket can be created with 3 to 16 teams, and other counts are refused with a reason
-- [ ] Teams can come from the team maker or be built by hand, and a team can have one player
-- [ ] A player can't be on two teams in the same bracket
-- [ ] The order is random and can be redrawn or rearranged before the first result
-- [ ] The bracket is sized to the next power of two; byes equal that size minus the number of teams and go to the top positions
-- [ ] Positions are arranged so that the top two can only meet in the final
-- [ ] The bracket shows one round at a time with large match cards
-- [ ] Group session tests cover every size from 3 to 16, and bye count and placement
+- [x] A named bracket can be created with 3 to 16 teams, and other counts are refused with a reason
+- [x] Teams can come from the team maker or be built by hand, and a team can have one player
+- [x] A player can't be on two teams in the same bracket
+- [x] The order is random and can be redrawn or rearranged before the first result
+- [x] The bracket is sized to the next power of two; byes equal that size minus the number of teams and go to the top positions
+- [x] Positions are arranged so that the top two can only meet in the final
+- [x] The bracket shows one round at a time with large match cards
+- [x] Group session tests cover every size from 3 to 16, and bye count and placement
+
+## Comments
+
+**2026-12-25: built, not published**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Nothing has been tried on a real phone.
+- "Brackets" is on the group's screen, beside "Leaderboard".
+- Tapping two teams in the first round swaps them. "Redraw" draws the whole order again.
+- Teams are named "Team 1" and so on, with their players beneath. Names can't be typed in.
+- After a bracket is created, its order can change but not its teams or players. If someone drops out, make a new bracket. The old one stays listed until ticket 16 adds deleting.
+- A player in a bracket can be hidden but not deleted.
+- The access rules check who may change a bracket and that it keeps its number of teams from 3 to 16. That nobody is on two teams, and that a change only reorders them, is checked in the group session.
+- The access rules changed, so they must be published together with the site. `npm run deploy` does both.
+- For ticket 14: nothing locks the order yet, since there are no results. `redrawBracket` and `swapBracketTeams` in `src/session/groupSession.ts` need that check.
+- For ticket 17: a bracket is saved without a type, so a missing type must mean a team bracket. The access rules list the fields a bracket may have.

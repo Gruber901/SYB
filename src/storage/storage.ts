@@ -59,6 +59,17 @@ export type CurrentTeamsRecord = RecordFields & {
   teams: { playerIds: string[] }[];
 };
 
+/** A single elimination bracket between teams of players. */
+export type BracketRecord = RecordFields & {
+  kind: 'bracket';
+  groupId: string;
+  name: string;
+  /** With the top position first. No player is on two of them. */
+  teams: BracketTeam[];
+};
+
+export type BracketTeam = { id: string; name: string; playerIds: string[] };
+
 /** A group has one invite, whose `id` is the group's. Resetting it changes the code. */
 export type InviteRecord = RecordFields & {
   kind: 'invite';
@@ -83,6 +94,7 @@ export type StoredRecord =
   | MemberRecord
   | GameRecord
   | CurrentTeamsRecord
+  | BracketRecord
   | InviteRecord
   | GuestRecord;
 
@@ -104,6 +116,7 @@ export type GroupData = {
   players: PlayerRecord[];
   members: MemberRecord[];
   games: GameRecord[];
+  brackets: BracketRecord[];
   /** Missing until someone first makes teams. */
   currentTeams?: CurrentTeamsRecord;
   /** Missing until someone first invites a friend. */

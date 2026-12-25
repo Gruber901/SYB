@@ -11,6 +11,8 @@ import type {
 } from '../session/groupSession';
 import { AddPlayerScreen } from './AddPlayerScreen';
 import { AttendanceScreen } from './AttendanceScreen';
+import { BracketScreen } from './BracketScreen';
+import { BracketsScreen } from './BracketsScreen';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { CreateGroupScreen } from './CreateGroupScreen';
@@ -20,6 +22,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen, type Period } from './LeaderboardScreen';
 import { ListRow } from './ListRow';
+import { NewBracketScreen } from './NewBracketScreen';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
 import { RecentlyDeletedScreen } from './RecentlyDeletedScreen';
@@ -43,6 +46,8 @@ type SimplePlace =
   | 'teams'
   | 'pick-teams'
   | 'leaderboard'
+  | 'brackets'
+  | 'new-bracket'
   | 'history'
   | 'recently-deleted';
 
@@ -52,6 +57,7 @@ type Place =
   | { name: 'new-game'; cameFrom: 'players' | 'history' }
   | { name: 'new-game'; cameFrom: 'teams' | 'pick-teams'; teams: Sides<TeamView> }
   | { name: 'game'; gameId: string }
+  | { name: 'bracket'; bracketId: string }
   | { name: 'attendance'; startsOver: boolean }
   | {
       name: 'player' | 'starting-totals';
@@ -67,6 +73,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const goToTeams = () => setPlace({ name: 'teams' });
   const goToAttendance = () => setPlace({ name: 'attendance', startsOver: false });
   const goToHistory = () => setPlace({ name: 'history' });
+  const goToBrackets = () => setPlace({ name: 'brackets' });
   const goToGroups = () => setPlace({ name: 'groups' });
 
   if (place.name === 'add-player') {
@@ -171,6 +178,35 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       />
     );
   }
+  if (place.name === 'brackets') {
+    return (
+      <BracketsScreen
+        brackets={group.brackets}
+        onOpen={(bracketId) => setPlace({ name: 'bracket', bracketId })}
+        onCreate={() => setPlace({ name: 'new-bracket' })}
+        onBack={goToPlayers}
+      />
+    );
+  }
+  if (place.name === 'new-bracket') {
+    return (
+      <NewBracketScreen
+        session={session}
+        group={group}
+        onCreated={(bracketId) => setPlace({ name: 'bracket', bracketId })}
+        onBack={goToBrackets}
+      />
+    );
+  }
+  if (place.name === 'bracket') {
+    const bracket = group.brackets.find(({ id }) => id === place.bracketId);
+    if (bracket) {
+      return <BracketScreen session={session} bracket={bracket} onBack={goToBrackets} />;
+    }
+    // The database refused it after it was made here.
+    goToBrackets();
+    return null;
+  }
   if (place.name === 'recently-deleted') {
     return (
       <RecentlyDeletedScreen
@@ -268,10 +304,15 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         }
         right={<Button label="History" look="plain" onPress={goToHistory} />}
       />
-      <Button
-        label="Leaderboard"
-        look="plain"
-        onPress={() => setPlace({ name: 'leaderboard' })}
+      <ButtonPair
+        left={
+          <Button
+            label="Leaderboard"
+            look="plain"
+            onPress={() => setPlace({ name: 'leaderboard' })}
+          />
+        }
+        right={<Button label="Brackets" look="plain" onPress={goToBrackets} />}
       />
       <ButtonPair
         left={

@@ -1,4 +1,11 @@
 import {
+  arrangeRounds,
+  type BracketMatch,
+  canMakeBracket,
+  MAX_BRACKET_TEAMS,
+  MIN_BRACKET_TEAMS,
+} from '../rules/bracket';
+import {
   areValidSides,
   bothSides,
   type DateRange,
@@ -19,8 +26,11 @@ import {
   type Standing,
   type StartingTotals,
 } from '../rules/leaderboard';
+import { shuffle } from '../rules/shuffle';
 import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
+  type BracketRecord,
+  type BracketTeam,
   type CurrentTeamsRecord,
   type GameRecord,
   type GroupData,
@@ -39,7 +49,7 @@ import {
   type Unsubscribe,
 } from '../storage/storage';
 
-export { MIN_TEAMS };
+export { canMakeBracket, MAX_BRACKET_TEAMS, MIN_BRACKET_TEAMS, MIN_TEAMS };
 export {
   bothSides,
   type DateRange,
@@ -95,6 +105,34 @@ export type GameView = {
   lastChangedBy?: PlayerView;
 };
 
+export type BracketTeamView = {
+  id: string;
+  name: string;
+  /** By name. Includes players who have since been hidden. */
+  players: PlayerView[];
+};
+
+export type BracketMatchView = BracketMatch<BracketTeamView>;
+
+export type BracketView = {
+  id: string;
+  name: string;
+  /** With the top position first. */
+  teams: BracketTeamView[];
+  /**
+   * The first round first, and the final last. The winners of each two
+   * neighbouring matches meet in the next round.
+   */
+  rounds: BracketMatchView[][];
+};
+
+/** What someone enters about a new bracket. */
+export type BracketDetails = {
+  name: string;
+  /** In any order, since the bracket's order is drawn at random. */
+  teams: { name: string; playerIds: string[] }[];
+};
+
 export type LeaderboardRow = Standing<PlayerView>;
 
 /** What someone enters about a game. */
@@ -128,6 +166,8 @@ export type GroupView = {
   games: GameView[];
   /** Games that can be restored, the last one deleted first. */
   deletedGames: GameView[];
+  /** The latest one made first. */
+  brackets: BracketView[];
   /** For all time: everyone with a record, hidden players included, the best first. */
   leaderboard: LeaderboardRow[];
   /** Whether this person may delete the group. */
@@ -260,6 +300,16 @@ export type GroupSession = {
   deleteGame(gameId: string): Promise<void>;
   /** Returns a deleted game to the games, with everything as it was. */
   restoreGame(gameId: string): Promise<void>;
+  /**
+   * Makes a bracket between the teams in random order, and returns its ID. Refused
+   * unless there are `MIN_BRACKET_TEAMS` to `MAX_BRACKET_TEAMS` teams, each has a
+   * player, and nobody is on two. Hidden players can be on them, but not deleted ones.
+   */
+  createBracket(details: BracketDetails): Promise<string>;
+  /** Puts a bracket's teams in a new random order. */
+  redrawBracket(bracketId: string): Promise<void>;
+  /** Swaps the positions of two teams in a bracket. */
+  swapBracketTeams(bracketId: string, teamId: string, otherTeamId: string): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
   createInvite(): Promise<void>;
   /** Replaces the invite link, so the old one stops working. Members stay in. */
@@ -399,6 +449,12 @@ export function createGroupSession({
     );
     if (!game) throw new Error(`There is no ${deleted ? 'deleted ' : ''}game ${gameId}`);
     return game;
+  }
+
+  function requireBracket(bracketId: string): BracketRecord {
+    const bracket = requireOpenGroup().brackets.find((b) => b.id === bracketId && !b.deleted);
+    if (!bracket) throw new Error(`There is no bracket ${bracketId}`);
+    return bracket;
   }
 
   function requireCurrentTeams(): CurrentTeamsRecord {
@@ -892,6 +948,52 @@ export function createGroupSession({
       await change(requireGame(gameId, { deleted: true }), { deleted: false });
     },
 
+    async createBracket({ name, teams }) {
+      const data = requireOpenGroup();
+      const groupId = data.group.id;
+      const cleaned = cleanName(name);
+      checkBracketTeams(teams, listPlayerIds(data));
+      const entered = teams.map(
+        (team): BracketTeam => ({
+          id: createId(),
+          name: cleanName(team.name),
+          playerIds: team.playerIds,
+        }),
+      );
+      const userId = await storage.signIn();
+      const bracketId = createId();
+      await untilShown(
+        storage.write([
+          {
+            ...newRecord(bracketId, userId),
+            kind: 'bracket',
+            groupId,
+            name: cleaned,
+            teams: shuffle(entered, random),
+          },
+        ]),
+      );
+      return bracketId;
+    },
+
+    async redrawBracket(bracketId) {
+      const bracket = requireBracket(bracketId);
+      await change(bracket, { teams: shuffle(bracket.teams, random) });
+    },
+
+    async swapBracketTeams(bracketId, teamId, otherTeamId) {
+      const bracket = requireBracket(bracketId);
+      const find = (id: string) => {
+        const team = bracket.teams.find((t) => t.id === id);
+        if (!team) throw new Error(`There is no team ${id} in the bracket`);
+        return team;
+      };
+      const [team, other] = [find(teamId), find(otherTeamId)];
+      await change(bracket, {
+        teams: bracket.teams.map((t) => (t === team ? other : t === other ? team : t)),
+      });
+    },
+
     async createInvite() {
       const { group, invite } = requireOpenGroup();
       if (invite) return;
@@ -1000,6 +1102,22 @@ function checkSides(sides: Sides<string[]>, allowedIds: string[]): Sides<string[
   return sides;
 }
 
+function checkBracketTeams(teams: BracketDetails['teams'], allowedIds: string[]) {
+  if (!canMakeBracket(teams.length)) {
+    throw new Error(`A bracket needs ${MIN_BRACKET_TEAMS} to ${MAX_BRACKET_TEAMS} teams`);
+  }
+  if (teams.some(({ playerIds }) => playerIds.length === 0)) {
+    throw new Error('Each team needs a player');
+  }
+  const all = teams.flatMap(({ playerIds }) => playerIds);
+  if (new Set(all).size !== all.length) {
+    throw new Error('A player can only be on one team in a bracket');
+  }
+  if (!all.every((id) => allowedIds.includes(id))) {
+    throw new Error('Only players in the group can be put in a bracket');
+  }
+}
+
 /** Everyone who isn't hidden or deleted, by name. */
 function listActivePlayers({ players }: Pick<GroupData, 'players'>): PlayerRecord[] {
   return players.filter((player) => !player.deleted && !player.hidden).sort(byName);
@@ -1015,14 +1133,17 @@ function canDeleteGroup(group: GroupRecord, userId: string): boolean {
   return group.creatorId === userId;
 }
 
-/** Deleted games count too, because they can be restored. */
+/** Deleted games and brackets count too, because they can be restored. */
 function canDeletePlayer(
   { id, startingTotals }: PlayerRecord,
-  { members, games }: GroupData,
+  { members, games, brackets }: GroupData,
 ): boolean {
   const hasPhone = members.some((m) => m.playerId === id && !m.deleted);
   const hasGames = games.some((g) => bothSides(g.sides).includes(id));
-  return !hasPhone && !hasGames && !hasStartingTotals(startingTotals);
+  const isInBracket = brackets.some(({ teams }) =>
+    teams.some(({ playerIds }) => playerIds.includes(id)),
+  );
+  return !hasPhone && !hasGames && !isInBracket && !hasStartingTotals(startingTotals);
 }
 
 /** The player's phones that this person may remove. */
@@ -1074,23 +1195,31 @@ function viewLeaderboard(
 }
 
 function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
-  const { group, players, games, currentTeams, invite } = data;
+  const { group, players, games, brackets, currentTeams, invite } = data;
   const view = (player: PlayerRecord) => viewPlayer(player, data, userId);
   const teams = currentTeams && listTeams(currentTeams, data);
   const teamViews = teams?.map(
     (team, index): TeamView => ({ number: index + 1, players: team.map(view) }),
   );
   const everyone = viewEveryone(data, userId);
-  const viewSide = (playerIds: string[]) =>
+  const viewPlayers = (playerIds: string[]) =>
     everyone.filter(({ id }) => playerIds.includes(id));
   const viewGame = ({ id, date, sides, result, score, updatedBy }: GameRecord): GameView => ({
     id,
     date,
-    sides: { a: viewSide(sides.a), b: viewSide(sides.b) },
+    sides: { a: viewPlayers(sides.a), b: viewPlayers(sides.b) },
     result,
     score: score ?? undefined,
     lastChangedBy: everyone.find((player) => player.id === playerIdOf(updatedBy, data)),
   });
+  const viewBracket = ({ id, name, teams }: BracketRecord): BracketView => {
+    const views = teams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      players: viewPlayers(team.playerIds),
+    }));
+    return { id, name, teams: views, rounds: arrangeRounds(views) };
+  };
   return {
     id: group.id,
     name: group.name,
@@ -1113,6 +1242,10 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       // Deleting was the last change, since a deleted game can't be edited.
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(viewGame),
+    brackets: brackets
+      .filter((bracket) => !bracket.deleted)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(viewBracket),
     leaderboard: viewLeaderboard(data, userId),
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),

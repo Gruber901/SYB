@@ -256,6 +256,30 @@ service cloud.firestore {
         }
       }
 
+      // That everyone listed is a player, on one team only, and that a change only
+      // reorders the teams, is checked in the group session, because rules can't go
+      // through a list.
+      match /brackets/{bracketId} {
+        allow read: if isMember(groupId);
+        allow create: if canChangeGroup(groupId)
+          && isNewRecord('bracket', bracketId, ['groupId', 'name', 'teams'])
+          && request.resource.data.groupId == groupId
+          && hasValidName()
+          && hasValidTeams();
+        allow update: if canChangeGroup(groupId)
+          && isChangeTo(['teams'])
+          && request.resource.data.deleted == false
+          && hasValidTeams()
+          && request.resource.data.teams.size() == resource.data.teams.size();
+
+        // Keep the sizes in step with MIN_BRACKET_TEAMS and MAX_BRACKET_TEAMS in
+        // bracket.ts.
+        function hasValidTeams() {
+          let teams = request.resource.data.teams;
+          return teams is list && teams.size() >= 3 && teams.size() <= 16;
+        }
+      }
+
       // Its ID is the group's, so that a group has only one.
       match /invites/{inviteId} {
         allow read: if isMember(groupId);

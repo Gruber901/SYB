@@ -1,8 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
-
 import { MIN_TEAMS } from '../session/groupSession';
-import { Button } from './Button';
-import { shared } from './style';
+import { Stepper } from './Stepper';
 
 type TeamCountProps = {
   teamCount: number;
@@ -17,34 +14,20 @@ type TeamCountProps = {
 export function TeamCount(props: TeamCountProps) {
   const { teamCount, playerCount, label, disabled = false, onChange } = props;
   return (
-    <View style={styles.row}>
-      <View style={styles.step}>
-        <Button
-          label="−"
-          accessibleLabel="Fewer teams"
-          look="plain"
-          disabled={disabled || teamCount <= MIN_TEAMS}
-          onPress={() => onChange(teamCount - 1)}
-        />
-      </View>
-      <Text role="status" style={[shared.heading, styles.label]}>
-        {label}
-      </Text>
-      <View style={styles.step}>
-        <Button
-          label="+"
-          accessibleLabel="More teams"
-          look="plain"
-          disabled={disabled || teamCount >= playerCount}
-          onPress={() => onChange(teamCount + 1)}
-        />
-      </View>
-    </View>
+    <Stepper
+      label={label}
+      back={{
+        symbol: '−',
+        accessibleLabel: 'Fewer teams',
+        disabled: disabled || teamCount <= MIN_TEAMS,
+        onPress: () => onChange(teamCount - 1),
+      }}
+      next={{
+        symbol: '+',
+        accessibleLabel: 'More teams',
+        disabled: disabled || teamCount >= playerCount,
+        onPress: () => onChange(teamCount + 1),
+      }}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  step: { width: 64 },
-  label: { flex: 1, textAlign: 'center' },
-});

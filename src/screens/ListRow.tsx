@@ -27,7 +27,7 @@ export function ListRow({ name, note, isChosen, disabled, onPress }: ListRowProp
         {isChosen && '✓ '}
         {name}
       </Text>
-      <Text style={[shared.body, textColor]}>{note}</Text>
+      <Text style={[shared.body, styles.note, textColor]}>{note}</Text>
     </Pressable>
   );
 }
@@ -46,4 +46,6 @@ const styles = StyleSheet.create({
   chosen: { backgroundColor: colors.action },
   chosenText: { color: colors.actionText },
   name: { flexShrink: 1, fontWeight: '700' },
+  // Long notes, such as everyone on a team, wrap within the row.
+  note: { flexShrink: 1, textAlign: 'right' },
 });

@@ -148,6 +148,7 @@ test('a created group opens with its creator as a player', async () => {
       hiddenPlayers: [],
       games: [],
       deletedGames: [],
+      brackets: [],
       leaderboard: [],
       canDelete: true,
     },
@@ -633,7 +634,10 @@ function createRandom(seed = 1) {
 }
 
 /** Opens a group with Sam and enough others, named Player 2 and up. */
-async function openAppWithPlayers(count: number, database = createInMemoryDatabase()) {
+async function openAppWithPlayers(
+  count: number,
+  database: Connects = createInMemoryDatabase(),
+) {
   const session = openApp(database, 'phone-1', createDevice(), undefined, {
     random: createRandom(),
   });
@@ -1691,4 +1695,247 @@ test('a pasted invite link opens the invite, and anything else is turned down', 
 
   expect(friend.openInviteLink(` ${link}\n`)).toBe(true);
   await until(friend, 'invited');
+});
+
+/** A team for each player, named after them. */
+function onePlayerTeams(session: ReturnType<typeof openApp>) {
+  return groupIn(session).players.map(({ id, name }) => ({ name, playerIds: [id] }));
+}
+
+/** Opens a group with a player for each team, and a bracket between them. */
+async function openAppWithBracket(teamCount: number, database = createInMemoryDatabase()) {
+  const session = await openAppWithPlayers(teamCount, database);
+  const teams = onePlayerTeams(session);
+  const id = await session.createBracket({ name: 'Christmas Cup', teams });
+  return { session, id, teams };
+}
+
+function bracketIn(session: ReturnType<typeof openApp>, bracketId: string) {
+  const bracket = groupIn(session).brackets.find(({ id }) => id === bracketId);
+  if (!bracket) throw new Error(`There is no bracket ${bracketId}`);
+  return bracket;
+}
+
+const MATCHES_IN_4 = [
+  [1, 4],
+  [2, 3],
+];
+const MATCHES_IN_8 = [
+  [1, 8],
+  [4, 5],
+  [2, 7],
+  [3, 6],
+];
+const MATCHES_IN_16 = [
+  [1, 16],
+  [8, 9],
+  [4, 13],
+  [5, 12],
+  [2, 15],
+  [7, 10],
+  [3, 14],
+  [6, 11],
+];
+
+// A position with no team is a bye for the other.
+test.each([
+  { teams: 3, byes: 1, rounds: [2, 1], positions: MATCHES_IN_4 },
+  { teams: 4, byes: 0, rounds: [2, 1], positions: MATCHES_IN_4 },
+  { teams: 5, byes: 3, rounds: [4, 2, 1], positions: MATCHES_IN_8 },
+  { teams: 6, byes: 2, rounds: [4, 2, 1], positions: MATCHES_IN_8 },
+  { teams: 7, byes: 1, rounds: [4, 2, 1], positions: MATCHES_IN_8 },
+  { teams: 8, byes: 0, rounds: [4, 2, 1], positions: MATCHES_IN_8 },
+  { teams: 9, byes: 7, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 10, byes: 6, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 11, byes: 5, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 12, byes: 4, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 13, byes: 3, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 14, byes: 2, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 15, byes: 1, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+  { teams: 16, byes: 0, rounds: [8, 4, 2, 1], positions: MATCHES_IN_16 },
+])(
+  'a bracket of $teams teams gives the top $byes a bye and keeps the top two apart',
+  async ({ teams: teamCount, byes, rounds, positions }) => {
+    const { session, id, teams } = await openAppWithBracket(teamCount);
+
+    const bracket = bracketIn(session, id);
+
+    expect(bracket.name).toBe('Christmas Cup');
+    expect(namesOf(bracket.teams).sort()).toEqual(namesOf(teams).sort());
+    expect(bracket.rounds.map((matches) => matches.length)).toEqual(rounds);
+    const [first, second = []] = bracket.rounds;
+    const nameAt = (position: number) => bracket.teams[position - 1]?.name;
+    expect(first.map(({ sides }) => [sides.a?.name, sides.b?.name])).toEqual(
+      positions.map((match) => match.map(nameAt)),
+    );
+    const resting = first.filter(({ isBye }) => isBye).map(({ sides }) => sides.a!.name);
+    expect(resting.sort()).toEqual(namesOf(bracket.teams.slice(0, byes)).sort());
+    // Only those with a bye are in the second round already.
+    const inSecond = second.flatMap(({ sides }) => [sides.a, sides.b]);
+    expect(inSecond.map((team) => team?.name)).toEqual(
+      first.map(({ isBye, sides }) => (isBye ? sides.a?.name : undefined)),
+    );
+  },
+);
+
+test.each([
+  ['2 teams', [['Sam'], ['Player 2']], /3 to 16 teams/],
+  ['a team without players', [['Sam'], ['Player 2'], []], /needs a player/],
+  [
+    'someone on two teams',
+    [['Sam'], ['Player 2', 'Player 3'], ['Player 3']],
+    /only be on one team/,
+  ],
+  [
+    'someone listed twice on a team',
+    [['Sam'], ['Player 2'], ['Player 3', 'Player 3']],
+    /only be on one team/,
+  ],
+  ['someone who is not in the group', [['Sam'], ['Player 2'], ['stranger']], /in the group/],
+])('a bracket is not made with %s', async (_, teams, reason) => {
+  const session = await openAppWithPlayers(3);
+  const idOf = (name: string) => (name === 'stranger' ? name : playerNamed(session, name).id);
+
+  await expect(
+    session.createBracket({
+      name: 'Christmas Cup',
+      teams: teams.map((names, index) => ({
+        name: `Team ${index + 1}`,
+        playerIds: names.map(idOf),
+      })),
+    }),
+  ).rejects.toThrow(reason);
+
+  expect(groupIn(session).brackets).toEqual([]);
+});
+
+test('a bracket is not made with 17 teams or a blank name', async () => {
+  const session = await openAppWithPlayers(17);
+  const teams = onePlayerTeams(session);
+
+  await expect(session.createBracket({ name: 'Christmas Cup', teams })).rejects.toThrow(
+    /3 to 16 teams/,
+  );
+  await expect(
+    session.createBracket({ name: ' ', teams: teams.slice(0, 16) }),
+  ).rejects.toThrow();
+
+  expect(groupIn(session).brackets).toEqual([]);
+});
+
+test('the current teams can be put in a bracket, which later changes to them leave alone', async () => {
+  const session = await openAppWithPlayers(7);
+  await session.makeTeams(idsOf(groupIn(session).players), 3);
+  const made = teamsIn(session);
+
+  const id = await session.createBracket({
+    name: 'Christmas Cup',
+    teams: groupIn(session).currentTeams!.playable.map(({ number, players }) => ({
+      name: `Team ${number}`,
+      playerIds: idsOf(players),
+    })),
+  });
+  await session.movePlayer(playerNamed(session, made[0][0]).id, 2);
+
+  const teams = [...bracketIn(session, id).teams].sort((a, b) => a.name.localeCompare(b.name));
+  expect(namesOf(teams)).toEqual(['Team 1', 'Team 2', 'Team 3']);
+  expect(teams.map(({ players }) => namesOf(players))).toEqual(made);
+});
+
+test('the latest bracket is listed first', async () => {
+  let time = Date.parse('2026-12-25T12:00:00Z');
+  const session = openApp(undefined, 'phone-1', createDevice(), undefined, {
+    now: () => new Date((time += 1000)),
+  });
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  await session.addPlayer('Alex');
+  await session.addPlayer('Jo');
+  const teams = onePlayerTeams(session);
+
+  await session.createBracket({ name: 'First Cup', teams });
+  await session.createBracket({ name: 'Second Cup', teams });
+
+  expect(namesOf(groupIn(session).brackets)).toEqual(['Second Cup', 'First Cup']);
+});
+
+test('the order of a bracket is random and can be redrawn', async () => {
+  const { session, id, teams } = await openAppWithBracket(8);
+  const orders = new Set([namesOf(bracketIn(session, id).teams).join()]);
+  // Drawn from the start, rather than in the order the teams were entered.
+  expect(orders).not.toContain(namesOf(teams).join());
+
+  for (let draw = 0; draw < 5; draw++) {
+    await session.redrawBracket(id);
+
+    const redrawn = bracketIn(session, id);
+    expect(namesOf(redrawn.teams).sort()).toEqual(namesOf(teams).sort());
+    orders.add(namesOf(redrawn.teams).join());
+  }
+
+  expect(orders.size).toBeGreaterThan(3);
+});
+
+test('two teams in a bracket can swap places, and the bye goes with the place', async () => {
+  const { session, id } = await openAppWithBracket(5);
+  const [first, second, third, fourth, fifth] = bracketIn(session, id).teams;
+
+  await session.swapBracketTeams(id, first.id, fifth.id);
+
+  const swapped = bracketIn(session, id);
+  expect(swapped.teams).toEqual([fifth, second, third, fourth, first]);
+  expect(swapped.rounds[0]).toEqual([
+    { sides: { a: fifth }, isBye: true },
+    { sides: { a: fourth, b: first }, isBye: false },
+    { sides: { a: second }, isBye: true },
+    { sides: { a: third }, isBye: true },
+  ]);
+  await expect(session.swapBracketTeams(id, first.id, 'no-team')).rejects.toThrow();
+  await expect(session.swapBracketTeams('no-bracket', first.id, fifth.id)).rejects.toThrow();
+  await expect(session.redrawBracket('no-bracket')).rejects.toThrow();
+  expect(bracketIn(session, id)).toEqual(swapped);
+});
+
+test('every member sees and can change a bracket', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  expect(namesOf(bracketIn(friend, id).teams)).toEqual(
+    namesOf(bracketIn(session, id).teams),
+  );
+  const [first, second, ...others] = bracketIn(friend, id).teams;
+
+  await friend.swapBracketTeams(id, first.id, second.id);
+
+  expect(namesOf(bracketIn(session, id).teams)).toEqual(
+    namesOf([second, first, ...others]),
+  );
+});
+
+test('a player in a bracket can be hidden but not deleted, and stays in it', async () => {
+  const { session, id } = await openAppWithBracket(3);
+  const player = playerNamed(session, 'Player 2');
+
+  expect(player.canDelete).toBe(false);
+  await expect(session.deletePlayer(player.id)).rejects.toThrow();
+  await session.hidePlayer(player.id);
+
+  const everyone = bracketIn(session, id).teams.flatMap(({ players }) => players);
+  expect(namesOf(everyone).sort()).toEqual(['Player 2', 'Player 3', 'Sam']);
+});
+
+test('a bracket can be made and changed without signal', async () => {
+  const phone = createInMemoryDatabase().connect('phone-1');
+  const session = await openAppWithPlayers(3, { connect: () => phone });
+  const teams = onePlayerTeams(session);
+  phone.loseSignal();
+
+  const id = await session.createBracket({ name: 'Christmas Cup', teams });
+  const [first, second, third] = bracketIn(session, id).teams;
+  await session.swapBracketTeams(id, first.id, third.id);
+  phone.regainSignal();
+  await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(bracketIn(session, id).teams).toEqual([third, second, first]);
 });
