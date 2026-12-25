@@ -12,7 +12,9 @@ import { AttendanceScreen } from './AttendanceScreen';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { CreateGroupScreen } from './CreateGroupScreen';
+import { GameScreen } from './GameScreen';
 import { GroupsScreen } from './GroupsScreen';
+import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { ListRow } from './ListRow';
 import { PlayerScreen } from './PlayerScreen';
@@ -27,7 +29,9 @@ type GroupScreenProps = {
 
 type Place =
   | { name: 'players' | 'add-player' | 'invite' | 'groups' | 'create-group' }
-  | { name: 'teams' }
+  | { name: 'teams' | 'history' }
+  | { name: 'new-game'; cameFrom: 'players' | 'history' }
+  | { name: 'game'; gameId: string }
   | { name: 'attendance'; startsOver: boolean }
   | { name: 'player'; playerId: string };
 
@@ -36,6 +40,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const goToPlayers = () => setPlace({ name: 'players' });
   const goToTeams = () => setPlace({ name: 'teams' });
   const goToAttendance = () => setPlace({ name: 'attendance', startsOver: false });
+  const goToHistory = () => setPlace({ name: 'history' });
   const goToGroups = () => setPlace({ name: 'groups' });
 
   if (place.name === 'add-player') {
@@ -77,6 +82,40 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         startsOver={place.startsOver}
         onMade={goToTeams}
         onBack={group.currentTeams ? goToTeams : goToPlayers}
+      />
+    );
+  }
+  if (place.name === 'new-game') {
+    return (
+      <GameScreen
+        session={session}
+        group={group}
+        onSaved={goToHistory}
+        onBack={place.cameFrom === 'history' ? goToHistory : goToPlayers}
+      />
+    );
+  }
+  const openGame =
+    place.name === 'game' ? group.games.find(({ id }) => id === place.gameId) : undefined;
+  if (openGame) {
+    return (
+      <GameScreen
+        session={session}
+        group={group}
+        game={openGame}
+        onSaved={goToHistory}
+        onBack={goToHistory}
+      />
+    );
+  }
+  // Also shown in place of a game that is no longer there.
+  if (place.name === 'history' || place.name === 'game') {
+    return (
+      <HistoryScreen
+        games={group.games}
+        onOpen={(gameId) => setPlace({ name: 'game', gameId })}
+        onRecord={() => setPlace({ name: 'new-game', cameFrom: 'history' })}
+        onBack={goToPlayers}
       />
     );
   }
@@ -132,16 +171,31 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
           />
         }
       />
-      <Button
-        label="Invite friends"
-        look="plain"
-        onPress={() => setPlace({ name: 'invite' })}
+      <ButtonPair
+        left={
+          <Button
+            label="Invite"
+            look="plain"
+            onPress={() => setPlace({ name: 'invite' })}
+          />
+        }
+        right={<Button label="History" look="plain" onPress={goToHistory} />}
       />
-      <Button
-        label="Teams"
-        // Without teams yet, making them starts with who showed up. Decided here,
-        // so that teams made on another phone don't interrupt someone choosing.
-        onPress={group.currentTeams ? goToTeams : goToAttendance}
+      <ButtonPair
+        left={
+          <Button
+            label="Teams"
+            // Without teams yet, making them starts with who showed up. Decided here,
+            // so that teams made on another phone don't interrupt someone choosing.
+            onPress={group.currentTeams ? goToTeams : goToAttendance}
+          />
+        }
+        right={
+          <Button
+            label="New game"
+            onPress={() => setPlace({ name: 'new-game', cameFrom: 'players' })}
+          />
+        }
       />
     </View>
   );

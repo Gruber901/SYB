@@ -1,3 +1,5 @@
+import type { GameResult, Score, Sides } from '../rules/games';
+
 /** Fields every stored record has. Times are milliseconds since 1970. */
 export type RecordFields = {
   id: string;
@@ -33,9 +35,14 @@ export type MemberRecord = RecordFields & {
 export type GameRecord = RecordFields & {
   kind: 'game';
   groupId: string;
-  /** IDs of the players on each side. */
-  sideA: string[];
-  sideB: string[];
+  /** The calendar date it was played, such as "2026-12-25", the same on every phone. */
+  date: string;
+  /** IDs of the players on each side. Kept as one field, so that both change together. */
+  sides: Sides<string[]>;
+  /** Follows from the score, if there is one. */
+  result: GameResult;
+  /** Null without a score, since Firestore can't store a missing value. */
+  score: Score | null;
 };
 
 /**

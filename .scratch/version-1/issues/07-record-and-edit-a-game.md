@@ -4,16 +4,28 @@
 
 **Blocked by:** 03 (Manage players and groups)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 25, 38, 39, 40, 41, 42, 97
 
-- [ ] A game can be recorded by picking players directly, with no player on both sides
-- [ ] It can be saved with a winner or tie and no score
-- [ ] Entering scores sets the winner or tie, so the two can't disagree
-- [ ] The date defaults to today, can be changed, and is stored as a calendar date that reads the same on every phone
-- [ ] Every part of a saved game can be edited
-- [ ] The game shows who last changed it
-- [ ] History lists past games newest first
-- [ ] A player with games can no longer be deleted outright, only hidden, and their games stay in History
-- [ ] Group session tests cover recording, editing, scores setting the result, and two sessions working on the same storage
+- [x] A game can be recorded by picking players directly, with no player on both sides
+- [x] It can be saved with a winner or tie and no score
+- [x] Entering scores sets the winner or tie, so the two can't disagree
+- [x] The date defaults to today, can be changed, and is stored as a calendar date that reads the same on every phone
+- [x] Every part of a saved game can be edited
+- [x] The game shows who last changed it
+- [x] History lists past games newest first
+- [x] A player with games can no longer be deleted outright, only hidden, and their games stay in History
+- [x] Group session tests cover recording, editing, scores setting the result, and two sessions working on the same storage
+
+## Comments
+
+**2026-12-25: built, not yet published**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Nothing has been tried on a real phone.
+- Sides and result are always saved together, so two people correcting the same mistake can't combine into a result nobody entered. The date is saved separately.
+- A hidden player isn't offered for a new game. Restore them first to enter an older game they played in. Players already in a game stay in it when it is edited.
+- Dates in the future are accepted.
+- The access rules check a game's date format, sides, result and score, but not that everyone listed is a player. The group session checks that.
+- Games have no in-progress, finished or forfeit state yet. Every saved game is finished. Ticket 17 needs to add the state, and read games without one as finished.
+- "Invite friends" on the group's screen is now "Invite", to fit beside "History". "Teams" and "New game" are the main buttons.

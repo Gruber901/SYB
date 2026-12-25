@@ -85,7 +85,7 @@ export function PlayerScreen({ session, player, isHidden, onDone }: PlayerScreen
         {hasRemovedAccess && !player.canRemoveAccess && (
           <Text role="status" style={shared.body}>
             Access was removed and the invite was reset. To invite anyone else, share the
-            new link from “Invite friends”.
+            new link from “Invite”.
           </Text>
         )}
         {player.canDelete ? (

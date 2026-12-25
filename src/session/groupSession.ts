@@ -1,6 +1,19 @@
+import {
+  areValidSides,
+  bothSides,
+  type GameResult,
+  isCalendarDate,
+  isValidScore,
+  resultOfScore,
+  type Score,
+  type SideKey,
+  type Sides,
+  toCalendarDate,
+} from '../rules/games';
 import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
   type CurrentTeamsRecord,
+  type GameRecord,
   type GroupData,
   type GroupRecord,
   type InvitedGroupData,
@@ -17,6 +30,14 @@ import {
 } from '../storage/storage';
 
 export { MIN_TEAMS };
+export {
+  bothSides,
+  type GameResult,
+  resultOfScore,
+  type Score,
+  type SideKey,
+  type Sides,
+};
 export const MAX_NAME_LENGTH = 40;
 
 export type PlayerView = {
@@ -44,6 +65,38 @@ export type CurrentTeamsView = {
   canReshuffle: boolean;
 };
 
+export type GameView = {
+  id: string;
+  /** The calendar date it was played, such as "2026-12-25". */
+  date: string;
+  /** By name. Includes players who have since been hidden. */
+  sides: Sides<PlayerView[]>;
+  result: GameResult;
+  /** Missing if only the winner or tie was recorded. */
+  score?: Score;
+  /** The player linked to the phone that last changed it. */
+  lastChangedBy?: PlayerView;
+};
+
+/** What someone enters about a game. */
+export type GameDetails = {
+  /** A calendar date, such as "2026-12-25". */
+  date: string;
+  /** IDs of the players on each side. */
+  sides: Sides<string[]>;
+  /** A score decides the result by itself, so the two can't disagree. */
+  outcome: GameResult | Score;
+};
+
+/**
+ * The parts of a game to change. An outcome means nothing without knowing the
+ * sides it was entered for, so the two are always given together.
+ */
+export type GameChanges = { date?: string } & (
+  | Pick<GameDetails, 'sides' | 'outcome'>
+  | { sides?: undefined; outcome?: undefined }
+);
+
 export type GroupView = {
   id: string;
   name: string;
@@ -52,6 +105,8 @@ export type GroupView = {
   hiddenPlayers: PlayerView[];
   /** Missing until teams are first made. */
   currentTeams?: CurrentTeamsView;
+  /** Newest first. */
+  games: GameView[];
   /** Whether this person may delete the group. */
   canDelete: boolean;
   /** Missing until `createInvite` has been called once for the group. */
@@ -133,6 +188,20 @@ export type GroupSession = {
   reshuffleTeams(teamCount?: number): Promise<void>;
   /** Moves a player from one current team to another, however uneven that makes them. */
   movePlayer(playerId: string, teamNumber: number): Promise<void>;
+  /** The calendar date where this phone is, such as "2026-12-25". */
+  today(): string;
+  /**
+   * Saves a finished game. Hidden players can be in it, but not deleted ones.
+   * Refused for a date or score that isn't one, and unless each side has a player
+   * and nobody is on both.
+   */
+  recordGame(details: GameDetails): Promise<void>;
+  /**
+   * Changes only the given parts of a game, so that a change made to another part
+   * on another phone is kept. Refused as in `recordGame`, except that anyone
+   * already in the game can stay in it.
+   */
+  editGame(gameId: string, changes: GameChanges): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
   createInvite(): Promise<void>;
   /** Replaces the invite link, so the old one stops working. Members stay in. */
@@ -630,6 +699,38 @@ export function createGroupSession({
       });
     },
 
+    today: () => toCalendarDate(now()),
+
+    async recordGame({ date, sides, outcome }) {
+      const data = requireOpenGroup();
+      const groupId = data.group.id;
+      const fields = {
+        date: checkDate(date),
+        sides: checkSides(sides, listPlayerIds(data)),
+        ...readOutcome(outcome),
+      };
+      const userId = await storage.signIn();
+      await storage.write([
+        {
+          ...newRecord(createId(), userId),
+          kind: 'game',
+          groupId,
+          ...fields,
+        },
+      ]);
+    },
+
+    async editGame(gameId, { date, sides, outcome }) {
+      const data = requireOpenGroup();
+      const game = data.games.find(({ id, deleted }) => id === gameId && !deleted);
+      if (!game) throw new Error(`There is no game ${gameId}`);
+      const allowedIds = [...listPlayerIds(data), ...bothSides(game.sides)];
+      await change(game, {
+        ...(date !== undefined && { date: checkDate(date) }),
+        ...(sides && { sides: checkSides(sides, allowedIds), ...readOutcome(outcome) }),
+      });
+    },
+
     async createInvite() {
       const { group, invite } = requireOpenGroup();
       if (invite) return;
@@ -695,8 +796,40 @@ function listPlayers({ players }: InvitedGroupData): ListedPlayer[] {
     .sort(byName);
 }
 
+/** Everyone who isn't deleted, hidden players included. */
+function listPlayerIds({ players }: Pick<GroupData, 'players'>): string[] {
+  return players.filter((player) => !player.deleted).map(({ id }) => id);
+}
+
 function byName(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name);
+}
+
+/** The latest date first, and within a date the last one recorded. */
+function byNewest(a: GameRecord, b: GameRecord): number {
+  return b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
+}
+
+/** The fields to store for an outcome. They must always be saved together. */
+function readOutcome(outcome: GameResult | Score): Pick<GameRecord, 'result' | 'score'> {
+  if (typeof outcome === 'string') return { result: outcome, score: null };
+  if (!isValidScore(outcome)) throw new Error('A score must be whole numbers from 0 up');
+  return { result: resultOfScore(outcome), score: { a: outcome.a, b: outcome.b } };
+}
+
+function checkDate(date: string): string {
+  if (!isCalendarDate(date)) throw new Error(`"${date}" is not a date`);
+  return date;
+}
+
+function checkSides(sides: Sides<string[]>, allowedIds: string[]): Sides<string[]> {
+  if (!areValidSides(sides)) {
+    throw new Error('Each side needs a player, and nobody can be listed twice');
+  }
+  if (!bothSides(sides).every((id) => allowedIds.includes(id))) {
+    throw new Error('Only players in the group can be put in a game');
+  }
+  return sides;
 }
 
 /** Everyone who isn't hidden or deleted, by name. */
@@ -717,7 +850,7 @@ function canDeleteGroup(group: GroupRecord, userId: string): boolean {
 /** Deleted games count too, because they can be restored. */
 function canDeletePlayer(playerId: string, { members, games }: GroupData): boolean {
   const hasPhone = members.some((m) => m.playerId === playerId && !m.deleted);
-  const hasGames = games.some((g) => [...g.sideA, ...g.sideB].includes(playerId));
+  const hasGames = games.some((g) => bothSides(g.sides).includes(playerId));
   return !hasPhone && !hasGames;
 }
 
@@ -732,7 +865,7 @@ function listRemovableMembers(
 }
 
 function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
-  const { group, players, members, currentTeams, invite } = data;
+  const { group, players, members, games, currentTeams, invite } = data;
   const playerIdOf = (memberId: string) =>
     members.find((member) => member.id === memberId)?.playerId;
   const view = ({ id, name }: PlayerRecord): PlayerView => ({
@@ -744,6 +877,18 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     canRemoveAccess: listRemovableMembers(id, data, userId).length > 0,
   });
   const teams = currentTeams && listTeams(currentTeams, data);
+  // Deleted players are kept, in case one was put in a game as they were deleted.
+  const everyone = [...players].sort(byName).map(view);
+  const viewSide = (playerIds: string[]) =>
+    everyone.filter(({ id }) => playerIds.includes(id));
+  const viewGame = ({ id, date, sides, result, score, updatedBy }: GameRecord): GameView => ({
+    id,
+    date,
+    sides: { a: viewSide(sides.a), b: viewSide(sides.b) },
+    result,
+    score: score ?? undefined,
+    lastChangedBy: everyone.find((player) => player.id === playerIdOf(updatedBy)),
+  });
   return {
     id: group.id,
     name: group.name,
@@ -756,6 +901,10 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       teams: teams.map((team, index) => ({ number: index + 1, players: team.map(view) })),
       canReshuffle: canSplit(teams.flat().length, teams.length),
     },
+    games: games
+      .filter((game) => !game.deleted)
+      .sort(byNewest)
+      .map(viewGame),
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),
   };

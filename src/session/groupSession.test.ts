@@ -21,12 +21,15 @@ function openApp(
   userId = 'phone-1',
   lastGroup = createDevice(),
   inviteLink?: string,
-  random = () => 0,
+  {
+    random = () => 0,
+    now = () => new Date('2026-12-25T12:00:00Z'),
+  }: { random?: () => number; now?: () => Date } = {},
 ) {
   const session = createGroupSession({
     storage: database.connect(userId),
     lastGroup,
-    now: () => new Date('2026-12-25T12:00:00Z'),
+    now,
     createId: () => `${userId}-id-${nextId++}`,
     random,
     siteUrl: 'https://braket.example',
@@ -134,6 +137,7 @@ test('a created group opens with its creator as a player', async () => {
         },
       ],
       hiddenPlayers: [],
+      games: [],
       canDelete: true,
     },
     groups: [{ id: expect.any(String), name: 'Sunday Football' }],
@@ -227,35 +231,6 @@ test('a player with a phone linked cannot be deleted', async () => {
   await expect(session.deletePlayer(playerNamed(session, 'Sam').id)).rejects.toThrow();
 
   expect(namesOf(groupIn(session).players)).toEqual(['Sam']);
-});
-
-// Written straight to storage until games can be recorded through the session.
-test.each([
-  ['a game', false],
-  ['a deleted game, which could be restored', true],
-])('a player with %s cannot be deleted', async (_, deleted) => {
-  const database = createInMemoryDatabase();
-  const session = await openAppWithGroup(database);
-  await session.addPlayer('Alex');
-  const alex = playerNamed(session, 'Alex');
-  await database.connect('phone-1').write([
-    {
-      kind: 'game',
-      id: 'game-1',
-      groupId: groupIn(session).id,
-      sideA: [playerNamed(session, 'Sam').id],
-      sideB: [alex.id],
-      createdAt: 1,
-      updatedAt: 1,
-      updatedBy: 'phone-1',
-      deleted,
-    },
-  ]);
-
-  expect(playerNamed(session, 'Alex').canDelete).toBe(false);
-  await expect(session.deletePlayer(alex.id)).rejects.toThrow();
-
-  expect(namesOf(groupIn(session).players)).toEqual(['Alex', 'Sam']);
 });
 
 test('a person can belong to several groups and switch between them', async () => {
@@ -646,7 +621,9 @@ function createRandom(seed = 1) {
 
 /** Opens a group with Sam and enough others, named Player 2 and up. */
 async function openAppWithPlayers(count: number, database = createInMemoryDatabase()) {
-  const session = openApp(database, 'phone-1', createDevice(), undefined, createRandom());
+  const session = openApp(database, 'phone-1', createDevice(), undefined, {
+    random: createRandom(),
+  });
   await until(session, 'no-group');
   await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
@@ -841,4 +818,265 @@ test('the same people can be split again into more or fewer teams', async () => 
   await expect(session.reshuffleTeams(8)).rejects.toThrow();
   await expect(session.reshuffleTeams(1)).rejects.toThrow();
   expect(teamsIn(session)).toEqual(before);
+});
+
+/** Opens a group with Sam, Alex, Jo and Pat, and returns their IDs too. */
+async function openAppWithFourPlayers(database = createInMemoryDatabase()) {
+  const session = await openAppWithGroup(database);
+  const sam = playerNamed(session, 'Sam').id;
+  const alex = await session.addPlayer('Alex');
+  const jo = await session.addPlayer('Jo');
+  const pat = await session.addPlayer('Pat');
+  return { session, sam, alex, jo, pat };
+}
+
+test('a game is recorded by picking players and a winner, without a score', async () => {
+  const { session, sam, alex, jo } = await openAppWithFourPlayers();
+
+  await session.recordGame({
+    date: '2026-12-20',
+    sides: { a: [sam, jo], b: [alex] },
+    outcome: 'b',
+  });
+
+  expect(groupIn(session).games).toEqual([
+    {
+      id: expect.any(String),
+      date: '2026-12-20',
+      sides: {
+        a: [playerNamed(session, 'Jo'), playerNamed(session, 'Sam')],
+        b: [playerNamed(session, 'Alex')],
+      },
+      result: 'b',
+      score: undefined,
+      lastChangedBy: playerNamed(session, 'Sam'),
+    },
+  ]);
+});
+
+test.each([
+  { a: 21, b: 14, result: 'a' },
+  { a: 0, b: 7, result: 'b' },
+  { a: 10, b: 9, result: 'a' },
+  { a: 0, b: 0, result: 'tie' },
+])('a score of $a to $b sets the result to $result', async ({ a, b, result }) => {
+  const { session, sam, alex } = await openAppWithFourPlayers();
+
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: { a, b },
+  });
+
+  expect(groupIn(session).games).toMatchObject([{ result, score: { a, b } }]);
+});
+
+test('today is the calendar date where the phone is', () => {
+  const openAt = (time: Date) =>
+    openApp(undefined, undefined, undefined, undefined, { now: () => time });
+
+  // Times without a zone are in the phone's own.
+  expect(openAt(new Date('2026-03-01T00:00:00')).today()).toBe('2026-03-01');
+  expect(openAt(new Date('2026-12-25T23:59:59')).today()).toBe('2026-12-25');
+});
+
+test('games are listed newest first, by date and then by when they were recorded', async () => {
+  let time = 0;
+  const session = openApp(undefined, undefined, undefined, undefined, {
+    now: () => new Date(++time),
+  });
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  const sam = playerNamed(session, 'Sam').id;
+  const alex = await session.addPlayer('Alex');
+  const record = (date: string, a: number) =>
+    session.recordGame({ date, sides: { a: [sam], b: [alex] }, outcome: { a, b: 0 } });
+
+  await record('2026-12-20', 1);
+  await record('2026-12-25', 2);
+  await record('2026-12-25', 3);
+  await record('2025-12-31', 4);
+
+  expect(groupIn(session).games.map(({ score }) => score?.a)).toEqual([3, 2, 1, 4]);
+});
+
+test.each<[string, (ids: Record<'sam' | 'alex' | 'jo', string>) => object]>([
+  ['a player on both sides', ({ sam, alex }) => ({ sides: { a: [sam, alex], b: [alex] } })],
+  ['a player on one side twice', ({ sam, alex }) => ({ sides: { a: [sam, sam], b: [alex] } })],
+  ['an empty side', ({ sam }) => ({ sides: { a: [sam], b: [] } })],
+  ['someone who is not a player', ({ sam }) => ({ sides: { a: [sam], b: ['nobody'] } })],
+  ['a deleted player', ({ sam, jo }) => ({ sides: { a: [sam], b: [jo] } })],
+  ['a negative score', () => ({ outcome: { a: -1, b: 0 } })],
+  ['half a point', () => ({ outcome: { a: 1.5, b: 0 } })],
+  ['a score that is not a number', () => ({ outcome: { a: NaN, b: 0 } })],
+  ['no date', () => ({ date: '' })],
+  ['a date that does not exist', () => ({ date: '2026-02-30' })],
+])('a game with %s is neither recorded nor saved by editing', async (_, wrongPart) => {
+  const { session, sam, alex, jo } = await openAppWithFourPlayers();
+  await session.deletePlayer(jo);
+  const details = {
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a' as const,
+  };
+  await session.recordGame(details);
+  const { games } = groupIn(session);
+  const wrong = { ...details, ...wrongPart({ sam, alex, jo }) };
+
+  await expect(session.recordGame(wrong)).rejects.toThrow();
+  await expect(session.editGame(games[0].id, wrong)).rejects.toThrow();
+
+  expect(groupIn(session).games).toEqual(games);
+});
+
+test('every part of a saved game can be edited', async () => {
+  const { session, sam, alex, jo, pat } = await openAppWithFourPlayers();
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a',
+  });
+  const { id } = groupIn(session).games[0];
+
+  await session.editGame(id, { date: '2026-12-24' });
+  const sides = { a: [jo, alex], b: [pat] };
+  await session.editGame(id, { sides, outcome: { a: 3, b: 6 } });
+
+  const edited = {
+    id,
+    date: '2026-12-24',
+    sides: { a: [{ name: 'Alex' }, { name: 'Jo' }], b: [{ name: 'Pat' }] },
+  };
+  expect(groupIn(session).games).toMatchObject([
+    { ...edited, result: 'b', score: { a: 3, b: 6 } },
+  ]);
+
+  // Without a score again, so an old one can't disagree with the winner.
+  await session.editGame(id, { sides, outcome: 'tie' });
+  expect(groupIn(session).games).toMatchObject([
+    { ...edited, result: 'tie', score: undefined },
+  ]);
+});
+
+test('a game that does not exist is not edited', async () => {
+  const session = await openAppWithGroup();
+
+  await expect(session.editGame('nothing', { date: '2026-12-25' })).rejects.toThrow();
+});
+
+test('a player with games can only be hidden, and their games stay', async () => {
+  const { session, sam, alex, jo } = await openAppWithFourPlayers();
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a',
+  });
+
+  expect(playerNamed(session, 'Alex').canDelete).toBe(false);
+  await expect(session.deletePlayer(alex)).rejects.toThrow();
+  await session.hidePlayer(alex);
+
+  expect(groupIn(session).games).toMatchObject([
+    { sides: { a: [{ name: 'Sam' }], b: [{ name: 'Alex' }] } },
+  ]);
+
+  // A hidden player's old games can still be corrected without taking them out.
+  const { id } = groupIn(session).games[0];
+  await session.editGame(id, { sides: { a: [alex], b: [sam, jo] }, outcome: 'a' });
+  expect(groupIn(session).games).toMatchObject([
+    { sides: { a: [{ name: 'Alex' }], b: [{ name: 'Jo' }, { name: 'Sam' }] } },
+  ]);
+});
+
+// Written straight to storage until games can be deleted through the session.
+test('a player with only a deleted game cannot be deleted, as it could be restored', async () => {
+  const database = createInMemoryDatabase();
+  const { session, sam, alex } = await openAppWithFourPlayers(database);
+  await database.connect('phone-1').write([
+    {
+      kind: 'game',
+      id: 'game-1',
+      groupId: groupIn(session).id,
+      date: '2026-12-25',
+      sides: { a: [sam], b: [alex] },
+      result: 'a',
+      score: null,
+      createdAt: 1,
+      updatedAt: 1,
+      updatedBy: 'phone-1',
+      deleted: true,
+    },
+  ]);
+
+  expect(groupIn(session).games).toEqual([]);
+  await expect(session.deletePlayer(alex)).rejects.toThrow();
+});
+
+test('two phones see each other’s games, and who last changed them', async () => {
+  const database = createInMemoryDatabase();
+  const { session, sam, alex: otherAlex, jo } = await openAppWithFourPlayers(database);
+  await session.renamePlayer(otherAlex, 'Lee');
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [jo] },
+    outcome: 'a',
+  });
+  const [game] = groupIn(friend).games;
+  expect(game).toMatchObject({
+    sides: { a: [{ name: 'Sam', isYou: false }], b: [{ name: 'Jo' }] },
+    lastChangedBy: { name: 'Sam' },
+  });
+
+  // Changes to different parts of the same game are both kept.
+  await Promise.all([
+    session.editGame(game.id, { date: '2026-12-24' }),
+    friend.editGame(game.id, {
+      sides: { a: [sam], b: [jo] },
+      outcome: { a: 1, b: 2 },
+    }),
+  ]);
+
+  for (const phone of [session, friend]) {
+    expect(groupIn(phone).games).toMatchObject([
+      { date: '2026-12-24', result: 'b', lastChangedBy: { name: 'Alex' } },
+    ]);
+  }
+});
+
+test('two corrections of the same mistake don’t combine into a wrong result', async () => {
+  const database = createInMemoryDatabase();
+  const { session, sam, jo } = await openAppWithFourPlayers(database);
+  await session.renamePlayer(playerNamed(session, 'Alex').id, 'Lee');
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [jo] },
+    outcome: 'a',
+  });
+  const { id } = groupIn(session).games[0];
+
+  // Jo won. One phone swaps the sides, and the other changes who won.
+  await Promise.all([
+    session.editGame(id, { sides: { a: [jo], b: [sam] }, outcome: 'a' }),
+    friend.editGame(id, { sides: { a: [sam], b: [jo] }, outcome: 'b' }),
+  ]);
+
+  const [{ sides, result }] = groupIn(session).games;
+  expect(result === 'tie' ? [] : namesOf(sides[result])).toEqual(['Jo']);
+});
+
+test('a player hidden while a game is being entered can still be in it', async () => {
+  const { session, sam, alex } = await openAppWithFourPlayers();
+  await session.hidePlayer(alex);
+
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a',
+  });
+
+  expect(groupIn(session).games).toMatchObject([{ sides: { b: [{ name: 'Alex' }] } }]);
 });

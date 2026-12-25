@@ -23,6 +23,7 @@ import { connectToEmulators } from '../../src/storage/emulators';
 import { createFirebaseStorage } from '../../src/storage/firebaseStorage';
 import type {
   CurrentTeamsRecord,
+  GameRecord,
   GroupData,
   MemberRecord,
   PlayerRecord,
@@ -672,3 +673,110 @@ test.concurrent('the access rules refuse teams that would break the group', asyn
     await expect(storage.update(teams, changes)).rejects.toMatchObject(refused);
   }
 });
+
+test.concurrent('members record and edit games, and each sees the other’s live', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId, players } = await createGroup(storage);
+  const sam = players[0].id;
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const alex = await member.addPlayer('Alex');
+  await untilGroup(member, ({ group }) => group.players.some(({ id }) => id === alex));
+
+  await member.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a',
+  });
+  const { games } = await untilGroup(creator, ({ group }) => group.games.length === 1);
+  expect(games).toMatchObject([
+    { date: '2026-12-25', sides: { a: [{ id: sam }], b: [{ id: alex }] }, result: 'a' },
+  ]);
+
+  await creator.editGame(games[0].id, {
+    date: '2026-12-24',
+    sides: { a: [alex], b: [sam] },
+    outcome: { a: 7, b: 7 },
+  });
+  const edited = await untilGroup(member, ({ group }) => group.games[0].result === 'tie');
+  expect(edited.games).toMatchObject([
+    {
+      date: '2026-12-24',
+      sides: { a: [{ id: alex }], b: [{ id: sam }] },
+      score: { a: 7, b: 7 },
+      lastChangedBy: { id: sam },
+    },
+  ]);
+
+  await member.editGame(games[0].id, { sides: { a: [alex], b: [sam] }, outcome: 'b' });
+  await untilGroup(creator, ({ group }) => group.games[0].result === 'b');
+});
+
+test.concurrent('someone outside the group cannot see or record its games', async () => {
+  const { storage: creator } = connectPhone();
+  const { id: groupId } = await createGroup(creator);
+  const game = gameIn(groupId, await creator.signIn());
+  await creator.write([game]);
+  const { storage, firestore } = connectPhone();
+  const byOutsider = { updatedBy: await storage.signIn() };
+  const refused = { code: 'permission-denied' };
+
+  await expect(
+    getDoc(doc(firestore, 'groups', groupId, 'games', game.id)),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.write([{ ...game, ...byOutsider, id: 'game-2' }]),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(game, { date: '2026-12-24', ...byOutsider }),
+  ).rejects.toMatchObject(refused);
+});
+
+test.concurrent('the access rules refuse games that would break the group', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const game = gameIn(groupId, await storage.signIn());
+  await storage.write([game]);
+
+  const broken = [
+    { date: 'yesterday' },
+    { sides: { a: ['sam'], b: ['sam'] } },
+    { sides: { a: ['sam', 'sam'], b: ['alex'] } },
+    { sides: { a: ['sam'], b: [] } },
+    { sides: { a: ['sam'], b: ['alex'], c: ['pat'] } },
+    { result: 'c' },
+    { result: 'b', score: { a: 2, b: 1 } },
+    { result: 'a' as const, score: { a: 0, b: -1 } },
+    { result: 'a' as const, score: { a: 1.5, b: 1 } },
+    { score: { a: 2 } },
+    { deleted: true },
+    { groupId: 'another' },
+    { updatedBy: 'someone-else' },
+  ] as Partial<GameRecord>[];
+  for (const changes of broken) {
+    const refused = { code: 'permission-denied' };
+    await expect(storage.update(game, changes), JSON.stringify(changes)).rejects.toMatchObject(
+      refused,
+    );
+    await expect(
+      storage.write([{ ...game, ...changes, id: 'game-2' }]),
+      JSON.stringify(changes),
+    ).rejects.toMatchObject(refused);
+  }
+});
+
+function gameIn(groupId: string, userId: string): GameRecord {
+  return {
+    kind: 'game',
+    id: 'game-1',
+    groupId,
+    date: '2026-12-25',
+    sides: { a: ['sam'], b: ['alex'] },
+    result: 'a',
+    score: null,
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: userId,
+    deleted: false,
+  };
+}

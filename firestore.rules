@@ -130,8 +130,46 @@ service cloud.firestore {
           && hasValidName();
       }
 
+      // That everyone listed is a player is checked in the group session, because
+      // rules can't go through a list. So is that the date exists.
       match /games/{gameId} {
         allow read: if isMember(groupId);
+        allow create: if canChangeGroup(groupId)
+          && isNewRecord('game', gameId, ['groupId', 'date', 'sides', 'result', 'score'])
+          && request.resource.data.groupId == groupId
+          && isValidGame();
+        allow update: if canChangeGroup(groupId)
+          && isChangeTo(['date', 'sides', 'result', 'score'])
+          && request.resource.data.deleted == false
+          && isValidGame();
+
+        function isValidGame() {
+          let game = request.resource.data;
+          return game.date is string
+            && game.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && areValidSides(game.sides)
+            && game.result in ['a', 'b', 'tie']
+            && (game.score == null || isScoreFor(game.score, game.result));
+        }
+
+        // Each side has someone, and nobody is listed twice.
+        function areValidSides(sides) {
+          return sides.keys().hasOnly(['a', 'b'])
+            && sides.a is list
+            && sides.b is list
+            && sides.a.size() > 0
+            && sides.b.size() > 0
+            && sides.a.concat(sides.b).toSet().size() == sides.a.size() + sides.b.size();
+        }
+
+        function isScoreFor(score, result) {
+          return score.keys().hasOnly(['a', 'b'])
+            && score.a is int
+            && score.b is int
+            && score.a >= 0
+            && score.b >= 0
+            && result == (score.a == score.b ? 'tie' : (score.a > score.b ? 'a' : 'b'));
+        }
       }
 
       match /members/{userId} {
