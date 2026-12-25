@@ -37,3 +37,7 @@
 **2026-12-25: the winner's players are named, not published**
 
 - The owner tried a bracket on a phone and asked that History say who is on the winning team. It and the Brackets list now show the players instead of "Team 2".
+
+**2026-12-25: the winner's players are published**
+
+- Live at https://sybowl-650fe.web.app. The published build was checked to contain the new wording.
