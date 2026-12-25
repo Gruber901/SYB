@@ -1,8 +1,13 @@
 import { expect, test } from 'vitest';
 
-import { createInMemoryDatabase } from '../storage/inMemoryStorage';
+import { createInMemoryDatabase, type InMemoryPhone } from '../storage/inMemoryStorage';
 import type { Storage } from '../storage/storage';
-import { createGroupSession, type LastGroup, type SessionState } from './groupSession';
+import {
+  createGroupSession,
+  type GameDetails,
+  type LastGroup,
+  type SessionState,
+} from './groupSession';
 
 function createDevice(): LastGroup {
   let lastGroupId: string | undefined;
@@ -16,8 +21,10 @@ function createDevice(): LastGroup {
 
 let nextId = 1;
 
+type Connects = { connect(userId: string): Storage };
+
 function openApp(
-  database = createInMemoryDatabase(),
+  database: Connects = createInMemoryDatabase(),
   userId = 'phone-1',
   lastGroup = createDevice(),
   inviteLink?: string,
@@ -141,6 +148,8 @@ test('a created group opens with its creator as a player', async () => {
       canDelete: true,
     },
     groups: [{ id: expect.any(String), name: 'Sunday Football' }],
+    hasUnsharedChanges: false,
+    wasChangeRefused: false,
   });
 });
 
@@ -1079,4 +1088,180 @@ test('a player hidden while a game is being entered can still be in it', async (
   });
 
   expect(groupIn(session).games).toMatchObject([{ sides: { b: [{ name: 'Alex' }] } }]);
+});
+
+/** Two people in one group. The first one's phone can lose its signal. */
+async function openTwoPhones() {
+  const database = createInMemoryDatabase();
+  let phone!: InMemoryPhone;
+  const session = openApp({ connect: (userId) => (phone = database.connect(userId)) });
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  const sam = playerNamed(session, 'Sam').id;
+  const alex = playerNamed(session, 'Alex').id;
+  const game: GameDetails = {
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a',
+  };
+  return { database, phone, session, friend, sam, alex, game };
+}
+
+test('a game can be recorded and edited without signal, and is shared on reconnecting', async () => {
+  const { phone, session, friend, game } = await openTwoPhones();
+  phone.loseSignal();
+
+  await session.recordGame(game);
+  await session.editGame(groupIn(session).games[0].id, { date: '2026-12-24' });
+
+  expect(groupIn(session).games).toMatchObject([{ date: '2026-12-24', result: 'a' }]);
+  expect(groupIn(friend).games).toEqual([]);
+
+  phone.regainSignal();
+  expect(groupIn(friend).games).toMatchObject([{ date: '2026-12-24', result: 'a' }]);
+});
+
+function groupStateOf(session: ReturnType<typeof openApp>) {
+  const state = session.getState();
+  if (state.status !== 'group') throw new Error(`The session is ${state.status}`);
+  return state;
+}
+
+test('the app says when changes on this phone haven’t been shared', async () => {
+  const { phone, session, friend, game } = await openTwoPhones();
+  expect(groupStateOf(session).hasUnsharedChanges).toBe(false);
+
+  phone.loseSignal();
+  expect(groupStateOf(session).hasUnsharedChanges).toBe(false);
+  await session.recordGame(game);
+  expect(groupStateOf(session).hasUnsharedChanges).toBe(true);
+  expect(groupStateOf(friend).hasUnsharedChanges).toBe(false);
+
+  phone.regainSignal();
+  expect(groupStateOf(session).hasUnsharedChanges).toBe(false);
+});
+
+test('when two people change the same thing, the last change to arrive wins', async () => {
+  const { phone, session, friend, alex } = await openTwoPhones();
+  phone.loseSignal();
+  await session.renamePlayer(alex, 'Alexander');
+  await friend.renamePlayer(alex, 'Alexandra');
+
+  phone.regainSignal();
+
+  for (const each of [session, friend]) {
+    expect(namesOf(groupIn(each).players)).toEqual(['Alexander', 'Sam']);
+  }
+});
+
+test('a change the database refuses is undone, and the app says so', async () => {
+  const { phone, session, friend } = await openTwoPhones();
+  const jo = await session.addPlayer('Jo');
+  phone.loseSignal();
+  await session.renamePlayer(jo, 'Joanna');
+  await friend.deletePlayer(jo);
+  expect(groupStateOf(session).wasChangeRefused).toBe(false);
+
+  phone.regainSignal();
+  await until(session, 'group', ({ wasChangeRefused }) => wasChangeRefused);
+  expect(namesOf(groupIn(session).players)).toEqual(['Alex', 'Sam']);
+
+  session.dismissRefusedChange();
+  expect(groupStateOf(session).wasChangeRefused).toBe(false);
+});
+
+test('deleting, and creating a group, need signal and are not done later', async () => {
+  const { phone, session } = await openTwoPhones();
+  const jo = await session.addPlayer('Jo');
+  phone.loseSignal();
+
+  await expect(session.deletePlayer(jo)).rejects.toThrow();
+  await expect(session.deleteGroup()).rejects.toThrow();
+  const names = { groupName: 'Basketball', playerName: 'Sam' };
+  await expect(session.createGroup(names)).rejects.toThrow();
+  expect(groupStateOf(session).hasUnsharedChanges).toBe(false);
+
+  phone.regainSignal();
+  expect(namesOf(groupIn(session).players)).toEqual(['Alex', 'Jo', 'Sam']);
+  expect(namesOf(groupStateOf(session).groups)).toEqual(['Sunday Football']);
+});
+
+test('opening an invite without signal says so, and continues with signal', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const phone = database.connect('phone-2');
+  phone.loseSignal();
+  const friend = openApp({ connect: () => phone }, 'phone-2', createDevice(), link);
+  expect(await until(friend, 'loading')).toMatchObject({ isOpeningInvite: true });
+
+  phone.regainSignal();
+  await until(friend, 'invited');
+});
+
+test('a new phone that can’t sign in without signal is told it needs a connection', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const offline = (storage: Storage): Storage => ({
+    ...storage,
+    signIn: () =>
+      Promise.reject(
+        Object.assign(new Error('Offline'), { code: 'auth/network-request-failed' }),
+      ),
+  });
+  const connect = (userId: string) => offline(database.connect(userId));
+
+  const invited = openApp({ connect }, 'phone-2', createDevice(), link);
+  expect(await until(invited, 'needs-connection')).toMatchObject({ isOpeningInvite: true });
+  const other = openApp({ connect }, 'phone-3');
+  expect(await until(other, 'needs-connection')).toMatchObject({ isOpeningInvite: false });
+});
+
+test('while another group can’t be loaded, the person can open their others', async () => {
+  const database = createInMemoryDatabase();
+  const unloaded = new Set<string>();
+  const connect = (userId: string): Storage => {
+    const storage = database.connect(userId);
+    return {
+      ...storage,
+      watchGroup: (groupId, onData, onError) =>
+        unloaded.has(groupId) ? () => {} : storage.watchGroup(groupId, onData, onError),
+    };
+  };
+  const session = openApp({ connect });
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  const { group: football } = await untilOpen(session, 'Sunday Football');
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  const { group: basketball } = await untilOpen(session, 'Basketball');
+  unloaded.add(football.id);
+
+  session.openGroup(football.id);
+
+  const { otherGroups } = await until(session, 'loading');
+  expect(otherGroups).toEqual([{ id: basketball.id, name: 'Basketball' }]);
+
+  // The same goes for opening the app again.
+  const lastGroup = createDevice();
+  lastGroup.save(football.id);
+  const reopened = openApp({ connect }, 'phone-1', lastGroup);
+  await until(reopened, 'loading', (state) => state.otherGroups.length === 1);
+
+  session.openGroup(basketball.id);
+  await untilOpen(session, 'Basketball');
+});
+
+test('a pasted invite link opens the invite, and anything else is turned down', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const friend = openApp(database, 'phone-2');
+  await until(friend, 'no-group');
+
+  expect(friend.openInviteLink('Sunday Football')).toBe(false);
+  expect(friend.openInviteLink('https://braket.example/')).toBe(false);
+  expect(friend.getState().status).toBe('no-group');
+
+  expect(friend.openInviteLink(` ${link}\n`)).toBe(true);
+  await until(friend, 'invited');
 });

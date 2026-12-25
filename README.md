@@ -55,5 +55,6 @@ If `firestore.indexes.json` changed, publish it several minutes ahead with `fire
 - `src/session/`: the group session, the single entry point for screens. Storage, the last group used, the current date, ID creation, randomness and the site's address are passed in.
 - `src/rules/`: pure logic, such as splitting teams, that the group session uses.
 - `src/storage/`: the storage interface, with a Firebase version and an in-memory version for tests. `lastGroup.ts` remembers the last group used, in the browser only.
-- `src/openGroupSession.ts`: connects the real app to Firebase.
+- `src/openGroupSession.ts`: connects the real app to Firebase, which keeps a copy of the data on the phone.
+- `public/`: copied into the site as it is. `service-worker.js` keeps a copy of the site on the phone, so that it opens without signal. It is left out of `npm run web`, so check it in a build. `index.html` replaces Expo's page.
 - `firestore.rules`: who can read and write.

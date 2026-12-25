@@ -112,14 +112,23 @@ export type InvitedGroupData = Pick<GroupData, 'group' | 'players'>;
 
 export type Unsubscribe = () => void;
 
+function hasCode(error: unknown, code: string): boolean {
+  return (error as { code?: unknown } | undefined)?.code === code;
+}
+
 /** Whether the database refused something, rather than being out of reach. */
 export function isRefusal(error: unknown): boolean {
-  return (error as { code?: unknown } | undefined)?.code === 'permission-denied';
+  return hasCode(error, 'permission-denied');
 }
 
 /** Whether too many new people have signed in from this network in the last hour. */
 export function isSignInLimit(error: unknown): boolean {
-  return (error as { code?: unknown } | undefined)?.code === 'auth/too-many-requests';
+  return hasCode(error, 'auth/too-many-requests');
+}
+
+/** Whether signing in failed because the network couldn't be reached. */
+export function isOutOfReach(error: unknown): boolean {
+  return hasCode(error, 'auth/network-request-failed');
 }
 
 /**
@@ -129,11 +138,19 @@ export function isSignInLimit(error: unknown): boolean {
 export interface Storage {
   /**
    * Signs in without asking the person anything, and returns their sign-in ID.
-   * The error satisfies `isSignInLimit` when the network has reached its limit.
+   * The error satisfies `isSignInLimit` when the network has reached its limit, and
+   * `isOutOfReach` without signal. Someone who signed in before needs no signal.
    */
   signIn(): Promise<string>;
 
-  /** Saves the records together: either all of them are saved or none are. */
+  /**
+   * Saves the records together: either all of them are saved or none are.
+   *
+   * This, `update` and `updateTogether` change what this phone shows at once, and
+   * resolve when the database accepts the change. Without signal that waits, even
+   * if the app is closed meanwhile, and the change is sent on reconnecting. The
+   * last change to reach the database wins.
+   */
   write(records: StoredRecord[]): Promise<void>;
 
   /**
@@ -144,6 +161,25 @@ export interface Storage {
 
   /** Like `update`, for several records: either all of them change or none do. */
   updateTogether(updates: RecordUpdate[]): Promise<void>;
+
+  /** Like `write`, but only if the database can be reached, as in `updateNow`. */
+  writeNow(records: StoredRecord[]): Promise<void>;
+
+  /**
+   * Like `update`, but only if the database can be reached: otherwise it fails and
+   * the change is not kept. This phone shows it only once it is accepted.
+   */
+  updateNow<T extends StoredRecord>(record: T, changes: RecordChanges<T>): Promise<void>;
+
+  /** Resolves once the watches have reported every change this phone made so far. */
+  changesShown(): Promise<void>;
+
+  /**
+   * Reports now and after every change whether any change made on this phone, even
+   * before the app was last closed, is still waiting to reach the database. Used
+   * only after `signIn`.
+   */
+  watchUnshared(onData: (hasUnshared: boolean) => void): Unsubscribe;
 
   /** Reports the person's member records now and after every change. */
   watchMemberships(

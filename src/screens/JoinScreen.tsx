@@ -54,7 +54,13 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
     setStep({ name: from, refusedName: player.name });
   }
 
-  const problem = <SavingProblem saving={saving} failure="You haven’t joined yet." />;
+  const problem = (
+    <SavingProblem
+      saving={saving}
+      failure="You haven’t joined yet."
+      slow="Joining needs a connection."
+    />
+  );
 
   // Someone may delete the player meanwhile; then the name is asked for again.
   if (step.name === 'is-this-you' && players.some(({ id }) => id === step.player.id)) {

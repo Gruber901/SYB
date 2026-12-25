@@ -765,6 +765,108 @@ test.concurrent('the access rules refuse games that would break the group', asyn
   }
 });
 
+test.concurrent('changes made without signal are shared after reconnecting', async () => {
+  const { storage, firestore } = connectPhone();
+  const { id: groupId, players } = await createGroup(storage);
+  const friend = await connectMember(storage, groupId);
+  const session = openSession(storage);
+  await untilGroup(session, ({ group }) => group.players.length === 2);
+  const [alex, sam] = ['Alex', 'Sam'].map(
+    (name) => groupIn(session).players.find((player) => player.name === name)!.id,
+  );
+  expect(sam).toBe(players[0].id);
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  await disableNetwork(firestore);
+
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam], b: [alex] },
+    outcome: 'a',
+  });
+  expect(groupIn(session).games).toHaveLength(1);
+  await session.editGame(groupIn(session).games[0].id, {
+    sides: { a: [sam], b: [alex] },
+    outcome: { a: 3, b: 7 },
+  });
+  await session.renamePlayer(alex, 'Alexander');
+  expect(groupIn(session)).toMatchObject({
+    players: [{ name: 'Alexander' }, { name: 'Sam' }],
+    games: [{ result: 'b', score: { a: 3, b: 7 } }],
+  });
+  await untilGroup(session, ({ hasUnsharedChanges }) => hasUnsharedChanges);
+
+  // The same player is renamed meanwhile, but this change arrives first.
+  await friend.session.renamePlayer(alex, 'Alexandra');
+  await untilGroup(friend.session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(groupIn(friend.session).games).toEqual([]);
+
+  await enableNetwork(firestore);
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  for (const each of [session, friend.session]) {
+    const shared = await untilGroup(
+      each,
+      ({ group }) => group.games.length === 1 && group.players[0].name === 'Alexander',
+    );
+    expect(shared.games).toMatchObject([{ result: 'b', score: { a: 3, b: 7 } }]);
+  }
+});
+
+test.concurrent('a change refused after reconnecting is undone, and the app says so', async () => {
+  const { storage, firestore } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const friend = await connectMember(storage, groupId);
+  const session = openSession(storage);
+  await until(session, 'group');
+  const jo = await session.addPlayer('Jo');
+  await untilGroup(friend.session, ({ group }) => group.players.length === 3);
+  await disableNetwork(firestore);
+  await session.renamePlayer(jo, 'Joanna');
+  await friend.session.deletePlayer(jo);
+
+  await enableNetwork(firestore);
+
+  await untilGroup(session, ({ wasChangeRefused }) => wasChangeRefused);
+  const { players } = await untilGroup(session, ({ group }) => group.players.length === 2);
+  expect(players).toMatchObject([{ name: 'Alex' }, { name: 'Sam' }]);
+});
+
+test.concurrent('without signal, a group that was never loaded isn’t shown half empty', async () => {
+  const { storage, firestore } = connectPhone();
+  const football = await createGroup(storage);
+  const basketball = await createGroup(connectPhone().storage);
+  const userId = await storage.signIn();
+  await saveAsOwner(`groups/${basketball.id}/members/${userId}`, {
+    kind: 'member',
+    id: userId,
+    groupId: basketball.id,
+    playerId: basketball.players[0].id,
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: userId,
+    deleted: false,
+  });
+  const session = openSession(storage);
+  await untilGroup(session, ({ groups }) => groups.length === 2);
+  expect(groupIn(session).id).toBe(football.id);
+  await disableNetwork(firestore);
+
+  session.openGroup(basketball.id);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  expect(session.getState()).toMatchObject({
+    status: 'loading',
+    otherGroups: [{ id: football.id }],
+  });
+  session.openGroup(football.id);
+  await untilGroup(session, ({ group }) => group.id === football.id);
+});
+
+function groupIn(session: ReturnType<typeof openSession>): GroupView {
+  const state = session.getState();
+  if (state.status !== 'group') throw new Error(`The session is ${state.status}`);
+  return state.group;
+}
+
 function gameIn(groupId: string, userId: string): GameRecord {
   return {
     kind: 'game',

@@ -18,6 +18,8 @@ export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps)
   const [groupName, setGroupName] = useState('');
   const [playerName, setPlayerName] = useState('');
   const [isCreated, setIsCreated] = useState(false);
+  const [inviteLink, setInviteLink] = useState('');
+  const [isLinkWrong, setIsLinkWrong] = useState(false);
   const saving = useSaving();
 
   // Once created, the new group is about to open in place of this screen.
@@ -27,6 +29,11 @@ export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps)
   async function create() {
     if (!canCreate) return;
     setIsCreated(await saving.save(() => session.createGroup({ groupName, playerName })));
+  }
+
+  /** Links open in the browser, so the home screen app needs its own way to follow one. */
+  function openInvite() {
+    setIsLinkWrong(!session.openInviteLink(inviteLink));
   }
 
   return (
@@ -51,10 +58,32 @@ export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps)
           autoComplete="given-name"
           onSubmitEditing={create}
         />
+        <Text role="heading" style={shared.heading}>
+          Or join your friends’ group
+        </Text>
+        <NameField
+          label="Paste the invite link"
+          value={inviteLink}
+          onChangeText={setInviteLink}
+          maxLength={undefined}
+          autoComplete="off"
+          onSubmitEditing={openInvite}
+        />
+        {isLinkWrong && (
+          <Text role="alert" style={shared.problem}>
+            That isn’t an invite link. Copy the whole link and paste it here.
+          </Text>
+        )}
+        <Button
+          label="Open invite"
+          look="plain"
+          disabled={isBusy || inviteLink.trim() === ''}
+          onPress={openInvite}
+        />
       </ScrollView>
       <SavingProblem saving={saving} failure="The group wasn’t created." />
       {onCancel && (
-        <Button label="Cancel" look="plain" disabled={isBusy} onPress={onCancel} />
+        <Button label="Cancel" look="plain" disabled={isBusy && !saving.isSlow} onPress={onCancel} />
       )}
       <Button
         label={isBusy ? 'Creating group…' : 'Create group'}

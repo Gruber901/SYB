@@ -1,6 +1,14 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 
 import { createGroupSession, type GroupSession } from './session/groupSession';
 import { connectToEmulators } from './storage/emulators';
@@ -19,8 +27,16 @@ const firebaseConfig = {
 /** Connects the group session to Firebase and the device's clock and randomness. */
 export function openGroupSession(): GroupSession {
   const app = initializeApp(firebaseConfig);
-  const auth = getAuth(app);
-  const firestore = getFirestore(app);
+  // `getAuth` would also load Google's sign-in script on phones before opening, and
+  // wait for it on a weak signal. Anonymous sign-in doesn't use it.
+  const auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  });
+  // Keeps the groups and any unshared changes on the phone, so that the app opens
+  // without signal and closing it loses nothing.
+  const firestore = initializeFirestore(app, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  });
   if (process.env.EXPO_PUBLIC_USE_EMULATORS === 'true') {
     connectToEmulators(auth, firestore);
   }

@@ -222,6 +222,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 
 ### Sharing and conflicts
 - The first join needs a connection. After that, recording works without signal and syncs on reconnect.
+- Creating a group, and deleting a player or a group, need a connection and are never sent later. A late delete could remove a player someone had since joined as.
 - When two people change the same thing, the last change to reach the database wins.
 - A bracket match and each drive have predictable IDs, so two phones recording the same one update a single record.
 - Changes that belong together are written as one batch, because Firestore batches work offline and its transactions do not.

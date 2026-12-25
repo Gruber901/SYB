@@ -5,10 +5,14 @@ import {
   doc,
   type DocumentData,
   type Firestore,
+  getDocFromCache,
   onSnapshot,
   query,
   type QuerySnapshot,
+  runTransaction,
+  type Transaction,
   updateDoc,
+  waitForPendingWrites,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -42,6 +46,30 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     if (codes.length === 0) return;
     codes.forEach((code) => acceptedCodes.add(code));
     onCodeAccepted.forEach((report) => report());
+  }
+
+  /** Called with each change as it starts being saved. */
+  const onSaving = new Set<() => void>();
+
+  /** Tells the watches that a change is being saved, and waits for it to be accepted. */
+  async function trackSaving(accepted: Promise<void>) {
+    onSaving.forEach((report) => report());
+    await accepted;
+  }
+
+  /** Unlike other writes, a transaction is never kept to be sent later. */
+  async function saveNow(change: (transaction: Transaction) => void) {
+    await runTransaction(firestore, async (transaction) => change(transaction), {
+      maxAttempts: 2,
+    });
+  }
+
+  async function changesShown() {
+    // Reads wait for the writes before them. The record doesn't exist, so reading
+    // it always fails.
+    await getDocFromCache(doc(firestore, 'groups', 'none')).catch(() => {});
+    // By then Firestore has set a timer for each watch to report the change.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   function watchGroupRecord(
@@ -84,8 +112,13 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     return watchCollection<PlayerRecord>(
       groupId,
       'players',
-      // Players saved before hiding existed have no `hidden` field.
-      (players) => onData(players.map((player) => ({ ...player, hidden: player.hidden ?? false }))),
+      (players) => {
+        // Every group has a player. Without signal, none only means that the group
+        // was never loaded on this phone, and the rest of it is missing too.
+        if (players.length === 0) return;
+        // Players saved before hiding existed have no `hidden` field.
+        onData(players.map((player) => ({ ...player, hidden: player.hidden ?? false })));
+      },
       onError,
     );
   }
@@ -138,12 +171,12 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       for (const record of records) {
         batch.set(doc(firestore, pathOf(record)), record);
       }
-      await batch.commit();
+      await trackSaving(batch.commit());
       noteAcceptedCodes(records);
     },
 
     async update(record, changes) {
-      await updateDoc(doc(firestore, pathOf(record)), changes as DocumentData);
+      await trackSaving(updateDoc(doc(firestore, pathOf(record)), changes as DocumentData));
       noteAcceptedCodes([changes]);
     },
 
@@ -152,8 +185,49 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       for (const { record, changes } of updates) {
         batch.update(doc(firestore, pathOf(record)), changes as DocumentData);
       }
-      await batch.commit();
+      await trackSaving(batch.commit());
       noteAcceptedCodes(updates.map(({ changes }) => changes));
+    },
+
+    async writeNow(records) {
+      await saveNow((transaction) => {
+        for (const record of records) {
+          transaction.set(doc(firestore, pathOf(record)), record);
+        }
+      });
+    },
+
+    async updateNow(record, changes) {
+      await saveNow((transaction) => {
+        transaction.update(doc(firestore, pathOf(record)), changes as DocumentData);
+      });
+    },
+
+    changesShown,
+
+    watchUnshared(onData) {
+      let latest = 0;
+      async function check() {
+        const current = ++latest;
+        let isShared = false;
+        waitForPendingWrites(firestore).then(
+          () => {
+            isShared = true;
+            if (current === latest) onData(false);
+          },
+          // The person changed, so there is nothing of theirs to wait for.
+          () => {},
+        );
+        // With nothing to send, the wait above is over by now.
+        await changesShown();
+        if (current === latest && !isShared) onData(true);
+      }
+      check();
+      onSaving.add(check);
+      return () => {
+        latest++;
+        onSaving.delete(check);
+      };
     },
 
     watchMemberships(userId, onData, onError) {
@@ -180,7 +254,10 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         Object.assign(loaded, part);
         const { group, players, members, games, currentTeams, invite } = loaded;
         const hasOptionalParts = 'currentTeams' in loaded && 'invite' in loaded;
-        if (group && players && members && games && hasOptionalParts) {
+        if (!group || !players || !members || !games || !hasOptionalParts) return;
+        // Someone who lost signal just after joining has only parts of the group.
+        // The creator is always a member, so without them the rest is missing.
+        if (members.some(({ id }) => id === group.creatorId)) {
           onData({ group, players, members, games, currentTeams, invite });
         }
       };

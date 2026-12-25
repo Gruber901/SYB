@@ -1,17 +1,21 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { openGroupSession } from './src/openGroupSession';
+import { registerServiceWorker } from './src/registerServiceWorker';
 import { CreateGroupScreen } from './src/screens/CreateGroupScreen';
 import { GroupScreen } from './src/screens/GroupScreen';
 import { InviteRefusedScreen } from './src/screens/InviteRefusedScreen';
 import { JoinScreen } from './src/screens/JoinScreen';
 import { LoadingScreen } from './src/screens/LoadingScreen';
-import { colors, shared } from './src/screens/style';
+import { ProblemScreen } from './src/screens/ProblemScreen';
+import { SharingNotice } from './src/screens/SharingNotice';
+import { colors } from './src/screens/style';
 
 const session = openGroupSession();
 session.openInviteLink(window.location.href);
+registerServiceWorker();
 
 export default function App() {
   useEffect(() => session.start(), []);
@@ -26,21 +30,21 @@ export default function App() {
   return (
     <View style={styles.app}>
       <StatusBar style="dark" />
-      {state.status === 'loading' && <LoadingScreen />}
+      {state.status === 'loading' && <LoadingScreen session={session} state={state} />}
       {state.status === 'failed' && (
-        <View style={shared.screen}>
-          <Text role="alert" style={shared.problem}>
-            Your group couldn’t be opened. Check your connection, then reload the page.
-          </Text>
-        </View>
+        <ProblemScreen problem="Your group couldn’t be opened. Check your connection, then try again." />
+      )}
+      {state.status === 'needs-connection' && (
+        <ProblemScreen
+          problem={
+            state.isOpeningInvite
+              ? 'Joining a group needs a connection. Connect to the internet, then try again.'
+              : 'The first time you open the app on this phone, it needs a connection. Connect to the internet, then try again.'
+          }
+        />
       )}
       {state.status === 'sign-in-limited' && (
-        <View style={shared.screen}>
-          <Text role="alert" style={shared.problem}>
-            Too many new phones have used this Wi-Fi or network in the last hour. Turn off
-            Wi-Fi to use mobile data, then reload the page. Or try again in an hour.
-          </Text>
-        </View>
+        <ProblemScreen problem="Too many new phones have used this Wi-Fi or network in the last hour. Turn off Wi-Fi to use mobile data, then try again. Or try again in an hour." />
       )}
       {state.status === 'no-group' && <CreateGroupScreen session={session} />}
       {state.status === 'invited' && (
@@ -52,12 +56,19 @@ export default function App() {
       )}
       {state.status === 'invite-refused' && <InviteRefusedScreen session={session} />}
       {state.status === 'group' && (
-        <GroupScreen
-          key={state.group.id}
-          session={session}
-          group={state.group}
-          groups={state.groups}
-        />
+        <>
+          <SharingNotice
+            hasUnsharedChanges={state.hasUnsharedChanges}
+            wasChangeRefused={state.wasChangeRefused}
+            onDismissRefused={session.dismissRefusedChange}
+          />
+          <GroupScreen
+            key={state.group.id}
+            session={session}
+            group={state.group}
+            groups={state.groups}
+          />
+        </>
       )}
     </View>
   );

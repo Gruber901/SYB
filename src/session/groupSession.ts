@@ -18,6 +18,7 @@ import {
   type GroupRecord,
   type InvitedGroupData,
   type InviteRecord,
+  isOutOfReach,
   isRefusal,
   isSignInLimit,
   type MemberRecord,
@@ -118,8 +119,16 @@ export type ListedPlayer = { id: string; name: string };
 export type GroupSummary = { id: string; name: string };
 
 export type SessionState =
-  | { status: 'loading' }
+  | {
+      status: 'loading';
+      /** Whether this is for an invite link, which needs signal. */
+      isOpeningInvite: boolean;
+      /** Groups to open instead, in case this one can't be loaded without signal. */
+      otherGroups: GroupSummary[];
+    }
   | { status: 'failed' }
+  /** This phone is new, and there was no signal to set it up. */
+  | { status: 'needs-connection'; isOpeningInvite: boolean }
   /** This phone is new, and its network has had too many new phones for now. */
   | { status: 'sign-in-limited' }
   | { status: 'no-group' }
@@ -137,6 +146,14 @@ export type SessionState =
       group: GroupView;
       /** Every group this person belongs to, by name. */
       groups: GroupSummary[];
+      /** Whether changes made on this phone are still waiting to be shared. */
+      hasUnsharedChanges: boolean;
+      /**
+       * Whether a change to this group was undone because it couldn't be saved,
+       * as when the database refuses it. True until `dismissRefusedChange` is
+       * called. Not known for changes made before the app was last closed.
+       */
+      wasChangeRefused: boolean;
     };
 
 export type GroupSession = {
@@ -145,13 +162,16 @@ export type GroupSession = {
   getState(): SessionState;
   /** Calls `listener` whenever the state changes. */
   subscribe(listener: () => void): Unsubscribe;
-  /** Creates a group and opens it. */
+  /** Creates a group and opens it. Fails without signal, and is not done later. */
   createGroup(names: { groupName: string; playerName: string }): Promise<void>;
   /** Switches to another group this person belongs to. */
   openGroup(groupId: string): void;
 
-  /** Follows a link that may be an invite. Any other link is ignored. */
-  openInviteLink(link: string): void;
+  /**
+   * Follows a link that may be an invite, and returns whether it is one. Anything
+   * else is ignored.
+   */
+  openInviteLink(link: string): boolean;
   /**
    * Joins the invited group as a new player, and opens it. If the name is
    * already listed, returns that player without joining, to ask "Is this you?".
@@ -162,7 +182,12 @@ export type GroupSession = {
   /** Leaves the open invite link without joining. */
   dismissInvite(): void;
 
-  // These act on the open group.
+  /** Stops saying that a change was refused. */
+  dismissRefusedChange(): void;
+
+  // These act on the open group. All but deleting and what concerns invites and
+  // access work without signal: they finish once this phone shows the change,
+  // which is shared when there is signal.
   renameGroup(name: string): Promise<void>;
   /** Refused unless the group's `canDelete` is true. */
   deleteGroup(): Promise<void>;
@@ -252,10 +277,17 @@ export function createGroupSession({
   siteUrl,
 }: SessionDependencies): GroupSession {
   const listeners = new Set<() => void>();
-  let state: SessionState = { status: 'loading' };
+  let state: SessionState = {
+    status: 'loading',
+    isOpeningInvite: false,
+    otherGroups: [],
+  };
   /** The open group's records, once loaded. */
   let openGroupData: GroupData | undefined;
   let invitation: Invitation | undefined;
+  let hasUnsharedChanges = false;
+  /** The group in which a change was last refused. */
+  let refusedInGroupId: string | undefined;
   /** Works out the state again. Set while the session is running. */
   let refresh: (() => void) | undefined;
 
@@ -341,14 +373,16 @@ export function createGroupSession({
     const userId = await storage.signIn();
     // Replaces the whole record, so that it works whether or not another phone
     // has just made the group's first teams.
-    await storage.write([
-      {
-        ...newRecord(groupId, userId),
-        kind: 'current-teams',
-        groupId,
-        teams: teams.map((ids) => ({ playerIds: ids })),
-      },
-    ]);
+    await untilShown(
+      storage.write([
+        {
+          ...newRecord(groupId, userId),
+          kind: 'current-teams',
+          groupId,
+          teams: teams.map((ids) => ({ playerIds: ids })),
+        },
+      ]),
+    );
   }
 
   function requireInvite(): InviteRecord {
@@ -357,9 +391,39 @@ export function createGroupSession({
     return invite;
   }
 
-  async function change<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
+  /** Waits for the database, so without signal this doesn't finish. */
+  async function changeOnceAccepted<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
     const userId = await storage.signIn();
     await storage.update(record, { ...changes, ...changedBy(userId) });
+  }
+
+  /**
+   * Needs signal. A delete that arrived later could take away a player someone had
+   * joined as meanwhile, leaving them no way to choose another.
+   */
+  async function deleteNow(record: GroupRecord | PlayerRecord) {
+    const userId = await storage.signIn();
+    await storage.updateNow(record, { deleted: true, ...changedBy(userId) });
+  }
+
+  /** Finishes once this phone shows the change, with or without signal. */
+  async function change<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
+    const userId = await storage.signIn();
+    await untilShown(storage.update(record, { ...changes, ...changedBy(userId) }));
+  }
+
+  /**
+   * Waits only until a change shows on this phone, so that recording works
+   * without signal.
+   */
+  async function untilShown(accepted: Promise<void>) {
+    const groupId = openGroupData?.group.id;
+    accepted.catch((error) => {
+      console.error(error);
+      refusedInGroupId = groupId;
+      refresh?.();
+    });
+    await storage.changesShown();
   }
 
   function changedBy(userId: string) {
@@ -384,13 +448,18 @@ export function createGroupSession({
       const groupRecordStops = new Map<string, Unsubscribe>();
       let openGroupId: string | undefined;
       let stopMemberships: Unsubscribe = () => {};
+      let stopUnshared: Unsubscribe = () => {};
       let stopOpenGroup: Unsubscribe = () => {};
 
       const fail = (error: unknown) => {
         if (stopped) return;
         console.error(error);
         failed = true;
-        setState({ status: isSignInLimit(error) ? 'sign-in-limited' : 'failed' });
+        if (isOutOfReach(error)) {
+          setState({ status: 'needs-connection', isOpeningInvite: !!invitation });
+        } else {
+          setState({ status: isSignInLimit(error) ? 'sign-in-limited' : 'failed' });
+        }
       };
 
       function setMemberships(records: MemberRecord[]) {
@@ -457,6 +526,13 @@ export function createGroupSession({
           .find((record) => record && !record.deleted);
       }
 
+      function listGroups(): GroupSummary[] {
+        return [...groupRecords.values()]
+          .filter((record) => !record.deleted)
+          .map(({ id, name }) => ({ id, name }))
+          .sort(byName);
+      }
+
       function watchOpenGroup(groupId: string | undefined) {
         if (groupId === openGroupId) return;
         stopOpenGroup();
@@ -510,14 +586,14 @@ export function createGroupSession({
         if (!invitation) return undefined;
         const { groupId, data, isRefused, stop } = invitation;
         if (isRefused || data?.group.deleted) return { status: 'invite-refused' };
-        if (!memberships) return { status: 'loading' };
+        if (!memberships) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
         if (memberships.some((member) => member.groupId === groupId)) {
           closeInvitation();
           lastGroup.save(groupId);
           return undefined;
         }
         if (!stop) enter(invitation, userId);
-        if (!data) return { status: 'loading' };
+        if (!data) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
         return {
           status: 'invited',
           groupName: data.group.name,
@@ -540,20 +616,29 @@ export function createGroupSession({
           if (picked === undefined) {
             setState({ status: 'no-group' });
           } else if (picked === 'loading' || !openGroupData) {
-            setState({ status: 'loading' });
+            const loadingId = picked === 'loading' ? lastGroup.read() : picked.id;
+            setState({
+              status: 'loading',
+              isOpeningInvite: false,
+              otherGroups: listGroups().filter(({ id }) => id !== loadingId),
+            });
           } else {
             setState({
               status: 'group',
               group: viewGroup(openGroupData, userId, siteUrl),
-              groups: [...groupRecords.values()]
-                .filter((record) => !record.deleted)
-                .map(({ id, name }) => ({ id, name }))
-                .sort(byName),
+              groups: listGroups(),
+              hasUnsharedChanges,
+              wasChangeRefused: refusedInGroupId === openGroupData.group.id,
             });
           }
         };
+        stopUnshared = storage.watchUnshared((hasUnshared) => {
+          hasUnsharedChanges = hasUnshared;
+          refresh?.();
+        });
         stopMemberships = storage.watchMemberships(userId, setMemberships, fail);
       }
+      setState({ status: 'loading', isOpeningInvite: !!invitation, otherGroups: [] });
       run().catch(fail);
 
       return () => {
@@ -561,6 +646,7 @@ export function createGroupSession({
         refresh = undefined;
         openGroupData = undefined;
         stopMemberships();
+        stopUnshared();
         stopOpenGroup();
         if (invitation) {
           invitation.stop?.();
@@ -586,7 +672,7 @@ export function createGroupSession({
       const userId = await storage.signIn();
       const groupId = createId();
       const playerId = createId();
-      await storage.write([
+      await storage.writeNow([
         { ...newRecord(groupId, userId), kind: 'group', name, creatorId: userId },
         newPlayer(playerId, userId, groupId, creatorName),
         newMember(userId, groupId, playerId),
@@ -598,14 +684,20 @@ export function createGroupSession({
 
     openInviteLink(link) {
       const invite = readInviteLink(link);
-      if (!invite) return;
+      if (!invite) return false;
       closeInvitation();
       invitation = invite;
       refresh?.();
+      return true;
     },
 
     dismissInvite() {
       closeInvitation();
+      refresh?.();
+    },
+
+    dismissRefusedChange() {
+      refusedInGroupId = undefined;
       refresh?.();
     },
 
@@ -642,7 +734,7 @@ export function createGroupSession({
       if (!canDeleteGroup(group, await storage.signIn())) {
         throw new Error('Only the creator can delete a group');
       }
-      await change(group, { deleted: true });
+      await deleteNow(group);
     },
 
     async addPlayer(name) {
@@ -650,7 +742,7 @@ export function createGroupSession({
       const cleaned = cleanName(name);
       const userId = await storage.signIn();
       const playerId = createId();
-      await storage.write([newPlayer(playerId, userId, groupId, cleaned)]);
+      await untilShown(storage.write([newPlayer(playerId, userId, groupId, cleaned)]));
       return playerId;
     },
 
@@ -671,7 +763,7 @@ export function createGroupSession({
       if (!canDeletePlayer(playerId, requireOpenGroup())) {
         throw new Error('A player with games or a phone linked can only be hidden');
       }
-      await change(player, { deleted: true });
+      await deleteNow(player);
     },
 
     makeTeams,
@@ -710,14 +802,11 @@ export function createGroupSession({
         ...readOutcome(outcome),
       };
       const userId = await storage.signIn();
-      await storage.write([
-        {
-          ...newRecord(createId(), userId),
-          kind: 'game',
-          groupId,
-          ...fields,
-        },
-      ]);
+      await untilShown(
+        storage.write([
+          { ...newRecord(createId(), userId), kind: 'game', groupId, ...fields },
+        ]),
+      );
     },
 
     async editGame(gameId, { date, sides, outcome }) {
@@ -746,7 +835,7 @@ export function createGroupSession({
     },
 
     async resetInvite() {
-      await change(requireInvite(), { code: createId() });
+      await changeOnceAccepted(requireInvite(), { code: createId() });
     },
 
     async removeAccess(playerId) {
@@ -778,7 +867,14 @@ function writeInviteLink(siteUrl: string, groupId: string, code: string): string
 
 /** Returns nothing for a link that isn't an invite. An incomplete one is refused. */
 function readInviteLink(link: string): Invitation | undefined {
-  const [, page, groupId = '', code = ''] = new URL(link).pathname.split('/');
+  let path: string;
+  try {
+    path = new URL(link).pathname;
+  } catch {
+    // Not a link at all, such as other text that was pasted.
+    return undefined;
+  }
+  const [, page, groupId = '', code = ''] = path.split('/');
   if (page !== 'join') return undefined;
   const isWhole = [groupId, code].every((part) => /^[a-z0-9-]+$/i.test(part));
   return { groupId, code, isRefused: !isWhole };

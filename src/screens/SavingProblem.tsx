@@ -4,7 +4,16 @@ import { shared } from './style';
 import type { Saving } from './useSaving';
 
 /** Says when a change failed or is slow, and nothing otherwise. */
-export function SavingProblem({ saving, failure }: { saving: Saving; failure: string }) {
+export function SavingProblem({
+  saving,
+  failure,
+  slow = 'This is taking a while.',
+}: {
+  saving: Saving;
+  failure: string;
+  /** What to say when it is slow, before asking to check the connection. */
+  slow?: string;
+}) {
   if (saving.hasFailed) {
     return (
       <Text role="alert" style={shared.problem}>
@@ -15,7 +24,7 @@ export function SavingProblem({ saving, failure }: { saving: Saving; failure: st
   if (saving.isSlow) {
     return (
       <Text role="alert" style={shared.problem}>
-        This is taking a while. Check your connection and keep this page open.
+        {slow} Check your connection and keep this page open.
       </Text>
     );
   }

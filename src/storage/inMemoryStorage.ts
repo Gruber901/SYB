@@ -1,8 +1,17 @@
 import type { GroupData, GuestRecord, Storage, StoredRecord } from './storage';
 
+type Records = Map<string, StoredRecord>;
+
+/** One person's phone, which can lose its signal. */
+export type InMemoryPhone = Storage & {
+  loseSignal(): void;
+  /** Sends the changes made without signal, in order. */
+  regainSignal(): void;
+};
+
 /** A shared database held in memory. Each `connect` acts as one person's phone. */
 export function createInMemoryDatabase() {
-  const records = new Map<string, StoredRecord>();
+  const records: Records = new Map();
   const watchers = new Set<() => void>();
 
   function watch(report: () => void) {
@@ -15,7 +24,7 @@ export function createInMemoryDatabase() {
     };
   }
 
-  function readGroup(groupId: string): GroupData | undefined {
+  function readGroup(records: Records, groupId: string): GroupData | undefined {
     const group = records.get(keyOf('group', groupId, groupId));
     if (group?.kind !== 'group') return undefined;
     const all = [...records.values()];
@@ -38,13 +47,14 @@ export function createInMemoryDatabase() {
 
   /** Reports the group until `canRead` is false, which ends the watch with a refusal. */
   function watchGroup(
+    visible: () => Records,
     groupId: string,
     canRead: (data: GroupData) => boolean,
     onData: (data: GroupData) => void,
     onError: (error: Error) => void,
   ) {
     const stop = watch(() => {
-      const data = readGroup(groupId);
+      const data = readGroup(visible(), groupId);
       if (data && canRead(data)) return onData(data);
       stop();
       onError(data ? refusal('Not allowed') : new Error(`There is no group ${groupId}`));
@@ -55,62 +65,119 @@ export function createInMemoryDatabase() {
   // Of the access rules, only the ones the group session responds to are kept here.
 
   function checkInvite({ groupId, code }: GuestRecord) {
-    const data = readGroup(groupId);
+    const data = readGroup(records, groupId);
     if (!data || data.group.deleted || data.invite?.code !== code) {
       throw refusal('Wrong invite code');
     }
   }
 
-  /** Changes all of the records, or none if one is missing. */
-  function changeAll(updates: { record: StoredRecord; changes: object }[]) {
+  /** Changes all of the records, or none if one is missing or was deleted. */
+  function changeAll(
+    records: Records,
+    updates: { record: StoredRecord; changes: object }[],
+  ) {
     const changed = updates.map(({ record, changes }) => {
       const saved = records.get(keyOfRecord(record));
       if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
+      if (saved.deleted) throw refusal(`${record.kind} ${record.id} was deleted`);
       return { ...saved, ...changes } as StoredRecord;
     });
     for (const record of changed) records.set(keyOfRecord(record), record);
-    reportToAll();
   }
 
-  function connect(userId: string): Storage {
+  function connect(userId: string): InMemoryPhone {
+    /** What this phone shows while it has no signal. */
+    let copy: Records | undefined;
+    /** Changes made without signal. */
+    let unsent: (() => void)[] = [];
+    const visible = () => copy ?? records;
     const isMember = ({ members }: GroupData) =>
       members.some((member) => member.id === userId && !member.deleted);
-    return {
-      async signIn() {
-        return userId;
-      },
-      async write(changed) {
+
+    /** Resolves once the database has made the change, like Firestore's writes. */
+    async function save(change: (records: Records) => void) {
+      if (!copy) {
+        change(records);
+        reportToAll();
+        return;
+      }
+      change(copy);
+      const sent = new Promise<void>((resolve, reject) => {
+        unsent.push(() => {
+          try {
+            change(records);
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+      reportToAll();
+      await sent;
+    }
+
+    function write(changed: StoredRecord[]) {
+      return save((records) => {
         for (const record of changed) {
           if (record.kind === 'guest') checkInvite(record);
         }
         for (const record of changed) {
           records.set(keyOfRecord(record), record);
         }
+      });
+    }
+
+    return {
+      loseSignal() {
+        copy ??= new Map(records);
+      },
+      regainSignal() {
+        copy = undefined;
+        const sending = unsent;
+        unsent = [];
+        sending.forEach((send) => send());
         reportToAll();
       },
-      async update(record, changes) {
-        changeAll([{ record, changes }]);
+      async signIn() {
+        return userId;
       },
-      async updateTogether(updates) {
-        changeAll(updates);
+      write,
+      async writeNow(changed) {
+        if (copy) throw new Error('There is no signal');
+        await write(changed);
+      },
+      update(record, changes) {
+        return save((records) => changeAll(records, [{ record, changes }]));
+      },
+      updateTogether(updates) {
+        return save((records) => changeAll(records, updates));
+      },
+      async updateNow(record, changes) {
+        if (copy) throw new Error('There is no signal');
+        await save((records) => changeAll(records, [{ record, changes }]));
+      },
+      // Changes are reported as they are made.
+      async changesShown() {},
+      watchUnshared(onData) {
+        return watch(() => onData(unsent.length > 0));
       },
       watchMemberships(memberId, onData) {
         return watch(() =>
           onData(
-            [...records.values()].filter(
+            [...visible().values()].filter(
               (r) => r.kind === 'member' && r.id === memberId,
             ) as Parameters<typeof onData>[0],
           ),
         );
       },
       watchGroupRecord(groupId, onData, onError) {
-        return watchGroup(groupId, isMember, ({ group }) => onData(group), onError);
+        return watchGroup(visible, groupId, isMember, ({ group }) => onData(group), onError);
       },
       watchGroup(groupId, onData, onError) {
-        return watchGroup(groupId, isMember, onData, onError);
+        return watchGroup(visible, groupId, isMember, onData, onError);
       },
       watchInvitedGroup(groupId, onData, onError) {
-        return watchGroup(groupId, () => true, onData, onError);
+        return watchGroup(visible, groupId, () => true, onData, onError);
       },
     };
   }
