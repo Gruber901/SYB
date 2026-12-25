@@ -16,6 +16,8 @@ import type {
   GameRecord,
   GroupData,
   GroupRecord,
+  InvitedGroupData,
+  InviteRecord,
   MemberRecord,
   PlayerRecord,
   Storage,
@@ -24,7 +26,7 @@ import type {
 } from './storage';
 
 /**
- * Keeps groups at `groups/{id}`, with their players and members in
+ * Keeps groups at `groups/{id}`, with everything that belongs to them in
  * collections beneath, so that the access rules can protect a group as a whole.
  */
 export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage {
@@ -42,6 +44,52 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         } else if (!snapshot.metadata.fromCache) {
           onError(new Error(`There is no group ${groupId}`));
         }
+      },
+      onError,
+    );
+  }
+
+  function watchCollection<T>(
+    groupId: string,
+    name: 'players' | 'members' | 'games',
+    onData: (records: T[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe {
+    return onSnapshot(
+      collection(firestore, 'groups', groupId, name),
+      (snapshot) => onData(snapshot.docs.map((d) => d.data() as T)),
+      onError,
+    );
+  }
+
+  function watchPlayers(
+    groupId: string,
+    onData: (players: PlayerRecord[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe {
+    return watchCollection<PlayerRecord>(
+      groupId,
+      'players',
+      // Players saved before hiding existed have no `hidden` field.
+      (players) => onData(players.map((player) => ({ ...player, hidden: player.hidden ?? false }))),
+      onError,
+    );
+  }
+
+  function watchInvite(
+    groupId: string,
+    onData: (invite: InviteRecord | undefined) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe {
+    return onSnapshot(
+      // Watched as a collection, though it holds one invite: the emulator can
+      // miss a document that is created just after a watch on it alone starts.
+      collection(firestore, 'groups', groupId, 'invites'),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        // Friends would be refused until the database accepts the code.
+        const accepted = snapshot.docs.find((d) => !d.metadata.hasPendingWrites);
+        onData(accepted?.data() as InviteRecord | undefined);
       },
       onError,
     );
@@ -86,35 +134,38 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
 
     watchGroup(groupId, onData, onError) {
       const loaded: Partial<GroupData> = {};
-      const report = () => {
-        const { group, players, members, games } = loaded;
-        if (group && players && members && games) onData({ group, players, members, games });
+      const load = (part: Partial<GroupData>) => {
+        Object.assign(loaded, part);
+        const { group, players, members, games, invite } = loaded;
+        if (group && players && members && games && 'invite' in loaded) {
+          onData({ group, players, members, games, invite });
+        }
       };
-      const watchCollection = <K extends 'players' | 'members' | 'games'>(
-        name: K,
-        read: (data: DocumentData) => GroupData[K][number],
-      ) =>
-        onSnapshot(
-          collection(firestore, 'groups', groupId, name),
-          (snapshot) => {
-            loaded[name] = snapshot.docs.map((d) => read(d.data())) as GroupData[K];
-            report();
-          },
-          onError,
-        );
       const stops = [
-        watchGroupRecord(
+        watchGroupRecord(groupId, (group) => load({ group }), onError),
+        watchPlayers(groupId, (players) => load({ players }), onError),
+        watchCollection<MemberRecord>(
           groupId,
-          (group) => {
-            loaded.group = group;
-            report();
-          },
+          'members',
+          (members) => load({ members }),
           onError,
         ),
-        // Players saved before hiding existed have no `hidden` field.
-        watchCollection('players', (data) => ({ hidden: false, ...data }) as PlayerRecord),
-        watchCollection('members', (data) => data as MemberRecord),
-        watchCollection('games', (data) => data as GameRecord),
+        watchCollection<GameRecord>(groupId, 'games', (games) => load({ games }), onError),
+        watchInvite(groupId, (invite) => load({ invite }), onError),
+      ];
+      return () => stops.forEach((stop) => stop());
+    },
+
+    watchInvitedGroup(groupId, onData, onError) {
+      const loaded: Partial<InvitedGroupData> = {};
+      const load = (part: Partial<InvitedGroupData>) => {
+        Object.assign(loaded, part);
+        const { group, players } = loaded;
+        if (group && players) onData({ group, players });
+      };
+      const stops = [
+        watchGroupRecord(groupId, (group) => load({ group }), onError),
+        watchPlayers(groupId, (players) => load({ players }), onError),
       ];
       return () => stops.forEach((stop) => stop());
     },
@@ -131,5 +182,9 @@ function pathOf(record: StoredRecord): string {
       return `groups/${record.groupId}/members/${record.id}`;
     case 'game':
       return `groups/${record.groupId}/games/${record.id}`;
+    case 'invite':
+      return `groups/${record.groupId}/invites/${record.id}`;
+    case 'guest':
+      return `groups/${record.groupId}/guests/${record.id}`;
   }
 }

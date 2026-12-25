@@ -1,13 +1,15 @@
-import type {
-  GroupData,
-  GroupRecord,
-  MemberRecord,
-  PlayerRecord,
-  RecordChanges,
-  RecordFields,
-  Storage,
-  StoredRecord,
-  Unsubscribe,
+import {
+  type GroupData,
+  type GroupRecord,
+  type InvitedGroupData,
+  isRefusal,
+  type MemberRecord,
+  type PlayerRecord,
+  type RecordChanges,
+  type RecordFields,
+  type Storage,
+  type StoredRecord,
+  type Unsubscribe,
 } from '../storage/storage';
 
 export const MAX_NAME_LENGTH = 40;
@@ -30,7 +32,11 @@ export type GroupView = {
   hiddenPlayers: PlayerView[];
   /** Whether this person may delete the group. */
   canDelete: boolean;
+  /** Missing until `createInvite` has been called once for the group. */
+  inviteLink?: string;
 };
+
+export type ListedPlayer = { id: string; name: string };
 
 export type GroupSummary = { id: string; name: string };
 
@@ -38,6 +44,15 @@ export type SessionState =
   | { status: 'loading' }
   | { status: 'failed' }
   | { status: 'no-group' }
+  /** An invite link is open, and this person can join its group. */
+  | {
+      status: 'invited';
+      groupName: string;
+      /** Everyone this person could already be, hidden players included, by name. */
+      players: ListedPlayer[];
+    }
+  /** The open invite link is incomplete or no longer works. */
+  | { status: 'invite-refused' }
   | {
       status: 'group';
       group: GroupView;
@@ -56,6 +71,18 @@ export type GroupSession = {
   /** Switches to another group this person belongs to. */
   openGroup(groupId: string): void;
 
+  /** Follows a link that may be an invite. Any other link is ignored. */
+  openInviteLink(link: string): void;
+  /**
+   * Joins the invited group as a new player, and opens it. If the name is
+   * already listed, returns that player without joining, to ask "Is this you?".
+   */
+  join(name: string): Promise<ListedPlayer | undefined>;
+  /** Joins the invited group as a player who is already listed, and opens it. */
+  joinAs(playerId: string): Promise<void>;
+  /** Leaves the open invite link without joining. */
+  dismissInvite(): void;
+
   // These act on the open group.
   renameGroup(name: string): Promise<void>;
   /** Refused unless the group's `canDelete` is true. */
@@ -67,6 +94,8 @@ export type GroupSession = {
   restorePlayer(playerId: string): Promise<void>;
   /** Refused unless the player's `canDelete` is true. */
   deletePlayer(playerId: string): Promise<void>;
+  /** Makes the group's invite link, unless it already has one. */
+  createInvite(): Promise<void>;
 };
 
 /** Remembers, on this device only, which group was used last. */
@@ -82,6 +111,19 @@ export type SessionDependencies = {
   createId: () => string;
   /** Returns a number from 0 up to but not including 1, like `Math.random`. */
   random: () => number;
+  /** Where the app is published, such as `https://example.com`. */
+  siteUrl: string;
+};
+
+/** An invite link that is open. */
+type Invitation = {
+  groupId: string;
+  code: string;
+  /** What the invite lets this person see, once loaded. */
+  data?: InvitedGroupData;
+  isRefused: boolean;
+  /** Set once the invite's code has been sent to the database. */
+  stop?: Unsubscribe;
 };
 
 /** The single entry point screens use to act on groups and to see them. */
@@ -90,11 +132,13 @@ export function createGroupSession({
   lastGroup,
   now,
   createId,
+  siteUrl,
 }: SessionDependencies): GroupSession {
   const listeners = new Set<() => void>();
   let state: SessionState = { status: 'loading' };
   /** The open group's records, once loaded. */
   let openGroupData: GroupData | undefined;
+  let invitation: Invitation | undefined;
   /** Works out the state again. Set while the session is running. */
   let refresh: (() => void) | undefined;
 
@@ -115,6 +159,35 @@ export function createGroupSession({
     name: string,
   ): PlayerRecord {
     return { ...newRecord(id, userId), kind: 'player', groupId, name, hidden: false };
+  }
+
+  function newMember(userId: string, groupId: string, playerId: string): MemberRecord {
+    return { ...newRecord(userId, userId), kind: 'member', groupId, playerId };
+  }
+
+  function requireInvitedGroup(): InvitedGroupData {
+    if (!invitation?.data) throw new Error('No invite is open');
+    return invitation.data;
+  }
+
+  /** Saves the records that make someone a member. */
+  async function writeJoin(records: StoredRecord[]) {
+    const used = invitation;
+    try {
+      await storage.write(records);
+    } catch (error) {
+      // The code changed after the link was opened.
+      if (used && isRefusal(error)) {
+        used.isRefused = true;
+        refresh?.();
+      }
+      throw error;
+    }
+  }
+
+  function closeInvitation() {
+    invitation?.stop?.();
+    invitation = undefined;
   }
 
   function requireOpenGroup(): GroupData {
@@ -214,11 +287,67 @@ export function createGroupSession({
         );
       }
 
+      /** Shows the invite's code to the database, then watches what it lets this person see. */
+      async function enter(entered: Invitation, userId: string) {
+        const { groupId, code } = entered;
+        const onError = (error: unknown) => {
+          if (invitation !== entered) return;
+          if (!isRefusal(error)) return fail(error);
+          entered.isRefused = true;
+          refresh?.();
+        };
+        entered.stop = () => {};
+        try {
+          await storage.write([
+            { ...newRecord(userId, userId), kind: 'guest', groupId, code },
+          ]);
+          if (stopped || invitation !== entered) return;
+          entered.stop = storage.watchInvitedGroup(
+            groupId,
+            (data) => {
+              entered.data = data;
+              refresh?.();
+            },
+            onError,
+          );
+        } catch (error) {
+          onError(error);
+        }
+      }
+
+      /**
+       * Moves the open invite link along, and returns what to show for it.
+       * Returns nothing once there is no link or its group can simply open.
+       */
+      function followInvitation(userId: string): SessionState | undefined {
+        if (!invitation) return undefined;
+        const { groupId, data, isRefused, stop } = invitation;
+        if (isRefused || data?.group.deleted) return { status: 'invite-refused' };
+        if (!memberships) return { status: 'loading' };
+        if (memberships.some((member) => member.groupId === groupId)) {
+          closeInvitation();
+          lastGroup.save(groupId);
+          return undefined;
+        }
+        if (!stop) enter(invitation, userId);
+        if (!data) return { status: 'loading' };
+        return {
+          status: 'invited',
+          groupName: data.group.name,
+          players: listPlayers(data),
+        };
+      }
+
       async function run() {
         const userId = await storage.signIn();
         if (stopped) return;
         refresh = () => {
           if (failed) return;
+          const invited = followInvitation(userId);
+          if (invited) {
+            setState(invited);
+            return;
+          }
           const picked = pickGroup();
           watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
           if (picked === undefined) {
@@ -228,7 +357,7 @@ export function createGroupSession({
           } else {
             setState({
               status: 'group',
-              group: viewGroup(openGroupData, userId),
+              group: viewGroup(openGroupData, userId, siteUrl),
               groups: [...groupRecords.values()]
                 .filter((record) => !record.deleted)
                 .map(({ id, name }) => ({ id, name }))
@@ -254,6 +383,11 @@ export function createGroupSession({
         openGroupData = undefined;
         stopMemberships();
         stopOpenGroup();
+        if (invitation) {
+          invitation.stop?.();
+          // So that starting again shows the code again.
+          invitation.stop = undefined;
+        }
         groupRecordStops.forEach((stop) => stop());
       };
     },
@@ -276,12 +410,49 @@ export function createGroupSession({
       await storage.write([
         { ...newRecord(groupId, userId), kind: 'group', name, creatorId: userId },
         newPlayer(playerId, userId, groupId, creatorName),
-        { ...newRecord(userId, userId), kind: 'member', groupId, playerId },
+        newMember(userId, groupId, playerId),
       ]);
       openGroup(groupId);
     },
 
     openGroup,
+
+    openInviteLink(link) {
+      const invite = readInviteLink(link);
+      if (!invite) return;
+      closeInvitation();
+      invitation = invite;
+      refresh?.();
+    },
+
+    dismissInvite() {
+      closeInvitation();
+      refresh?.();
+    },
+
+    async join(name) {
+      const data = requireInvitedGroup();
+      const groupId = data.group.id;
+      const cleaned = cleanName(name);
+      const listed = listPlayers(data).find((player) => isSameName(player.name, cleaned));
+      if (listed) return listed;
+      const userId = await storage.signIn();
+      const playerId = createId();
+      await writeJoin([
+        newPlayer(playerId, userId, groupId, cleaned),
+        newMember(userId, groupId, playerId),
+      ]);
+      return undefined;
+    },
+
+    async joinAs(playerId) {
+      const data = requireInvitedGroup();
+      if (!listPlayers(data).some(({ id }) => id === playerId)) {
+        throw new Error(`There is no player ${playerId}`);
+      }
+      const userId = await storage.signIn();
+      await writeJoin([newMember(userId, data.group.id, playerId)]);
+    },
 
     async renameGroup(name) {
       await change(requireOpenGroup().group, { name: cleanName(name) });
@@ -321,6 +492,20 @@ export function createGroupSession({
       }
       await change(player, { deleted: true });
     },
+
+    async createInvite() {
+      const { group, invite } = requireOpenGroup();
+      if (invite) return;
+      const userId = await storage.signIn();
+      await storage.write([
+        {
+          ...newRecord(group.id, userId),
+          kind: 'invite',
+          groupId: group.id,
+          code: createId(),
+        },
+      ]);
+    },
   };
 }
 
@@ -330,6 +515,30 @@ function cleanName(name: string): string {
     throw new Error(`A name must have 1 to ${MAX_NAME_LENGTH} characters`);
   }
   return cleaned;
+}
+
+function writeInviteLink(siteUrl: string, groupId: string, code: string): string {
+  return `${siteUrl}/join/${groupId}/${code}`;
+}
+
+/** Returns nothing for a link that isn't an invite. An incomplete one is refused. */
+function readInviteLink(link: string): Invitation | undefined {
+  const [, page, groupId = '', code = ''] = new URL(link).pathname.split('/');
+  if (page !== 'join') return undefined;
+  const isWhole = [groupId, code].every((part) => /^[a-z0-9-]+$/i.test(part));
+  return { groupId, code, isRefused: !isWhole };
+}
+
+/** Ignores capital letters. Saved names have no surrounding spaces. */
+function isSameName(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function listPlayers({ players }: InvitedGroupData): ListedPlayer[] {
+  return players
+    .filter((player) => !player.deleted)
+    .map(({ id, name }) => ({ id, name }))
+    .sort(byName);
 }
 
 function byName(a: { name: string }, b: { name: string }): number {
@@ -347,8 +556,8 @@ function canDeletePlayer(playerId: string, { members, games }: GroupData): boole
   return !hasPhone && !hasGames;
 }
 
-function viewGroup(data: GroupData, userId: string): GroupView {
-  const { group, players, members } = data;
+function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
+  const { group, players, members, invite } = data;
   const playerIdOf = (memberId: string) =>
     members.find((member) => member.id === memberId)?.playerId;
   const view = ({ id, name }: PlayerRecord): PlayerView => ({
@@ -367,5 +576,6 @@ function viewGroup(data: GroupData, userId: string): GroupView {
     players: kept.filter((player) => !player.hidden).map(view),
     hiddenPlayers: kept.filter((player) => player.hidden).map(view),
     canDelete: canDeleteGroup(group, userId),
+    inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),
   };
 }

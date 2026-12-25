@@ -1,4 +1,4 @@
-import type { GroupData, Storage, StoredRecord } from './storage';
+import type { GroupData, GuestRecord, Storage, StoredRecord } from './storage';
 
 /** A shared database held in memory. Each `connect` acts as one person's phone. */
 export function createInMemoryDatabase() {
@@ -24,6 +24,7 @@ export function createInMemoryDatabase() {
       players: all.filter((r) => r.kind === 'player' && r.groupId === groupId),
       members: all.filter((r) => r.kind === 'member' && r.groupId === groupId),
       games: all.filter((r) => r.kind === 'game' && r.groupId === groupId),
+      invite: records.get(keyOf('invite', groupId, groupId)),
     } as GroupData;
   }
 
@@ -34,12 +35,35 @@ export function createInMemoryDatabase() {
     }
   }
 
+  function watchGroup(
+    groupId: string,
+    onData: (data: GroupData) => void,
+    onError: (error: Error) => void,
+  ) {
+    return watch(() => {
+      const data = readGroup(groupId);
+      if (data) onData(data);
+      else onError(new Error(`There is no group ${groupId}`));
+    });
+  }
+
+  /** The only access rule kept here, because the group session responds to it. */
+  function checkInvite({ groupId, code }: GuestRecord) {
+    const data = readGroup(groupId);
+    if (!data || data.group.deleted || data.invite?.code !== code) {
+      throw Object.assign(new Error('Wrong invite code'), { code: 'permission-denied' });
+    }
+  }
+
   function connect(userId: string): Storage {
     return {
       async signIn() {
         return userId;
       },
       async write(changed) {
+        for (const record of changed) {
+          if (record.kind === 'guest') checkInvite(record);
+        }
         for (const record of changed) {
           records.set(keyOfRecord(record), record);
         }
@@ -68,13 +92,8 @@ export function createInMemoryDatabase() {
           else onError(new Error(`There is no group ${groupId}`));
         });
       },
-      watchGroup(groupId, onData, onError) {
-        return watch(() => {
-          const data = readGroup(groupId);
-          if (data) onData(data);
-          else onError(new Error(`There is no group ${groupId}`));
-        });
-      },
+      watchGroup,
+      watchInvitedGroup: watchGroup,
     };
   }
 

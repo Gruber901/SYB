@@ -30,5 +30,6 @@ export function openGroupSession(): GroupSession {
     now: () => new Date(),
     createId: () => crypto.randomUUID(),
     random: Math.random,
+    siteUrl: window.location.origin,
   });
 }

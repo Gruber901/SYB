@@ -38,7 +38,31 @@ export type GameRecord = RecordFields & {
   sideB: string[];
 };
 
-export type StoredRecord = GroupRecord | PlayerRecord | MemberRecord | GameRecord;
+/** A group has one invite, whose `id` is the group's. Resetting it changes the code. */
+export type InviteRecord = RecordFields & {
+  kind: 'invite';
+  groupId: string;
+  /** The secret that lets someone in. */
+  code: string;
+};
+
+/**
+ * Someone who opened an invite link. While its code is the current one, they can
+ * see the group's name and players, and join. The `id` is their sign-in ID.
+ */
+export type GuestRecord = RecordFields & {
+  kind: 'guest';
+  groupId: string;
+  code: string;
+};
+
+export type StoredRecord =
+  | GroupRecord
+  | PlayerRecord
+  | MemberRecord
+  | GameRecord
+  | InviteRecord
+  | GuestRecord;
 
 /** The fields of a record that can change after it is created. */
 export type RecordChanges<T extends StoredRecord> = Partial<
@@ -50,11 +74,24 @@ export type GroupData = {
   players: PlayerRecord[];
   members: MemberRecord[];
   games: GameRecord[];
+  /** Missing until someone first invites a friend. */
+  invite?: InviteRecord;
 };
+
+/** What a guest can see of a group. */
+export type InvitedGroupData = Pick<GroupData, 'group' | 'players'>;
 
 export type Unsubscribe = () => void;
 
-/** Everything the group session needs from the shared database. */
+/** Whether the database refused something, rather than being out of reach. */
+export function isRefusal(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === 'permission-denied';
+}
+
+/**
+ * Everything the group session needs from the shared database. Errors for what
+ * the access rules don't allow satisfy `isRefusal`.
+ */
 export interface Storage {
   /** Signs in without asking the person anything, and returns their sign-in ID. */
   signIn(): Promise<string>;
@@ -86,6 +123,13 @@ export interface Storage {
   watchGroup(
     groupId: string,
     onData: (data: GroupData) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe;
+
+  /** Like `watchGroup`, for a guest, once their guest record is saved. */
+  watchInvitedGroup(
+    groupId: string,
+    onData: (data: InvitedGroupData) => void,
     onError: (error: Error) => void,
   ): Unsubscribe;
 }

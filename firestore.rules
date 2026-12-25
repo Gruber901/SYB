@@ -18,6 +18,14 @@ service cloud.firestore {
       return /databases/$(database)/documents/groups/$(groupId)/players/$(playerId);
     }
 
+    function invitePath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId)/invites/$(groupId);
+    }
+
+    function guestPath(groupId, userId) {
+      return /databases/$(database)/documents/groups/$(groupId)/guests/$(userId);
+    }
+
     function isMember(groupId) {
       return signedIn()
         && exists(memberPath(groupId, request.auth.uid))
@@ -28,6 +36,26 @@ service cloud.firestore {
     // but nobody can change it.
     function canChangeGroup(groupId) {
       return isMember(groupId) && get(groupPath(groupId)).data.deleted == false;
+    }
+
+    function isCurrentCode(groupId, code) {
+      return exists(invitePath(groupId))
+        && get(invitePath(groupId)).data.code == code
+        && get(groupPath(groupId)).data.deleted == false;
+    }
+
+    // Someone who opened an invite link. Changing the code ends their access.
+    function isGuest(groupId) {
+      return signedIn()
+        && exists(guestPath(groupId, request.auth.uid))
+        && isCurrentCode(groupId, get(guestPath(groupId, request.auth.uid)).data.code);
+    }
+
+    // True only while a guest is joining as this player.
+    function isJoiningAs(groupId, playerId) {
+      return isGuest(groupId)
+        && existsAfter(memberPath(groupId, request.auth.uid))
+        && getAfter(memberPath(groupId, request.auth.uid)).data.playerId == playerId;
     }
 
     // True only while the signed-in person is creating this group, for the
@@ -69,7 +97,7 @@ service cloud.firestore {
     }
 
     match /groups/{groupId} {
-      allow read: if isMember(groupId);
+      allow read: if isMember(groupId) || isGuest(groupId);
       allow create: if isCreatingGroup(groupId)
         && isNewRecord('group', groupId, ['name', 'creatorId'])
         && hasValidName()
@@ -81,8 +109,10 @@ service cloud.firestore {
           || resource.data.creatorId == request.auth.uid);
 
       match /players/{playerId} {
-        allow read: if isMember(groupId);
-        allow create: if (isCreatingGroup(groupId) || canChangeGroup(groupId))
+        allow read: if isMember(groupId) || isGuest(groupId);
+        allow create: if (isCreatingGroup(groupId)
+            || canChangeGroup(groupId)
+            || isJoiningAs(groupId, playerId))
           && isNewRecord('player', playerId, ['groupId', 'name', 'hidden'])
           && request.resource.data.groupId == groupId
           && request.resource.data.hidden == false
@@ -101,11 +131,32 @@ service cloud.firestore {
 
       match /members/{userId} {
         allow read: if isMember(groupId);
-        allow create: if isCreatingGroup(groupId)
+        allow create: if (isCreatingGroup(groupId) || isGuest(groupId))
           && isNewRecord('member', userId, ['groupId', 'playerId'])
           && userId == request.auth.uid
           && request.resource.data.groupId == groupId
-          && existsAfter(playerPath(groupId, request.resource.data.playerId));
+          && existsAfter(playerPath(groupId, request.resource.data.playerId))
+          && getAfter(playerPath(groupId, request.resource.data.playerId)).data.deleted == false;
+      }
+
+      // Its ID is the group's, so that a group has only one.
+      match /invites/{inviteId} {
+        allow read: if isMember(groupId);
+        allow create: if canChangeGroup(groupId)
+          && inviteId == groupId
+          && isNewRecord('invite', inviteId, ['groupId', 'code'])
+          && request.resource.data.groupId == groupId
+          && request.resource.data.code is string
+          && request.resource.data.code.size() >= 32;
+      }
+
+      // Opening a link again replaces the record, perhaps with a newer code.
+      match /guests/{userId} {
+        allow create, update: if signedIn()
+          && userId == request.auth.uid
+          && isNewRecord('guest', userId, ['groupId', 'code'])
+          && request.resource.data.groupId == groupId
+          && isCurrentCode(groupId, request.resource.data.code);
       }
     }
 

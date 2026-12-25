@@ -20,3 +20,8 @@
 **2026-12-25: from ticket 03**
 
 - The group session watches every group a person belongs to, and an error on any one puts the whole app in the failed state. Someone removed from one group must not lose their other groups.
+
+**2026-12-25: from ticket 04**
+
+- The access rules have no update rule for invites or members yet. Resetting needs one for the invite's `code`. A removed member still has a member record, so letting them rejoin with a new link needs an update rule there too.
+- Changing the code already ends the access of guests, who have opened the link but not joined. An emulator test covers this by changing the code as the owner; it can use the real reset instead.

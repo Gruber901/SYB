@@ -11,6 +11,7 @@ import { AddPlayerScreen } from './AddPlayerScreen';
 import { Button } from './Button';
 import { CreateGroupScreen } from './CreateGroupScreen';
 import { GroupsScreen } from './GroupsScreen';
+import { InviteScreen } from './InviteScreen';
 import { ListRow } from './ListRow';
 import { PlayerScreen } from './PlayerScreen';
 import { shared } from './style';
@@ -22,7 +23,7 @@ type GroupScreenProps = {
 };
 
 type Place =
-  | { name: 'players' | 'add-player' | 'groups' | 'create-group' }
+  | { name: 'players' | 'add-player' | 'invite' | 'groups' | 'create-group' }
   | { name: 'player'; playerId: string };
 
 export function GroupScreen({ session, group, groups }: GroupScreenProps) {
@@ -32,6 +33,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
 
   if (place.name === 'add-player') {
     return <AddPlayerScreen session={session} onDone={goToPlayers} />;
+  }
+  if (place.name === 'invite') {
+    return <InviteScreen session={session} group={group} onDone={goToPlayers} />;
   }
   if (place.name === 'groups') {
     return (
@@ -90,7 +94,12 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         )}
       </ScrollView>
       <Button label="Groups" look="plain" onPress={goToGroups} />
-      <Button label="Add player" onPress={() => setPlace({ name: 'add-player' })} />
+      <Button
+        label="Add player"
+        look="plain"
+        onPress={() => setPlace({ name: 'add-player' })}
+      />
+      <Button label="Invite friends" onPress={() => setPlace({ name: 'invite' })} />
     </View>
   );
 }

@@ -19,6 +19,7 @@ function openApp(
   database = createInMemoryDatabase(),
   userId = 'phone-1',
   lastGroup = createDevice(),
+  inviteLink?: string,
 ) {
   const session = createGroupSession({
     storage: database.connect(userId),
@@ -26,7 +27,9 @@ function openApp(
     now: () => new Date('2026-12-25T12:00:00Z'),
     createId: () => `${userId}-id-${nextId++}`,
     random: () => 0,
+    siteUrl: 'https://braket.example',
   });
+  if (inviteLink !== undefined) session.openInviteLink(inviteLink);
   session.start();
   return session;
 }
@@ -79,23 +82,30 @@ function untilOpen(session: ReturnType<typeof openApp>, groupName: string) {
   return until(session, 'group', ({ group }) => group.name === groupName);
 }
 
-/** Written straight to storage until people can join through the session. */
+type Database = ReturnType<typeof createInMemoryDatabase>;
+
+/** The link that a member of the open group shares. */
+async function inviteLinkFrom(session: ReturnType<typeof openApp>) {
+  await session.createInvite();
+  const { group } = await until(session, 'group', ({ group }) => !!group.inviteLink);
+  return group.inviteLink!;
+}
+
+function openLink(database: Database, userId: string, inviteLink: string) {
+  return openApp(database, userId, createDevice(), inviteLink);
+}
+
+/** Adds a second person, Alex, to the open group. */
 async function joinOpenGroup(
-  database: ReturnType<typeof createInMemoryDatabase>,
+  database: Database,
   session: ReturnType<typeof openApp>,
   userId: string,
 ) {
-  await session.addPlayer('Alex');
-  const fields = { createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
-  await database.connect(userId).write([
-    {
-      ...fields,
-      kind: 'member',
-      id: userId,
-      groupId: groupIn(session).id,
-      playerId: playerNamed(session, 'Alex').id,
-    },
-  ]);
+  const friend = openLink(database, userId, await inviteLinkFrom(session));
+  await until(friend, 'invited');
+  await friend.join('Alex');
+  await until(friend, 'group');
+  return friend;
 }
 
 const namesOf = (players: { name: string }[]) => players.map(({ name }) => name);
@@ -283,9 +293,7 @@ test.each(['Sunday Football', 'Basketball'])(
 test('any member can rename the group', async () => {
   const database = createInMemoryDatabase();
   const creator = await openAppWithGroup(database);
-  await joinOpenGroup(database, creator, 'phone-2');
-  const member = openApp(database, 'phone-2');
-  await until(member, 'group');
+  const member = await joinOpenGroup(database, creator, 'phone-2');
 
   await member.renameGroup(' Saturday Football ');
 
@@ -297,9 +305,8 @@ test('any member can rename the group', async () => {
 test('only the creator can delete the group', async () => {
   const database = createInMemoryDatabase();
   const creator = await openAppWithGroup(database);
-  await joinOpenGroup(database, creator, 'phone-2');
-  const member = openApp(database, 'phone-2');
-  expect((await until(member, 'group')).group.canDelete).toBe(false);
+  const member = await joinOpenGroup(database, creator, 'phone-2');
+  expect(groupIn(member).canDelete).toBe(false);
 
   await expect(member.deleteGroup()).rejects.toThrow();
   expect(groupIn(creator).canDelete).toBe(true);
@@ -321,4 +328,161 @@ test('deleting a group opens another one the person belongs to', async () => {
   const { groups } = await untilOpen(session, 'Sunday Football');
   expect(namesOf(groups)).toEqual(['Sunday Football']);
   await untilOpen(openApp(database, 'phone-1', device), 'Sunday Football');
+});
+
+test('a friend joins from an invite link by typing only their name', async () => {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  const friend = openLink(database, 'phone-2', await inviteLinkFrom(creator));
+  expect(await until(friend, 'invited')).toMatchObject({ groupName: 'Sunday Football' });
+
+  await friend.join(' Alex ');
+
+  const { group } = await untilOpen(friend, 'Sunday Football');
+  expect(group.players).toMatchObject([
+    { name: 'Alex', isYou: true, isCreator: false },
+    { name: 'Sam', isYou: false, isCreator: true },
+  ]);
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Sam']);
+});
+
+/** A group with Sam, who has a phone, and Alex, who doesn't, and a friend with its link. */
+async function openInvitedApp() {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  await creator.addPlayer('Alex');
+  const friend = openLink(database, 'phone-2', await inviteLinkFrom(creator));
+  await until(friend, 'invited');
+  return { database, creator, friend };
+}
+
+test('typing a name that is already listed asks before joining', async () => {
+  const { creator, friend } = await openInvitedApp();
+  const alex = playerNamed(creator, 'Alex');
+
+  expect(await friend.join('  aLEX ')).toEqual({ id: alex.id, name: 'Alex' });
+
+  expect(friend.getState().status).toBe('invited');
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Sam']);
+});
+
+test('answering that the listed player is you links that player', async () => {
+  const { creator, friend } = await openInvitedApp();
+  const alex = playerNamed(creator, 'Alex');
+
+  await friend.joinAs((await friend.join('alex'))!.id);
+
+  const { group } = await until(friend, 'group');
+  expect(group.players).toMatchObject([
+    { id: alex.id, name: 'Alex', isYou: true },
+    { name: 'Sam', isYou: false },
+  ]);
+  expect(playerNamed(creator, 'Alex').canDelete).toBe(false);
+});
+
+test('answering no and typing a different name adds a new player', async () => {
+  const { creator, friend } = await openInvitedApp();
+  await friend.join('Alex');
+
+  expect(await friend.join('Alex B')).toBeUndefined();
+
+  await until(friend, 'group');
+  expect(playerNamed(friend, 'Alex B').isYou).toBe(true);
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Alex B', 'Sam']);
+});
+
+test('someone with a new phone gets back in by choosing their name', async () => {
+  const { creator, database } = await openInvitedApp();
+  const sam = playerNamed(creator, 'Sam');
+  const newPhone = openLink(database, 'phone-3', await inviteLinkFrom(creator));
+  const { players } = await until(newPhone, 'invited');
+  expect(namesOf(players)).toEqual(['Alex', 'Sam']);
+
+  await newPhone.joinAs(players[1].id);
+
+  const { group } = await until(newPhone, 'group');
+  expect(group.players[1]).toMatchObject({ id: sam.id, name: 'Sam', isYou: true });
+  expect(groupIn(creator).players[1]).toEqual(sam);
+});
+
+test('a hidden player can choose their name, but a deleted one is not listed', async () => {
+  const { creator, friend } = await openInvitedApp();
+  await creator.addPlayer('Pat');
+  await creator.hidePlayer(playerNamed(creator, 'Alex').id);
+  await creator.deletePlayer(playerNamed(creator, 'Pat').id);
+
+  const { players } = await until(friend, 'invited', ({ players }) => players.length === 2);
+  expect(namesOf(players)).toEqual(['Alex', 'Sam']);
+
+  expect(await friend.join('Pat')).toBeUndefined();
+});
+
+test('nobody joins with a blank name', async () => {
+  const { friend } = await openInvitedApp();
+
+  await expect(friend.join(' ')).rejects.toThrow();
+
+  expect(friend.getState().status).toBe('invited');
+});
+
+test.each([
+  ['a wrong code', (link: string) => `${link}x`],
+  ['part of the link missing', (link: string) => link.slice(0, link.lastIndexOf('/'))],
+])('an invite link with %s is refused, and the app can still be used', async (_, spoil) => {
+  const database = createInMemoryDatabase();
+  const link = spoil(await inviteLinkFrom(await openAppWithGroup(database)));
+
+  const friend = openLink(database, 'phone-2', link);
+  await until(friend, 'invite-refused');
+
+  friend.dismissInvite();
+  await until(friend, 'no-group');
+});
+
+test('an invite to a deleted group is refused', async () => {
+  const { creator, friend } = await openInvitedApp();
+
+  await creator.deleteGroup();
+
+  await until(friend, 'invite-refused');
+});
+
+test('dismissing an invite goes back to the group that was open', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const friend = openApp(database, 'phone-2');
+  await until(friend, 'no-group');
+  await friend.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await untilOpen(friend, 'Basketball');
+
+  friend.openInviteLink(link);
+  await until(friend, 'invited');
+  friend.dismissInvite();
+
+  await untilOpen(friend, 'Basketball');
+});
+
+test('an invite to a group the person is already in opens that group', async () => {
+  const session = await openAppWithGroup();
+  const link = await inviteLinkFrom(session);
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await untilOpen(session, 'Basketball');
+
+  session.openInviteLink(link);
+
+  const { group } = await untilOpen(session, 'Sunday Football');
+  expect(namesOf(group.players)).toEqual(['Sam']);
+});
+
+test('a link that is not an invite opens the app as usual', async () => {
+  const friend = openLink(createInMemoryDatabase(), 'phone-2', 'https://braket.example/');
+
+  await until(friend, 'no-group');
+});
+
+test('inviting again keeps the same link', async () => {
+  const session = await openAppWithGroup();
+  const link = await inviteLinkFrom(session);
+
+  expect(await inviteLinkFrom(session)).toBe(link);
 });

@@ -39,19 +39,21 @@ function connectPhone() {
   return { storage: createFirebaseStorage(auth, firestore), firestore };
 }
 
-function openSession(storage: Storage) {
+function openSession(storage: Storage, inviteLink?: string) {
   const session = createGroupSession({
     storage,
     lastGroup: { read: () => undefined, save: () => {} },
     now: () => new Date('2026-12-25T12:00:00Z'),
     createId: () => crypto.randomUUID(),
     random: () => 0,
+    siteUrl: 'https://braket.example',
   });
+  if (inviteLink !== undefined) session.openInviteLink(inviteLink);
   stops.push(session.start());
   return session;
 }
 
-function until<S extends 'no-group' | 'group'>(
+function until<S extends Exclude<SessionState['status'], 'failed'>>(
   session: ReturnType<typeof openSession>,
   status: S,
 ) {
@@ -99,26 +101,35 @@ async function saveAsOwner(path: string, data: Record<string, string | number | 
   if (!response.ok) throw new Error(await response.text());
 }
 
-/** Makes a new phone a member. Joining by invite will replace this. */
-async function connectMember(groupId: string) {
-  const { storage } = connectPhone();
+/** The link that a member with this storage shares. */
+async function inviteLinkFrom(storage: Storage) {
+  const session = openSession(storage);
+  await until(session, 'group');
+  await session.createInvite();
+  return (await untilGroup(session, ({ group }) => !!group.inviteLink)).inviteLink!;
+}
+
+/** Joins with a new phone as Alex, a player the group already has. */
+async function connectMember(creator: Storage, groupId: string) {
+  const { storage, firestore } = connectPhone();
   const userId = await storage.signIn();
-  const fields = { groupId, createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
   const playerId = `player-of-${userId}`;
   // Like a player saved before hiding existed, this one has no `hidden` field.
   await saveAsOwner(`groups/${groupId}/players/${playerId}`, {
-    ...fields,
     kind: 'player',
     id: playerId,
+    groupId,
     name: 'Alex',
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: userId,
+    deleted: false,
   });
-  await saveAsOwner(`groups/${groupId}/members/${userId}`, {
-    ...fields,
-    kind: 'member',
-    id: userId,
-    playerId,
-  });
-  return { storage, userId };
+  const session = openSession(storage, await inviteLinkFrom(creator));
+  await until(session, 'invited');
+  await session.joinAs(playerId);
+  await until(session, 'group');
+  return { storage, firestore, userId, session };
 }
 
 function untilGroup(
@@ -220,8 +231,7 @@ test.concurrent('changes a member makes to players reach the other phones', asyn
   const { storage } = connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
-  const { storage: memberStorage } = await connectMember(groupId);
-  const member = openSession(memberStorage);
+  const { session: member } = await connectMember(storage, groupId);
   const { group } = await until(member, 'group');
   const alex = group.players.find(({ isYou }) => isYou)!;
 
@@ -241,9 +251,11 @@ test.concurrent('a member can rename the group but only the creator can delete i
   const { storage } = connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
-  const { storage: memberStorage, userId } = await connectMember(groupId);
-  const member = openSession(memberStorage);
-  await until(member, 'group');
+  const {
+    storage: memberStorage,
+    userId,
+    session: member,
+  } = await connectMember(storage, groupId);
   const refused = { code: 'permission-denied' };
 
   await member.renameGroup('Saturday Football');
@@ -301,4 +313,131 @@ test.concurrent('the access rules refuse changes that would break a player', asy
       storage.update(players[0], changes as Partial<PlayerRecord>),
     ).rejects.toMatchObject(refused);
   }
+});
+
+test.concurrent('a friend joins with the current code and both phones update live', async () => {
+  const { storage } = connectPhone();
+  await createGroup(storage);
+  const creator = openSession(storage);
+  const friend = openSession(connectPhone().storage, await inviteLinkFrom(storage));
+  expect(await until(friend, 'invited')).toMatchObject({
+    groupName: 'Sunday Football',
+    players: [{ name: 'Sam' }],
+  });
+
+  await friend.join('Alex');
+
+  const joined = await untilGroup(friend, () => true);
+  expect(joined.players).toMatchObject([{ name: 'Alex', isYou: true }, { name: 'Sam' }]);
+  await untilGroup(creator, ({ group }) => group.players.length === 2);
+
+  await creator.addPlayer('Pat');
+  await untilGroup(friend, ({ group }) => group.players.length === 3);
+});
+
+test.concurrent('a wrong code is refused', async () => {
+  const { storage } = connectPhone();
+  await createGroup(storage);
+  const link = await inviteLinkFrom(storage);
+
+  const friend = openSession(connectPhone().storage, `${link}x`);
+
+  await until(friend, 'invite-refused');
+});
+
+test.concurrent('a group that has never been shared cannot be joined', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+
+  const friend = openSession(
+    connectPhone().storage,
+    `https://braket.example/join/${groupId}/undefined`,
+  );
+
+  await until(friend, 'invite-refused');
+});
+
+test.concurrent('a guest can read only the group and its players, and only add themselves', async () => {
+  const { storage: creator } = connectPhone();
+  const { id: groupId, players } = await createGroup(creator);
+  const code = (await inviteLinkFrom(creator)).split('/').at(-1)!;
+  const { storage: guest, firestore } = connectPhone();
+  const guestId = await guest.signIn();
+  const fields = { createdAt: 1, updatedAt: 1, updatedBy: guestId, deleted: false };
+  const player = { ...fields, kind: 'player', groupId, name: 'Alex', hidden: false } as const;
+  const member = { ...fields, kind: 'member', id: guestId, groupId } as const;
+  const pass = { ...fields, kind: 'guest', id: guestId, groupId, code } as const;
+  const refused = { code: 'permission-denied' };
+  const group = doc(firestore, 'groups', groupId);
+
+  // Without showing the code first, nothing can be joined.
+  await expect(
+    guest.write([{ ...member, playerId: players[0].id }]),
+  ).rejects.toMatchObject(refused);
+  await expect(guest.write([{ ...pass, id: 'another' }])).rejects.toMatchObject(refused);
+  await guest.write([pass]);
+
+  for (const name of ['members', 'games', 'invites', 'guests']) {
+    await expect(getDocs(collection(group, name))).rejects.toMatchObject(refused);
+  }
+  await expect(guest.write([{ ...player, id: 'p1' }])).rejects.toMatchObject(refused);
+  await expect(
+    guest.write([
+      { ...player, id: 'p1' },
+      { ...player, id: 'p2' },
+      { ...member, playerId: 'p1' },
+    ]),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    guest.write([{ ...member, playerId: 'nobody' }]),
+  ).rejects.toMatchObject(refused);
+  const { group: groupRecord } = await readGroup(creator, groupId);
+  await expect(
+    guest.update(groupRecord, { name: 'Taken over', updatedAt: 2, updatedBy: guestId }),
+  ).rejects.toMatchObject(refused);
+});
+
+test.concurrent('a guest loses access when the code changes', async () => {
+  const { storage: creator } = connectPhone();
+  const { id: groupId, players } = await createGroup(creator);
+  const { storage, firestore } = connectPhone();
+  const guest = openSession(storage, await inviteLinkFrom(creator));
+  await until(guest, 'invited');
+
+  // Saved as the owner until members can reset the invite.
+  await saveAsOwner(`groups/${groupId}/invites/${groupId}`, { code: 'new-code' });
+
+  const refused = { code: 'permission-denied' };
+  await expect(guest.joinAs(players[0].id)).rejects.toMatchObject(refused);
+  expect(guest.getState().status).toBe('invite-refused');
+  // Not the query the session is watching, which could be answered on the phone.
+  const sams = query(
+    collection(firestore, 'groups', groupId, 'players'),
+    where('name', '==', 'Sam'),
+  );
+  await expect(getDocs(sams)).rejects.toMatchObject(refused);
+});
+
+test.concurrent('someone outside the group cannot see or make its invite', async () => {
+  const { storage: creator } = connectPhone();
+  const { id: groupId } = await createGroup(creator);
+  const { storage, firestore } = connectPhone();
+  const userId = await storage.signIn();
+  const refused = { code: 'permission-denied' };
+  const invite = {
+    kind: 'invite',
+    id: groupId,
+    groupId,
+    code: crypto.randomUUID(),
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: userId,
+    deleted: false,
+  } as const;
+
+  await expect(storage.write([invite])).rejects.toMatchObject(refused);
+  await inviteLinkFrom(creator);
+  await expect(
+    getDoc(doc(firestore, 'groups', groupId, 'invites', groupId)),
+  ).rejects.toMatchObject(refused);
 });

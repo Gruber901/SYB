@@ -5,14 +5,23 @@ import { StyleSheet, Text, View } from 'react-native';
 import { openGroupSession } from './src/openGroupSession';
 import { CreateGroupScreen } from './src/screens/CreateGroupScreen';
 import { GroupScreen } from './src/screens/GroupScreen';
+import { InviteRefusedScreen } from './src/screens/InviteRefusedScreen';
+import { JoinScreen } from './src/screens/JoinScreen';
 import { LoadingScreen } from './src/screens/LoadingScreen';
 import { colors, shared } from './src/screens/style';
 
 const session = openGroupSession();
+session.openInviteLink(window.location.href);
 
 export default function App() {
   useEffect(() => session.start(), []);
   const state = useSyncExternalStore(session.subscribe, session.getState);
+
+  // Reloading during an invite returns to it, but not once it is finished with.
+  const isInviteDone = state.status === 'group' || state.status === 'no-group';
+  useEffect(() => {
+    if (isInviteDone) window.history.replaceState(null, '', '/');
+  }, [isInviteDone]);
 
   return (
     <View style={styles.app}>
@@ -26,6 +35,14 @@ export default function App() {
         </View>
       )}
       {state.status === 'no-group' && <CreateGroupScreen session={session} />}
+      {state.status === 'invited' && (
+        <JoinScreen
+          session={session}
+          groupName={state.groupName}
+          players={state.players}
+        />
+      )}
+      {state.status === 'invite-refused' && <InviteRefusedScreen session={session} />}
       {state.status === 'group' && (
         <GroupScreen
           key={state.group.id}
