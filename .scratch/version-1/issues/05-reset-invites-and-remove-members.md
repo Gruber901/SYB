@@ -35,3 +35,9 @@
 - Checked in a desktop browser at phone size against the local emulators.
 - Live at https://sybowl-650fe.web.app. A reset, the old link being refused, and a removal were checked there between two sign-ins, 7 times out of 7. The test groups were deleted.
 - Found while checking, and also in ticket 04's code: when a group's first invite is made, the phone that made it sometimes stays on "Preparing the invite…" until the page is reloaded. The invite is saved, but the phone's watch never confirms it (`watchInvite` waits for `hasPendingWrites` to clear). It happened in 2 of 16 scripted tries whose results were recorded, and once in the browser. A reset waits for the same confirmation, but didn't fail in 8 tries.
+
+**2026-12-25: first invite link fixed and published**
+
+- The phone that saves an invite code now treats it as accepted once the save succeeds, as well as when the watch confirms it. On the live database the first link got stuck in 3 of 40 tries before, and in 0 of 80 after.
+- The emulator never showed the fault (0 of 320 tries with the old code), so no automated test covers it.
+- Firebase limits new anonymous sign-ins per network. Repeated live checks from new sign-ins reached that limit, so reuse one sign-in for them.
