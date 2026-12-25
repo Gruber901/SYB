@@ -4,7 +4,7 @@
 
 **Blocked by:** 11 (All-time leaderboard), 13 (Set up a team bracket)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 62, 63, 64, 65, 66, 70, 98
 
@@ -41,3 +41,7 @@
 **2026-12-25: the winner's players are published**
 
 - Live at https://sybowl-650fe.web.app. The published build was checked to contain the new wording.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner, who played a bracket to a champion on an iPhone. Working without signal and two phones recording the same match weren't reported as tried, so ticket 23 should cover them.
