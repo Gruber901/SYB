@@ -33,3 +33,7 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app, with the access rules. Playing a 3-team bracket to a champion, with a level final, then reloading and checking History and the leaderboard, was done there in a desktop browser, and the test group was deleted. Nothing has been tried on a real phone.
+
+**2026-12-25: the winner's players are named, not published**
+
+- The owner tried a bracket on a phone and asked that History say who is on the winning team. It and the Brackets list now show the players instead of "Team 2".

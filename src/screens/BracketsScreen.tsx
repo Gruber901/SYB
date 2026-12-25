@@ -27,7 +27,11 @@ export function BracketsScreen({ brackets, onOpen, onCreate, onBack }: BracketsS
             <ListRow
               key={id}
               name={name}
-              note={champion ? `Won by ${champion.name}` : `${teams.length} teams`}
+              note={
+                champion
+                  ? `Won by ${champion.players.map((player) => player.name).join(', ')}`
+                  : `${teams.length} teams`
+              }
               onPress={() => onOpen(id)}
             />
           ))}

@@ -48,7 +48,7 @@ export function HistoryScreen(props: HistoryScreenProps) {
               <ListRow
                 key={id}
                 name={name}
-                note={`Won by ${champion!.name}`}
+                note={`Won by ${champion!.players.map((player) => player.name).join(', ')}`}
                 onPress={() => onOpenBracket(id)}
               />
             ))}
