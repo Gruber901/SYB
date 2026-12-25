@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Manage players and groups)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 25, 38, 39, 40, 41, 42, 97
 
@@ -30,3 +30,7 @@
 - Games have no in-progress, finished or forfeit state yet. Every saved game is finished. Ticket 17 needs to add the state, and read games without one as finished.
 - "Invite friends" on the group's screen is now "Invite", to fit beside "History". "Teams" and "New game" are the main buttons.
 - Live at https://sybowl-650fe.web.app. Recording a game, adding a score and changing the date, and reloading were checked there from one sign-in, and the test group was deleted. Two phones at once were checked only by the automated tests.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner after it was published. No result from a real phone was recorded, so ticket 23 should cover it.
