@@ -18,7 +18,7 @@
 
 ## Comments
 
-**2026-12-25: built, not yet published**
+**2026-12-25: published**
 
 - A link looks like `/join/<group>/<code>`. The code is made the first time any member opens "Invite friends", so groups from before this ticket work too.
 - Opening a link saves a "guest" record holding the code. While that code is the current one, the access rules let the guest read the group's name and players, and join. Changing the code ends that access. "Guest" is a new term: neither it nor its record is in the spec's terms or data list.
@@ -26,3 +26,4 @@
 - A creator who gets back in on a new phone is an ordinary member there and can't delete the group, because the creator is recorded by phone.
 - Two friends who submit the same new name at the same moment are both added, without the question.
 - Checked in a desktop browser at phone size against the local emulators. The phone's share menu, copying the link and scanning the QR code still need a real phone.
+- Live at https://sybowl-650fe.web.app. Making an invite for the "Publish check" group from ticket 02, refusing a wrong code, and joining as "Tester 2" were checked there in a desktop browser; the new player appeared on the other connection without refreshing.
