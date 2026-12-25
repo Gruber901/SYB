@@ -6,7 +6,7 @@ type ButtonProps = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  /** `main` for a screen's main action, `danger` for one that deletes. */
+  /** `main` for a screen's main action, `danger` for one that takes something away. */
   look?: 'main' | 'plain' | 'danger';
 };
 

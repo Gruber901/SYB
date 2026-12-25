@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { createInMemoryDatabase } from '../storage/inMemoryStorage';
+import type { Storage } from '../storage/storage';
 import { createGroupSession, type LastGroup, type SessionState } from './groupSession';
 
 function createDevice(): LastGroup {
@@ -128,6 +129,7 @@ test('a created group opens with its creator as a player', async () => {
           isYou: true,
           isCreator: true,
           canDelete: false,
+          canRemoveAccess: false,
         },
       ],
       hiddenPlayers: [],
@@ -402,7 +404,7 @@ test('someone with a new phone gets back in by choosing their name', async () =>
 
   const { group } = await until(newPhone, 'group');
   expect(group.players[1]).toMatchObject({ id: sam.id, name: 'Sam', isYou: true });
-  expect(groupIn(creator).players[1]).toEqual(sam);
+  expect(groupIn(creator).players[1]).toEqual({ ...sam, canRemoveAccess: true });
 });
 
 test('a hidden player can choose their name, but a deleted one is not listed', async () => {
@@ -485,4 +487,130 @@ test('inviting again keeps the same link', async () => {
   const link = await inviteLinkFrom(session);
 
   expect(await inviteLinkFrom(session)).toBe(link);
+});
+
+test('any member can reset the invite, and only the new link then works', async () => {
+  const { database, creator, friend } = await openInvitedApp();
+  await friend.join('Pat');
+  await until(friend, 'group');
+  const oldLink = await inviteLinkFrom(creator);
+
+  await friend.resetInvite();
+
+  const { inviteLink: newLink } = groupIn(friend);
+  expect(newLink).not.toBe(oldLink);
+  expect(groupIn(creator).inviteLink).toBe(newLink);
+  await until(openLink(database, 'phone-3', oldLink), 'invite-refused');
+  await until(openLink(database, 'phone-4', newLink!), 'invited');
+});
+
+test('the creator removes a player’s access on every phone, and the player stays', async () => {
+  const { database, creator, friend } = await openInvitedApp();
+  const alex = playerNamed(creator, 'Alex');
+  const link = await inviteLinkFrom(creator);
+  await friend.joinAs(alex.id);
+  const secondPhone = openLink(database, 'phone-3', link);
+  await until(secondPhone, 'invited');
+  await secondPhone.joinAs(alex.id);
+  await until(secondPhone, 'group');
+  expect(playerNamed(creator, 'Alex').canRemoveAccess).toBe(true);
+
+  await creator.removeAccess(alex.id);
+
+  await until(friend, 'no-group');
+  await until(secondPhone, 'no-group');
+  expect(playerNamed(creator, 'Alex')).toMatchObject({
+    id: alex.id,
+    canRemoveAccess: false,
+  });
+});
+
+test('removing someone resets the invite, and a new link lets them back in', async () => {
+  const { database, creator, friend } = await openInvitedApp();
+  const alex = playerNamed(creator, 'Alex');
+  const oldLink = await inviteLinkFrom(creator);
+  await friend.joinAs(alex.id);
+  await until(friend, 'group');
+
+  await creator.removeAccess(alex.id);
+
+  await until(friend, 'no-group');
+  friend.openInviteLink(oldLink);
+  await until(friend, 'invite-refused');
+  friend.openInviteLink(groupIn(creator).inviteLink!);
+  await until(friend, 'invited');
+  await friend.joinAs(alex.id);
+  await until(friend, 'group');
+  expect(playerNamed(friend, 'Alex')).toMatchObject({ id: alex.id, isYou: true });
+  await until(openLink(database, 'phone-3', oldLink), 'invite-refused');
+});
+
+test('only the creator can remove access', async () => {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  const member = await joinOpenGroup(database, creator, 'phone-2');
+  const sam = playerNamed(member, 'Sam');
+  const alex = playerNamed(member, 'Alex');
+  expect([sam.canRemoveAccess, alex.canRemoveAccess]).toEqual([false, false]);
+
+  await expect(member.removeAccess(sam.id)).rejects.toThrow();
+  await expect(member.removeAccess(alex.id)).rejects.toThrow();
+
+  expect(creator.getState().status).toBe('group');
+  expect(member.getState().status).toBe('group');
+});
+
+test('the creator can remove other phones that chose their name, but not their own', async () => {
+  const { creator, friend } = await openInvitedApp();
+  const sam = playerNamed(creator, 'Sam');
+  expect(sam.canRemoveAccess).toBe(false);
+  await expect(creator.removeAccess(sam.id)).rejects.toThrow();
+  await friend.joinAs(sam.id);
+  await until(friend, 'group');
+  expect(playerNamed(creator, 'Sam').canRemoveAccess).toBe(true);
+
+  await creator.removeAccess(sam.id);
+
+  await until(friend, 'no-group');
+  expect(playerNamed(creator, 'Sam')).toMatchObject({ isYou: true, isCreator: true });
+});
+
+/** Storage that hears of its person's memberships later than everything else. */
+function withLateMemberships(storage: Storage): Storage {
+  return {
+    ...storage,
+    watchMemberships: (userId, onData, onError) =>
+      storage.watchMemberships(
+        userId,
+        (members) => setTimeout(() => onData(members), 5),
+        onError,
+      ),
+  };
+}
+
+test.each([
+  ['hears of it at once', (storage: Storage) => storage],
+  ['is refused the group before hearing of it', withLateMemberships],
+])('someone removed from a group keeps their others when their phone %s', async (_, wrap) => {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  const link = await inviteLinkFrom(creator);
+  const friend = openApp({ connect: (userId) => wrap(database.connect(userId)) }, 'phone-2');
+  await until(friend, 'no-group');
+  await friend.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await untilOpen(friend, 'Basketball');
+  friend.openInviteLink(link);
+  await until(friend, 'invited');
+  await friend.join('Alex');
+  await untilOpen(friend, 'Sunday Football');
+
+  await creator.removeAccess(playerNamed(creator, 'Alex').id);
+
+  const { groups } = await untilOpen(friend, 'Basketball');
+  expect(namesOf(groups)).toEqual(['Basketball']);
+
+  friend.openInviteLink(await inviteLinkFrom(creator));
+  await until(friend, 'invited');
+  await friend.join('Alex B');
+  await untilOpen(friend, 'Sunday Football');
 });

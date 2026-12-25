@@ -51,6 +51,11 @@ service cloud.firestore {
         && isCurrentCode(groupId, get(guestPath(groupId, request.auth.uid)).data.code);
     }
 
+    // True only for changes saved together with a new invite code.
+    function isResettingInvite(groupId) {
+      return getAfter(invitePath(groupId)).data.code != get(invitePath(groupId)).data.code;
+    }
+
     // True only while a guest is joining as this player.
     function isJoiningAs(groupId, playerId) {
       return isGuest(groupId)
@@ -79,7 +84,7 @@ service cloud.firestore {
         && record.deleted == false;
     }
 
-    // Deleting is final for the records that use this.
+    // This can't bring back a deleted record.
     function isChangeTo(ownFields) {
       let record = request.resource.data;
       return resource.data.deleted == false
@@ -132,11 +137,27 @@ service cloud.firestore {
       match /members/{userId} {
         allow read: if isMember(groupId);
         allow create: if (isCreatingGroup(groupId) || isGuest(groupId))
-          && isNewRecord('member', userId, ['groupId', 'playerId'])
-          && userId == request.auth.uid
-          && request.resource.data.groupId == groupId
-          && existsAfter(playerPath(groupId, request.resource.data.playerId))
-          && getAfter(playerPath(groupId, request.resource.data.playerId)).data.deleted == false;
+          && isOwnNewMember();
+        // Someone whose access was removed rejoins with a new link, or the
+        // creator removes someone else's access.
+        allow update: if (resource.data.deleted == true
+            && isGuest(groupId)
+            && isOwnNewMember())
+          || (canChangeGroup(groupId)
+            && get(groupPath(groupId)).data.creatorId == request.auth.uid
+            && userId != request.auth.uid
+            && isChangeTo([])
+            && request.resource.data.deleted == true
+            && isResettingInvite(groupId));
+
+        function isOwnNewMember() {
+          let playerId = request.resource.data.playerId;
+          return isNewRecord('member', userId, ['groupId', 'playerId'])
+            && userId == request.auth.uid
+            && request.resource.data.groupId == groupId
+            && existsAfter(playerPath(groupId, playerId))
+            && getAfter(playerPath(groupId, playerId)).data.deleted == false;
+        }
       }
 
       // Its ID is the group's, so that a group has only one.
@@ -146,8 +167,17 @@ service cloud.firestore {
           && inviteId == groupId
           && isNewRecord('invite', inviteId, ['groupId', 'code'])
           && request.resource.data.groupId == groupId
-          && request.resource.data.code is string
-          && request.resource.data.code.size() >= 32;
+          && hasValidCode();
+        allow update: if canChangeGroup(groupId)
+          && isChangeTo(['code'])
+          && request.resource.data.deleted == false
+          && request.resource.data.code != resource.data.code
+          && hasValidCode();
+
+        function hasValidCode() {
+          let code = request.resource.data.code;
+          return code is string && code.size() >= 32;
+        }
       }
 
       // Opening a link again replaces the record, perhaps with a newer code.

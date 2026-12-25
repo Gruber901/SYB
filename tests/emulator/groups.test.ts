@@ -12,12 +12,21 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, expect, test, vi } from 'vitest';
 
 import { createGroupSession, type SessionState } from '../../src/session/groupSession';
 import { connectToEmulators } from '../../src/storage/emulators';
 import { createFirebaseStorage } from '../../src/storage/firebaseStorage';
-import type { GroupData, PlayerRecord, Storage } from '../../src/storage/storage';
+import type {
+  GroupData,
+  MemberRecord,
+  PlayerRecord,
+  RecordUpdate,
+  Storage,
+} from '../../src/storage/storage';
+
+const DOCUMENTS_URL =
+  'http://127.0.0.1:8080/v1/projects/sybowl-650fe/databases/(default)/documents';
 
 const apps: FirebaseApp[] = [];
 const stops: (() => void)[] = [];
@@ -36,13 +45,33 @@ function connectPhone() {
   const auth = getAuth(app);
   const firestore = getFirestore(app);
   connectToEmulators(auth, firestore);
-  return { storage: createFirebaseStorage(auth, firestore), firestore };
+  return {
+    storage: createFirebaseStorage(auth, firestore),
+    firestore,
+    /**
+     * Asks the database for a document or collection as this phone's person, and
+     * returns the HTTP status. Nothing already on the phone can answer instead.
+     */
+    async statusOfReading(path: string) {
+      const token = await auth.currentUser!.getIdToken();
+      const response = await fetch(`${DOCUMENTS_URL}/${path}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return response.status;
+    },
+  };
 }
 
 function openSession(storage: Storage, inviteLink?: string) {
+  let lastGroupId: string | undefined;
   const session = createGroupSession({
     storage,
-    lastGroup: { read: () => undefined, save: () => {} },
+    lastGroup: {
+      read: () => lastGroupId,
+      save: (groupId) => {
+        lastGroupId = groupId;
+      },
+    },
     now: () => new Date('2026-12-25T12:00:00Z'),
     createId: () => crypto.randomUUID(),
     random: () => 0,
@@ -90,14 +119,11 @@ async function saveAsOwner(path: string, data: Record<string, string | number | 
       return [key, { integerValue: value }];
     }),
   );
-  const response = await fetch(
-    `http://127.0.0.1:8080/v1/projects/sybowl-650fe/databases/(default)/documents/${path}`,
-    {
-      method: 'PATCH',
-      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields }),
-    },
-  );
+  const response = await fetch(`${DOCUMENTS_URL}/${path}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }),
+  });
   if (!response.ok) throw new Error(await response.text());
 }
 
@@ -111,7 +137,7 @@ async function inviteLinkFrom(storage: Storage) {
 
 /** Joins with a new phone as Alex, a player the group already has. */
 async function connectMember(creator: Storage, groupId: string) {
-  const { storage, firestore } = connectPhone();
+  const { storage, statusOfReading } = connectPhone();
   const userId = await storage.signIn();
   const playerId = `player-of-${userId}`;
   // Like a player saved before hiding existed, this one has no `hidden` field.
@@ -129,7 +155,7 @@ async function connectMember(creator: Storage, groupId: string) {
   await until(session, 'invited');
   await session.joinAs(playerId);
   await until(session, 'group');
-  return { storage, firestore, userId, session };
+  return { storage, statusOfReading, userId, session };
 }
 
 function untilGroup(
@@ -404,8 +430,9 @@ test.concurrent('a guest loses access when the code changes', async () => {
   const guest = openSession(storage, await inviteLinkFrom(creator));
   await until(guest, 'invited');
 
-  // Saved as the owner until members can reset the invite.
-  await saveAsOwner(`groups/${groupId}/invites/${groupId}`, { code: 'new-code' });
+  const session = openSession(creator);
+  await until(session, 'group');
+  await session.resetInvite();
 
   const refused = { code: 'permission-denied' };
   await expect(guest.joinAs(players[0].id)).rejects.toMatchObject(refused);
@@ -440,4 +467,130 @@ test.concurrent('someone outside the group cannot see or make its invite', async
   await expect(
     getDoc(doc(firestore, 'groups', groupId, 'invites', groupId)),
   ).rejects.toMatchObject(refused);
+});
+
+test.concurrent('a member resets the invite, and existing members keep access', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const oldLink = await inviteLinkFrom(storage);
+  const { session: member } = await connectMember(storage, groupId);
+
+  await member.resetInvite();
+
+  const { inviteLink: newLink } = await untilGroup(
+    creator,
+    ({ group }) => group.inviteLink !== undefined && group.inviteLink !== oldLink,
+  );
+  await until(openSession(connectPhone().storage, oldLink), 'invite-refused');
+  await until(openSession(connectPhone().storage, newLink), 'invited');
+  await member.addPlayer('Pat');
+  await untilGroup(creator, ({ group }) => group.players.some((p) => p.name === 'Pat'));
+});
+
+test.concurrent('a removed member can no longer read, change or rejoin the group', async () => {
+  const { storage: creatorStorage } = connectPhone();
+  const { id: groupId } = await createGroup(creatorStorage);
+  const creator = openSession(creatorStorage);
+  const oldLink = await inviteLinkFrom(creatorStorage);
+  const { storage, statusOfReading, userId, session } = await connectMember(
+    creatorStorage,
+    groupId,
+  );
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await untilGroup(session, ({ group }) => group.name === 'Basketball');
+  session.openGroup(groupId);
+  const data = await readGroup(storage, groupId);
+  const alex = data.members.find(({ id }) => id === userId)!.playerId;
+  // A second phone, so that removing covers both in one change.
+  const secondPhone = openSession(connectPhone().storage, oldLink);
+  await until(secondPhone, 'invited');
+  await secondPhone.joinAs(alex);
+  await until(secondPhone, 'group');
+  await untilGroup(creator, ({ group }) =>
+    group.players.some((p) => p.id === alex && p.canRemoveAccess),
+  );
+  await vi.waitFor(async () => {
+    expect((await readGroup(creatorStorage, groupId)).members).toHaveLength(3);
+  });
+  const paths = ['', '/players', '/members', '/games', '/invites'].map(
+    (path) => `groups/${groupId}${path}`,
+  );
+  const readAll = () => Promise.all(paths.map(statusOfReading));
+  expect(await readAll()).toEqual([200, 200, 200, 200, 200]);
+
+  await creator.removeAccess(alex);
+
+  // Their other group stays, and the player keeps their place in this one.
+  const left = await untilGroup(session, ({ groups }) => groups.length === 1);
+  expect(left.name).toBe('Basketball');
+  await until(secondPhone, 'no-group');
+  await untilGroup(creator, ({ group }) => group.players.some((p) => p.id === alex));
+
+  const refused = { code: 'permission-denied' };
+  expect(await readAll()).toEqual([403, 403, 403, 403, 403]);
+  const change = { updatedAt: 2, updatedBy: userId };
+  const player = data.players.find(({ id }) => id === alex)!;
+  const member = data.members.find(({ id }) => id === userId)!;
+  await expect(
+    storage.update(data.group, { name: 'Taken over', ...change }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(player, { name: 'Taken over', ...change }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(member, { deleted: false, ...change }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.write([{ ...member, createdAt: 2, ...change }]),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(data.invite!, { code: crypto.randomUUID(), ...change }),
+  ).rejects.toMatchObject(refused);
+  session.openInviteLink(oldLink);
+  await until(session, 'invite-refused');
+
+  const { inviteLink } = await untilGroup(creator, ({ group }) => group.inviteLink !== oldLink);
+  session.openInviteLink(inviteLink!);
+  await until(session, 'invited');
+  await session.joinAs(alex);
+  const back = await untilGroup(session, ({ group }) => group.id === groupId);
+  expect(back.players.find(({ isYou }) => isYou)?.id).toBe(alex);
+});
+
+test.concurrent('only the creator can remove access, and only while resetting the invite', async () => {
+  const { storage: creator } = connectPhone();
+  const { id: groupId } = await createGroup(creator);
+  const creatorId = await creator.signIn();
+  const { storage: member, userId } = await connectMember(creator, groupId);
+  const { members, invite } = await readGroup(member, groupId);
+  const creatorRecord = members.find(({ id }) => id === creatorId)!;
+  const memberRecord = members.find(({ id }) => id === userId)!;
+  const refused = { code: 'permission-denied' };
+  const removal = (record: MemberRecord, by: string) =>
+    ({ record, changes: { deleted: true, updatedAt: 2, updatedBy: by } }) as const;
+  const reset = (code: string, by: string) =>
+    ({ record: invite!, changes: { code, updatedAt: 2, updatedBy: by } }) as const;
+  const newCode = crypto.randomUUID();
+
+  const refusedChanges: [Storage, RecordUpdate[]][] = [
+    [member, [removal(creatorRecord, userId), reset(newCode, userId)]],
+    [member, [removal(memberRecord, userId), reset(newCode, userId)]],
+    [creator, [removal(memberRecord, creatorId)]],
+    [creator, [removal(memberRecord, creatorId), reset(invite!.code, creatorId)]],
+    [creator, [removal(creatorRecord, creatorId), reset(newCode, creatorId)]],
+    [member, [reset('short', userId)]],
+    [
+      member,
+      [{ record: invite!, changes: { deleted: true, updatedAt: 2, updatedBy: userId } }],
+    ],
+  ];
+  for (const [storage, updates] of refusedChanges) {
+    await expect(storage.updateTogether(updates)).rejects.toMatchObject(refused);
+  }
+
+  await creator.updateTogether([
+    removal(memberRecord, creatorId),
+    reset(newCode, creatorId),
+  ]);
 });

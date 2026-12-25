@@ -4,16 +4,16 @@
 
 **Blocked by:** 04 (Join by invite link or QR code)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 18, 19, 20
 
-- [ ] Any member can reset the invite; the old link and QR code are then refused
-- [ ] Existing members keep access after a reset
-- [ ] Only the creator can remove a member's access; the removed member can no longer read or change the group
-- [ ] Removing a member resets the invite in the same change, and the creator is told a new link is needed
-- [ ] Removing a member's access keeps their player and record
-- [ ] Emulator tests cover the old code, a removed member trying to read, write and rejoin with the old link, and other members being refused creator-only actions
+- [x] Any member can reset the invite; the old link and QR code are then refused
+- [x] Existing members keep access after a reset
+- [x] Only the creator can remove a member's access; the removed member can no longer read or change the group
+- [x] Removing a member resets the invite in the same change, and the creator is told a new link is needed
+- [x] Removing a member's access keeps their player and record
+- [x] Emulator tests cover the old code, a removed member trying to read, write and rejoin with the old link, and other members being refused creator-only actions
 
 ## Comments
 
@@ -25,3 +25,11 @@
 
 - The access rules have no update rule for invites or members yet. Resetting needs one for the invite's `code`. A removed member still has a member record, so letting them rejoin with a new link needs an update rule there too.
 - Changing the code already ends the access of guests, who have opened the link but not joined. An emulator test covers this by changing the code as the owner; it can use the real reset instead.
+
+**2026-12-25: built, not yet published**
+
+- Access is removed per player: every phone linked to that player loses it. If a stranger joined under a friend's name, the friend also needs the new link to get back in.
+- The creator can also remove other phones that joined under the creator's own name, but never the phone that created the group.
+- The access rules refuse a removal unless the invite's code changes in the same save.
+- Known gap: if a player is deleted at the moment someone joins as them, that phone keeps access and the app has no button to remove it, because only listed players have a screen.
+- Checked in a desktop browser at phone size against the local emulators.

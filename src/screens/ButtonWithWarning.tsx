@@ -4,16 +4,18 @@ import { Text, View } from 'react-native';
 import { Button } from './Button';
 import { shared } from './style';
 
-type DeleteWithWarningProps = {
+type ButtonWithWarningProps = {
   label: string;
   warning: string;
+  /** The button that goes ahead, such as "Yes, delete". */
+  confirmLabel: string;
   disabled: boolean;
-  onDelete: () => void;
+  onConfirm: () => void;
 };
 
-/** A delete button that shows a warning and asks again before deleting. */
-export function DeleteWithWarning(props: DeleteWithWarningProps) {
-  const { label, warning, disabled, onDelete } = props;
+/** A button that shows a warning and asks again before going ahead. */
+export function ButtonWithWarning(props: ButtonWithWarningProps) {
+  const { label, warning, confirmLabel, disabled, onConfirm } = props;
   const [isAsking, setIsAsking] = useState(false);
   if (!isAsking) {
     return (
@@ -30,7 +32,7 @@ export function DeleteWithWarning(props: DeleteWithWarningProps) {
       <Text role="alert" style={shared.problem}>
         {warning}
       </Text>
-      <Button label="Yes, delete" look="danger" disabled={disabled} onPress={onDelete} />
+      <Button label={confirmLabel} look="danger" disabled={disabled} onPress={onConfirm} />
       <Button
         label="Cancel"
         look="plain"

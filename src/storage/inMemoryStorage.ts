@@ -35,27 +35,45 @@ export function createInMemoryDatabase() {
     }
   }
 
+  /** Reports the group until `canRead` is false, which ends the watch with a refusal. */
   function watchGroup(
     groupId: string,
+    canRead: (data: GroupData) => boolean,
     onData: (data: GroupData) => void,
     onError: (error: Error) => void,
   ) {
-    return watch(() => {
+    const stop = watch(() => {
       const data = readGroup(groupId);
-      if (data) onData(data);
-      else onError(new Error(`There is no group ${groupId}`));
+      if (data && canRead(data)) return onData(data);
+      stop();
+      onError(data ? refusal('Not allowed') : new Error(`There is no group ${groupId}`));
     });
+    return stop;
   }
 
-  /** The only access rule kept here, because the group session responds to it. */
+  // Of the access rules, only the ones the group session responds to are kept here.
+
   function checkInvite({ groupId, code }: GuestRecord) {
     const data = readGroup(groupId);
     if (!data || data.group.deleted || data.invite?.code !== code) {
-      throw Object.assign(new Error('Wrong invite code'), { code: 'permission-denied' });
+      throw refusal('Wrong invite code');
     }
   }
 
+  /** Changes all of the records, or none if one is missing. */
+  function changeAll(updates: { record: StoredRecord; changes: object }[]) {
+    const changed = updates.map(({ record, changes }) => {
+      const saved = records.get(keyOfRecord(record));
+      if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
+      return { ...saved, ...changes } as StoredRecord;
+    });
+    for (const record of changed) records.set(keyOfRecord(record), record);
+    reportToAll();
+  }
+
   function connect(userId: string): Storage {
+    const isMember = ({ members }: GroupData) =>
+      members.some((member) => member.id === userId && !member.deleted);
     return {
       async signIn() {
         return userId;
@@ -70,11 +88,10 @@ export function createInMemoryDatabase() {
         reportToAll();
       },
       async update(record, changes) {
-        const key = keyOfRecord(record);
-        const saved = records.get(key);
-        if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
-        records.set(key, { ...saved, ...changes } as StoredRecord);
-        reportToAll();
+        changeAll([{ record, changes }]);
+      },
+      async updateTogether(updates) {
+        changeAll(updates);
       },
       watchMemberships(memberId, onData) {
         return watch(() =>
@@ -86,18 +103,23 @@ export function createInMemoryDatabase() {
         );
       },
       watchGroupRecord(groupId, onData, onError) {
-        return watch(() => {
-          const data = readGroup(groupId);
-          if (data) onData(data.group);
-          else onError(new Error(`There is no group ${groupId}`));
-        });
+        return watchGroup(groupId, isMember, ({ group }) => onData(group), onError);
       },
-      watchGroup,
-      watchInvitedGroup: watchGroup,
+      watchGroup(groupId, onData, onError) {
+        return watchGroup(groupId, isMember, onData, onError);
+      },
+      watchInvitedGroup(groupId, onData, onError) {
+        return watchGroup(groupId, () => true, onData, onError);
+      },
     };
   }
 
   return { connect };
+}
+
+/** An error that satisfies `isRefusal`. */
+function refusal(message: string) {
+  return Object.assign(new Error(message), { code: 'permission-denied' });
 }
 
 function keyOfRecord(record: StoredRecord) {

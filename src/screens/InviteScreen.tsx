@@ -4,6 +4,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { GroupSession, GroupView } from '../session/groupSession';
 import { Button } from './Button';
+import { ButtonWithWarning } from './ButtonWithWarning';
 import { SavingProblem } from './SavingProblem';
 import { type ShareResult, shareLink } from './shareLink';
 import { shared } from './style';
@@ -15,7 +16,12 @@ type InviteScreenProps = { session: GroupSession; group: GroupView; onDone: () =
 export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
   const { inviteLink } = group;
   const [shareResult, setShareResult] = useState<ShareResult>();
+  /** The link that was reset here. The new one can take a moment to arrive. */
+  const [oldLink, setOldLink] = useState<string>();
   const saving = useSaving();
+  const resetting = useSaving();
+  const isResetting =
+    resetting.isSaving || (oldLink !== undefined && inviteLink === oldLink);
 
   const prepare = () => saving.save(() => session.createInvite());
   useEffect(() => {
@@ -26,6 +32,12 @@ export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
   async function share(link: string) {
     setShareResult(undefined);
     setShareResult(await shareLink(`Join ${group.name}`, link));
+  }
+
+  async function reset() {
+    setShareResult(undefined);
+    setOldLink(undefined);
+    if (await resetting.save(() => session.resetInvite())) setOldLink(inviteLink);
   }
 
   return (
@@ -46,11 +58,26 @@ export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
             <Text selectable style={shared.body}>
               {inviteLink}
             </Text>
+            <ButtonWithWarning
+              // Asks afresh once the link has changed.
+              key={inviteLink}
+              label="Reset invite"
+              warning="Reset the invite? The current link and QR code stop working. Everyone already in the group stays."
+              confirmLabel="Yes, reset"
+              disabled={isResetting}
+              onConfirm={reset}
+            />
           </>
         )}
       </ScrollView>
       {inviteLink === undefined && (
         <SavingProblem saving={saving} failure="The invite wasn’t made." />
+      )}
+      <SavingProblem saving={resetting} failure="The invite wasn’t reset." />
+      {oldLink !== undefined && !isResetting && (
+        <Text role="status" style={shared.body}>
+          The invite was reset. This is the new link.
+        </Text>
       )}
       {shareResult === 'copied' && (
         <Text role="status" style={shared.body}>
@@ -66,7 +93,11 @@ export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
       {inviteLink === undefined ? (
         <Button label="Try again" disabled={!saving.hasFailed} onPress={prepare} />
       ) : (
-        <Button label="Share link" onPress={() => share(inviteLink)} />
+        <Button
+          label="Share link"
+          disabled={isResetting}
+          onPress={() => share(inviteLink)}
+        />
       )}
     </View>
   );

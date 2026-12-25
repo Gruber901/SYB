@@ -69,6 +69,14 @@ export type RecordChanges<T extends StoredRecord> = Partial<
   Omit<T, 'kind' | 'id' | 'groupId' | 'createdAt'>
 >;
 
+/** One record and the fields of it to change. */
+export type RecordUpdate = {
+  [K in StoredRecord['kind']]: {
+    record: Extract<StoredRecord, { kind: K }>;
+    changes: RecordChanges<Extract<StoredRecord, { kind: K }>>;
+  };
+}[StoredRecord['kind']];
+
 export type GroupData = {
   group: GroupRecord;
   players: PlayerRecord[];
@@ -104,6 +112,9 @@ export interface Storage {
    * someone else's change to another field.
    */
   update<T extends StoredRecord>(record: T, changes: RecordChanges<T>): Promise<void>;
+
+  /** Like `update`, for several records: either all of them change or none do. */
+  updateTogether(updates: RecordUpdate[]): Promise<void>;
 
   /** Reports the person's member records now and after every change. */
   watchMemberships(

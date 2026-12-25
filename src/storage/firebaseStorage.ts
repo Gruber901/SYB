@@ -81,15 +81,18 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     onData: (invite: InviteRecord | undefined) => void,
     onError: (error: Error) => void,
   ): Unsubscribe {
+    let current: InviteRecord | undefined;
     return onSnapshot(
       // Watched as a collection, though it holds one invite: the emulator can
       // miss a document that is created just after a watch on it alone starts.
       collection(firestore, 'groups', groupId, 'invites'),
       { includeMetadataChanges: true },
       (snapshot) => {
-        // Friends would be refused until the database accepts the code.
+        // Friends would be refused until the database accepts a new code. Until
+        // then, the one before it still works.
         const accepted = snapshot.docs.find((d) => !d.metadata.hasPendingWrites);
-        onData(accepted?.data() as InviteRecord | undefined);
+        if (accepted) current = accepted.data() as InviteRecord;
+        onData(current);
       },
       onError,
     );
@@ -112,6 +115,14 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
 
     async update(record, changes) {
       await updateDoc(doc(firestore, pathOf(record)), changes as DocumentData);
+    },
+
+    async updateTogether(updates) {
+      const batch = writeBatch(firestore);
+      for (const { record, changes } of updates) {
+        batch.update(doc(firestore, pathOf(record)), changes as DocumentData);
+      }
+      await batch.commit();
     },
 
     watchMemberships(userId, onData, onError) {

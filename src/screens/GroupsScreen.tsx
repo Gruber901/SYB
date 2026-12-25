@@ -3,7 +3,7 @@ import { ScrollView, Text, View } from 'react-native';
 
 import type { GroupSession, GroupSummary, GroupView } from '../session/groupSession';
 import { Button } from './Button';
-import { DeleteWithWarning } from './DeleteWithWarning';
+import { ButtonWithWarning } from './ButtonWithWarning';
 import { ListRow } from './ListRow';
 import { NameField } from './NameField';
 import { SavingProblem } from './SavingProblem';
@@ -59,11 +59,12 @@ export function GroupsScreen(props: GroupsScreenProps) {
           onPress={rename}
         />
         {group.canDelete && (
-          <DeleteWithWarning
+          <ButtonWithWarning
             label={`Delete ${group.name}`}
             warning={`Delete ${group.name} and everything in it, for everyone? This can’t be undone.`}
+            confirmLabel="Yes, delete"
             disabled={saving.isSaving}
-            onDelete={() => saving.save(() => session.deleteGroup())}
+            onConfirm={() => saving.save(() => session.deleteGroup())}
           />
         )}
       </ScrollView>

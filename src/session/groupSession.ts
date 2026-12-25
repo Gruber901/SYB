@@ -2,6 +2,7 @@ import {
   type GroupData,
   type GroupRecord,
   type InvitedGroupData,
+  type InviteRecord,
   isRefusal,
   type MemberRecord,
   type PlayerRecord,
@@ -22,6 +23,8 @@ export type PlayerView = {
   isCreator: boolean;
   /** Whether the player can be deleted outright, rather than only hidden. */
   canDelete: boolean;
+  /** Whether this person may remove the access of phones linked to the player. */
+  canRemoveAccess: boolean;
 };
 
 export type GroupView = {
@@ -96,6 +99,14 @@ export type GroupSession = {
   deletePlayer(playerId: string): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
   createInvite(): Promise<void>;
+  /** Replaces the invite link, so the old one stops working. Members stay in. */
+  resetInvite(): Promise<void>;
+  /**
+   * Removes the access of every phone linked to the player, except the creator's
+   * own, and resets the invite so they can't rejoin with it. The player stays.
+   * Refused unless the player's `canRemoveAccess` is true.
+   */
+  removeAccess(playerId: string): Promise<void>;
 };
 
 /** Remembers, on this device only, which group was used last. */
@@ -201,13 +212,19 @@ export function createGroupSession({
     return player;
   }
 
+  function requireInvite(): InviteRecord {
+    const { invite } = requireOpenGroup();
+    if (!invite) throw new Error('The group has no invite');
+    return invite;
+  }
+
   async function change<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
     const userId = await storage.signIn();
-    await storage.update(record, {
-      ...changes,
-      updatedAt: now().getTime(),
-      updatedBy: userId,
-    });
+    await storage.update(record, { ...changes, ...changedBy(userId) });
+  }
+
+  function changedBy(userId: string) {
+    return { updatedAt: now().getTime(), updatedBy: userId };
   }
 
   function openGroup(groupId: string) {
@@ -219,7 +236,10 @@ export function createGroupSession({
     start() {
       let stopped = false;
       let failed = false;
+      /** The groups this person can use, once loaded. */
       let memberships: MemberRecord[] | undefined;
+      /** Groups that refused this person, until their membership is reported as removed. */
+      const refusedGroupIds = new Set<string>();
       /** The group record of each membership, once loaded. */
       const groupRecords = new Map<string, GroupRecord>();
       const groupRecordStops = new Map<string, Unsubscribe>();
@@ -234,6 +254,33 @@ export function createGroupSession({
         setState({ status: 'failed' });
       };
 
+      function setMemberships(records: MemberRecord[]) {
+        const current = records.filter((record) => !record.deleted);
+        for (const groupId of refusedGroupIds) {
+          if (!current.some((member) => member.groupId === groupId)) {
+            refusedGroupIds.delete(groupId);
+          }
+        }
+        applyMemberships(current);
+      }
+
+      function applyMemberships(records: MemberRecord[] | undefined) {
+        memberships = records?.filter(({ groupId }) => !refusedGroupIds.has(groupId));
+        watchGroupRecords();
+        refresh?.();
+      }
+
+      /**
+       * Someone whose access was removed may be refused the group before hearing
+       * that they are no longer a member. Their other groups must stay open.
+       */
+      const onGroupError = (groupId: string) => (error: unknown) => {
+        if (stopped) return;
+        if (!isRefusal(error)) return fail(error);
+        refusedGroupIds.add(groupId);
+        applyMemberships(memberships);
+      };
+
       function watchGroupRecords() {
         const groupIds = new Set(memberships?.map(({ groupId }) => groupId));
         for (const [groupId, stop] of groupRecordStops) {
@@ -241,6 +288,7 @@ export function createGroupSession({
           stop();
           groupRecordStops.delete(groupId);
           groupRecords.delete(groupId);
+          if (groupId === openGroupId) watchOpenGroup(undefined);
         }
         for (const groupId of groupIds) {
           if (groupRecordStops.has(groupId)) continue;
@@ -252,7 +300,7 @@ export function createGroupSession({
                 groupRecords.set(groupId, record);
                 refresh?.();
               },
-              fail,
+              onGroupError(groupId),
             ),
           );
         }
@@ -283,7 +331,7 @@ export function createGroupSession({
             groupRecords.set(groupId, data.group);
             refresh?.();
           },
-          fail,
+          onGroupError(groupId),
         );
       }
 
@@ -365,15 +413,7 @@ export function createGroupSession({
             });
           }
         };
-        stopMemberships = storage.watchMemberships(
-          userId,
-          (records) => {
-            memberships = records.filter((record) => !record.deleted);
-            watchGroupRecords();
-            refresh?.();
-          },
-          fail,
-        );
+        stopMemberships = storage.watchMemberships(userId, setMemberships, fail);
       }
       run().catch(fail);
 
@@ -506,6 +546,23 @@ export function createGroupSession({
         },
       ]);
     },
+
+    async resetInvite() {
+      await change(requireInvite(), { code: createId() });
+    },
+
+    async removeAccess(playerId) {
+      const userId = await storage.signIn();
+      const members = listRemovableMembers(playerId, requireOpenGroup(), userId);
+      if (members.length === 0) {
+        throw new Error('Only the creator can remove access, and only from another phone');
+      }
+      const changed = changedBy(userId);
+      await storage.updateTogether([
+        ...members.map((record) => ({ record, changes: { ...changed, deleted: true } })),
+        { record: requireInvite(), changes: { ...changed, code: createId() } },
+      ]);
+    },
   };
 }
 
@@ -556,6 +613,16 @@ function canDeletePlayer(playerId: string, { members, games }: GroupData): boole
   return !hasPhone && !hasGames;
 }
 
+/** The player's phones that this person may remove. */
+function listRemovableMembers(
+  playerId: string,
+  { group, members }: GroupData,
+  userId: string,
+): MemberRecord[] {
+  if (group.creatorId !== userId) return [];
+  return members.filter((m) => m.playerId === playerId && !m.deleted && m.id !== userId);
+}
+
 function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
   const { group, players, members, invite } = data;
   const playerIdOf = (memberId: string) =>
@@ -566,6 +633,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     isYou: id === playerIdOf(userId),
     isCreator: id === playerIdOf(group.creatorId),
     canDelete: canDeletePlayer(id, data),
+    canRemoveAccess: listRemovableMembers(id, data, userId).length > 0,
   });
   const kept = players
     .filter((player) => !player.deleted)
