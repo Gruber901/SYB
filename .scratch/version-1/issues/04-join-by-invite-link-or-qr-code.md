@@ -32,6 +32,6 @@
 
 - A real phone that scanned the QR code at 10:20 showed "Your group couldn't be opened". At 10:23 a new sign-in from the development computer's network was refused with `TOO_MANY_ATTEMPTS_TRY_LATER`. Firebase allows 100 new accounts an hour from each IP address, and the scripted live checks had used them up. The phone's own error wasn't seen, so this cause assumes it was on the same network.
 - Phones that have signed in before aren't affected. The invite and the access rules weren't at fault.
-- The app now has its own message for this limit, which says to use mobile data or wait an hour. Not published yet.
+- The app now has its own message for this limit, which says to use mobile data or wait an hour. Published, and seen in a browser at phone size while the limit was in force.
 - Still to check: join from a second phone, on mobile data or once the limit clears.
 - Don't run scripted live checks that make new sign-ins. Firebase's console can schedule a temporary increase to the limit.
