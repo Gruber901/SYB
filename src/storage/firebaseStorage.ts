@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 
 import type {
+  CurrentTeamsRecord,
   GameRecord,
   GroupData,
   GroupRecord,
@@ -64,7 +65,7 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
 
   function watchCollection<T>(
     groupId: string,
-    name: 'players' | 'members' | 'games',
+    name: 'players' | 'members' | 'games' | 'currentTeams',
     onData: (records: T[]) => void,
     onError: (error: Error) => void,
   ): Unsubscribe {
@@ -177,9 +178,10 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       const loaded: Partial<GroupData> = {};
       const load = (part: Partial<GroupData>) => {
         Object.assign(loaded, part);
-        const { group, players, members, games, invite } = loaded;
-        if (group && players && members && games && 'invite' in loaded) {
-          onData({ group, players, members, games, invite });
+        const { group, players, members, games, currentTeams, invite } = loaded;
+        const hasOptionalParts = 'currentTeams' in loaded && 'invite' in loaded;
+        if (group && players && members && games && hasOptionalParts) {
+          onData({ group, players, members, games, currentTeams, invite });
         }
       };
       const stops = [
@@ -192,6 +194,13 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
           onError,
         ),
         watchCollection<GameRecord>(groupId, 'games', (games) => load({ games }), onError),
+        // Watched as a collection for the same reason as the invite.
+        watchCollection<CurrentTeamsRecord>(
+          groupId,
+          'currentTeams',
+          ([currentTeams]) => load({ currentTeams }),
+          onError,
+        ),
         watchInvite(groupId, (invite) => load({ invite }), onError),
       ];
       return () => stops.forEach((stop) => stop());
@@ -223,6 +232,8 @@ function pathOf(record: StoredRecord): string {
       return `groups/${record.groupId}/members/${record.id}`;
     case 'game':
       return `groups/${record.groupId}/games/${record.id}`;
+    case 'current-teams':
+      return `groups/${record.groupId}/currentTeams/${record.id}`;
     case 'invite':
       return `groups/${record.groupId}/invites/${record.id}`;
     case 'guest':

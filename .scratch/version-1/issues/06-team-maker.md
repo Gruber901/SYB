@@ -4,15 +4,27 @@
 
 **Blocked by:** 03 (Manage players and groups)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 27, 28, 29, 30, 31, 32, 33, 34
 
-- [ ] Attendance is chosen by tapping, and a new player can be added from the same list
-- [ ] Hidden players are not in the attendance list
-- [ ] 2 or more teams can be chosen, and every team gets at least one player
-- [ ] Sizes differ by at most one, and which teams get the extras is random
-- [ ] One tap reshuffles and discards moves made by hand
-- [ ] Tapping a player and then a team moves them, and uneven teams are allowed
-- [ ] The current teams are stored once per group and appear live to other members
-- [ ] Group session tests cover even and odd counts, 2 or more teams, nobody lost or duplicated, reshuffling and moving by hand
+- [x] Attendance is chosen by tapping, and a new player can be added from the same list
+- [x] Hidden players are not in the attendance list
+- [x] 2 or more teams can be chosen, and every team gets at least one player
+- [x] Sizes differ by at most one, and which teams get the extras is random
+- [x] One tap reshuffles and discards moves made by hand
+- [x] Tapping a player and then a team moves them, and uneven teams are allowed
+- [x] The current teams are stored once per group and appear live to other members
+- [x] Group session tests cover even and odd counts, 2 or more teams, nobody lost or duplicated, reshuffling and moving by hand
+
+## Comments
+
+**2026-12-25: built, not published yet**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators.
+- Choosing who's here again starts with everyone on the current teams ticked, and the same number of teams. Nothing clears this, so at the next meetup people who aren't there must be unticked.
+- Moving players by hand can leave a team empty. Only making teams and reshuffling give every team a player.
+- A player who is hidden or deleted leaves the current teams.
+- The teams are saved as a whole. If two people move players at the same moment, the last move to reach the database wins and the other is undone.
+- The access rules check who may change the teams and that there are at least 2, but not that everyone listed is a player on one team only. The group session checks that.
+- "Teams" is now the main button on the group's screen, in place of "Invite friends".

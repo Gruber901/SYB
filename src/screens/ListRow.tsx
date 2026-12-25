@@ -2,14 +2,32 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { colors, shared } from './style';
 
-type ListRowProps = { name: string; note?: string; onPress: () => void };
+type ListRowProps = {
+  name: string;
+  note?: string;
+  /** Given for a row that is chosen by tapping, rather than one that opens something. */
+  isChosen?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+};
 
 /** A tappable line in a list of players or groups. */
-export function ListRow({ name, note, onPress }: ListRowProps) {
+export function ListRow({ name, note, isChosen, disabled, onPress }: ListRowProps) {
+  const isChoice = isChosen !== undefined;
+  const textColor = isChosen && styles.chosenText;
   return (
-    <Pressable role="button" onPress={onPress} style={styles.row}>
-      <Text style={[shared.body, styles.name]}>{name}</Text>
-      <Text style={shared.body}>{note}</Text>
+    <Pressable
+      role={isChoice ? 'checkbox' : 'button'}
+      aria-checked={isChosen}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.row, isChoice && styles.choice, isChosen && styles.chosen]}
+    >
+      <Text style={[shared.body, styles.name, textColor]}>
+        {isChosen && '✓ '}
+        {name}
+      </Text>
+      <Text style={[shared.body, textColor]}>{note}</Text>
     </Pressable>
   );
 }
@@ -24,5 +42,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: colors.border,
   },
+  choice: { paddingHorizontal: 12 },
+  chosen: { backgroundColor: colors.action },
+  chosenText: { color: colors.actionText },
   name: { flexShrink: 1, fontWeight: '700' },
 });

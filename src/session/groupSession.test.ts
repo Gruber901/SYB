@@ -21,13 +21,14 @@ function openApp(
   userId = 'phone-1',
   lastGroup = createDevice(),
   inviteLink?: string,
+  random = () => 0,
 ) {
   const session = createGroupSession({
     storage: database.connect(userId),
     lastGroup,
     now: () => new Date('2026-12-25T12:00:00Z'),
     createId: () => `${userId}-id-${nextId++}`,
-    random: () => 0,
+    random,
     siteUrl: 'https://braket.example',
   });
   if (inviteLink !== undefined) session.openInviteLink(inviteLink);
@@ -613,4 +614,194 @@ test.each([
   await until(friend, 'invited');
   await friend.join('Alex B');
   await untilOpen(friend, 'Sunday Football');
+});
+
+/** Varied but repeatable numbers from 0 up to 1. */
+function createRandom(seed = 1) {
+  let value = seed;
+  return () => {
+    value = (value * 48271) % 2147483647;
+    return value / 2147483647;
+  };
+}
+
+/** Opens a group with Sam and enough others, named Player 2 and up. */
+async function openAppWithPlayers(count: number, database = createInMemoryDatabase()) {
+  const session = openApp(database, 'phone-1', createDevice(), undefined, createRandom());
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  for (let number = 2; number <= count; number++) {
+    await session.addPlayer(`Player ${number}`);
+  }
+  return session;
+}
+
+const idsOf = (players: { id: string }[]) => players.map(({ id }) => id);
+
+function teamsIn(session: ReturnType<typeof openApp>) {
+  const { currentTeams } = groupIn(session);
+  if (!currentTeams) throw new Error('There are no current teams');
+  return currentTeams.teams.map(({ players }) => namesOf(players));
+}
+
+const sizesOf = (teams: string[][]) => teams.map((team) => team.length);
+
+test.each([
+  { players: 2, teams: 2, sizes: [1, 1] },
+  { players: 10, teams: 2, sizes: [5, 5] },
+  { players: 11, teams: 2, sizes: [5, 6] },
+  { players: 9, teams: 3, sizes: [3, 3, 3] },
+  { players: 11, teams: 4, sizes: [2, 3, 3, 3] },
+  { players: 5, teams: 5, sizes: [1, 1, 1, 1, 1] },
+])('$players players split evenly into $teams teams', async ({ players, teams, sizes }) => {
+  const session = await openAppWithPlayers(players);
+  const everyone = groupIn(session).players;
+
+  await session.makeTeams(idsOf(everyone), teams);
+
+  const made = teamsIn(session);
+  expect(sizesOf(made).sort()).toEqual(sizes);
+  expect(made.flat().sort()).toEqual(namesOf(everyone).sort());
+});
+
+test('which teams get the extra players is random', async () => {
+  const session = await openAppWithPlayers(5);
+  const biggerTeams = new Set<number>();
+
+  for (let split = 0; split < 20; split++) {
+    await session.makeTeams(idsOf(groupIn(session).players), 2);
+    biggerTeams.add(sizesOf(teamsIn(session)).indexOf(3));
+  }
+
+  expect([...biggerTeams].sort()).toEqual([0, 1]);
+});
+
+test('only the players who showed up are put on teams', async () => {
+  const session = await openAppWithPlayers(4);
+  const present = ['Player 2', 'Player 4'].map((name) => playerNamed(session, name).id);
+
+  await session.makeTeams(present, 2);
+
+  expect(teamsIn(session).flat().sort()).toEqual(['Player 2', 'Player 4']);
+});
+
+test.each([
+  ['fewer than 2 teams', 1, () => {}],
+  ['more teams than players', 4, () => {}],
+  ['part of a team', 2.5, () => {}],
+  ['someone listed twice', 2, (ids: string[]) => ids.push(ids[0])],
+  ['someone who is not in the group', 2, (ids: string[]) => ids.push('stranger')],
+])('teams are not made with %s', async (_, teamCount, spoil) => {
+  const session = await openAppWithPlayers(3);
+  const ids = idsOf(groupIn(session).players);
+  spoil(ids);
+
+  await expect(session.makeTeams(ids, teamCount)).rejects.toThrow();
+
+  expect(groupIn(session).currentTeams).toBeUndefined();
+});
+
+test('a hidden player cannot be put on a team', async () => {
+  const session = await openAppWithPlayers(3);
+  const ids = idsOf(groupIn(session).players);
+  await session.hidePlayer(ids[0]);
+
+  await expect(session.makeTeams(ids, 2)).rejects.toThrow();
+});
+
+test('adding a player says who was added, so they can be marked as present', async () => {
+  const session = await openAppWithPlayers(1);
+
+  const id = await session.addPlayer('Alex');
+
+  expect(playerNamed(session, 'Alex').id).toBe(id);
+});
+
+test('one tap reshuffles the same people and discards moves made by hand', async () => {
+  const session = await openAppWithPlayers(8);
+  const present = groupIn(session).players.slice(0, 7);
+  await session.makeTeams(idsOf(present), 2);
+  const results = new Set<string>();
+
+  for (let shuffle = 0; shuffle < 5; shuffle++) {
+    for (const { id } of present) await session.movePlayer(id, 1);
+    expect(sizesOf(teamsIn(session))).toEqual([7, 0]);
+
+    await session.reshuffleTeams();
+
+    const teams = teamsIn(session);
+    expect(sizesOf(teams).sort()).toEqual([3, 4]);
+    expect(teams.flat().sort()).toEqual(namesOf(present));
+    results.add(JSON.stringify(teams));
+  }
+
+  expect(results.size).toBeGreaterThan(1);
+});
+
+test('a player can be moved to another team, even if that makes teams uneven', async () => {
+  const session = await openAppWithPlayers(6);
+  await session.makeTeams(idsOf(groupIn(session).players), 3);
+  const [first, second, third] = teamsIn(session);
+
+  await session.movePlayer(playerNamed(session, first[0]).id, 3);
+
+  expect(teamsIn(session)).toEqual([[first[1]], second, [...third, first[0]].sort()]);
+});
+
+test('moving a player to their own team changes nothing', async () => {
+  const session = await openAppWithPlayers(4);
+  await session.makeTeams(idsOf(groupIn(session).players), 2);
+  const before = teamsIn(session);
+
+  await session.movePlayer(playerNamed(session, before[0][0]).id, 1);
+
+  expect(teamsIn(session)).toEqual(before);
+});
+
+test('a player is not moved to a team that does not exist, or onto teams they are not in', async () => {
+  const session = await openAppWithPlayers(3);
+  const [sam, second, absent] = ['Sam', 'Player 2', 'Player 3'].map(
+    (name) => playerNamed(session, name).id,
+  );
+  await session.makeTeams([sam, second], 2);
+  const before = teamsIn(session);
+
+  await expect(session.movePlayer(sam, 3)).rejects.toThrow();
+  await expect(session.movePlayer(absent, 1)).rejects.toThrow();
+
+  expect(teamsIn(session)).toEqual(before);
+});
+
+test('the latest teams replace the ones before, and other members see them live', async () => {
+  const database = createInMemoryDatabase();
+  const session = await openAppWithPlayers(4, database);
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  const everyone = idsOf(groupIn(session).players);
+
+  await session.makeTeams(everyone, 2);
+  expect(teamsIn(friend)).toEqual(teamsIn(session));
+
+  await friend.makeTeams(everyone, 3);
+  expect(teamsIn(session)).toHaveLength(3);
+  expect(teamsIn(session)).toEqual(teamsIn(friend));
+
+  await friend.movePlayer(everyone[0], 2);
+  expect(teamsIn(session)).toEqual(teamsIn(friend));
+});
+
+test('a player who is hidden or deleted leaves the current teams', async () => {
+  const session = await openAppWithPlayers(4);
+  await session.makeTeams(idsOf(groupIn(session).players), 3);
+
+  await session.hidePlayer(playerNamed(session, 'Player 2').id);
+  expect(teamsIn(session).flat().sort()).toEqual(['Player 3', 'Player 4', 'Sam']);
+  expect(groupIn(session).currentTeams?.canReshuffle).toBe(true);
+  await session.reshuffleTeams();
+  expect(sizesOf(teamsIn(session))).toEqual([1, 1, 1]);
+
+  await session.deletePlayer(playerNamed(session, 'Player 3').id);
+  expect(teamsIn(session).flat().sort()).toEqual(['Player 4', 'Sam']);
+  expect(groupIn(session).currentTeams?.canReshuffle).toBe(false);
+  await expect(session.reshuffleTeams()).rejects.toThrow();
 });

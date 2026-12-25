@@ -6,24 +6,19 @@ import { Button } from './Button';
 import { NameField } from './NameField';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
-import { useSaving } from './useSaving';
+import { useAddPlayer } from './useAddPlayer';
 
 type AddPlayerScreenProps = { session: GroupSession; onDone: () => void };
 
 /** Stays open after each player, so that several can be added in a row. */
 export function AddPlayerScreen({ session, onDone }: AddPlayerScreenProps) {
-  const [name, setName] = useState('');
   const [addedName, setAddedName] = useState<string>();
-  const saving = useSaving();
-  const canAdd = !saving.isSaving && name.trim() !== '';
+  const { name, setName, saving, canAdd, add } = useAddPlayer(session);
 
-  async function add() {
+  async function addAndSay() {
     if (!canAdd) return;
     setAddedName(undefined);
-    if (await saving.save(() => session.addPlayer(name))) {
-      setAddedName(name.trim());
-      setName('');
-    }
+    setAddedName((await add())?.name);
   }
 
   return (
@@ -39,7 +34,7 @@ export function AddPlayerScreen({ session, onDone }: AddPlayerScreenProps) {
           onChangeText={setName}
           editable={!saving.isSaving}
           autoComplete="off"
-          onSubmitEditing={add}
+          onSubmitEditing={addAndSay}
         />
         {addedName !== undefined && (
           <Text role="status" style={shared.body}>
@@ -52,7 +47,7 @@ export function AddPlayerScreen({ session, onDone }: AddPlayerScreenProps) {
       <Button
         label={saving.isSaving ? 'Adding…' : 'Add player'}
         disabled={!canAdd}
-        onPress={add}
+        onPress={addAndSay}
       />
     </View>
   );

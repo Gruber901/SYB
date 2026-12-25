@@ -11,7 +11,7 @@ export type Saving = {
    * Runs `action`. Returns true if it worked and the screen is still showing,
    * so that a late save doesn't act on a screen the person has left.
    */
-  save(action: () => Promise<void>): Promise<boolean>;
+  save(action: () => Promise<unknown>): Promise<boolean>;
 };
 
 /** Tracks a change while it is being saved. */

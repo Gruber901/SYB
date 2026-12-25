@@ -53,6 +53,7 @@ If `firestore.indexes.json` changed, publish it several minutes ahead with `fire
 
 - `src/screens/`: what people see. Screens act only through the group session.
 - `src/session/`: the group session, the single entry point for screens. Storage, the last group used, the current date, ID creation, randomness and the site's address are passed in.
+- `src/rules/`: pure logic, such as splitting teams, that the group session uses.
 - `src/storage/`: the storage interface, with a Firebase version and an in-memory version for tests. `lastGroup.ts` remembers the last group used, in the browser only.
 - `src/openGroupSession.ts`: connects the real app to Firebase.
 - `firestore.rules`: who can read and write.

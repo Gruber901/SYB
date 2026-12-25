@@ -14,10 +14,15 @@ import {
 } from 'firebase/firestore';
 import { afterAll, expect, test, vi } from 'vitest';
 
-import { createGroupSession, type SessionState } from '../../src/session/groupSession';
+import {
+  createGroupSession,
+  type GroupView,
+  type SessionState,
+} from '../../src/session/groupSession';
 import { connectToEmulators } from '../../src/storage/emulators';
 import { createFirebaseStorage } from '../../src/storage/firebaseStorage';
 import type {
+  CurrentTeamsRecord,
   GroupData,
   MemberRecord,
   PlayerRecord,
@@ -403,7 +408,7 @@ test.concurrent('a guest can read only the group and its players, and only add t
   await expect(guest.write([{ ...pass, id: 'another' }])).rejects.toMatchObject(refused);
   await guest.write([pass]);
 
-  for (const name of ['members', 'games', 'invites', 'guests']) {
+  for (const name of ['members', 'games', 'currentTeams', 'invites', 'guests']) {
     await expect(getDocs(collection(group, name))).rejects.toMatchObject(refused);
   }
   await expect(guest.write([{ ...player, id: 'p1' }])).rejects.toMatchObject(refused);
@@ -593,4 +598,77 @@ test.concurrent('only the creator can remove access, and only while resetting th
     removal(memberRecord, creatorId),
     reset(newCode, creatorId),
   ]);
+});
+
+test.concurrent('teams made and changed on one phone reach the other', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const { players } = (await until(member, 'group')).group;
+  const [alex, sam] = players.map(({ id }) => id);
+  const teamOf = (group: GroupView, playerId: string) =>
+    group.currentTeams?.teams.find((team) => team.players.some(({ id }) => id === playerId))
+      ?.number;
+  const areApart = (group: GroupView) =>
+    [teamOf(group, alex), teamOf(group, sam)].sort().join() === '1,2';
+
+  await member.makeTeams([alex, sam], 2);
+  const made = await untilGroup(creator, ({ group }) => areApart(group));
+
+  await creator.movePlayer(alex, teamOf(made, sam)!);
+  await untilGroup(member, ({ group }) => teamOf(group, alex) === teamOf(group, sam));
+
+  await member.reshuffleTeams();
+  await untilGroup(creator, ({ group }) => areApart(group));
+});
+
+test.concurrent('someone outside the group cannot see or make its teams', async () => {
+  const { storage: creator } = connectPhone();
+  const { id: groupId, players } = await createGroup(creator);
+  const session = openSession(creator);
+  await until(session, 'group');
+  const patId = await session.addPlayer('Pat');
+  await untilGroup(session, ({ group }) => group.players.length === 2);
+  await session.makeTeams([players[0].id, patId], 2);
+  const { currentTeams } = await readGroup(creator, groupId);
+  const { storage, firestore } = connectPhone();
+  const byOutsider = { updatedBy: await storage.signIn() };
+  const refused = { code: 'permission-denied' };
+
+  await expect(
+    getDoc(doc(firestore, 'groups', groupId, 'currentTeams', groupId)),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.write([{ ...currentTeams!, ...byOutsider }]),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(currentTeams!, { teams: [], ...byOutsider }),
+  ).rejects.toMatchObject(refused);
+});
+
+test.concurrent('the access rules refuse teams that would break the group', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId, players } = await createGroup(storage);
+  const teams: CurrentTeamsRecord = {
+    kind: 'current-teams',
+    id: groupId,
+    groupId,
+    teams: [{ playerIds: [players[0].id] }, { playerIds: [] }],
+    createdAt: 1,
+    updatedAt: 1,
+    updatedBy: await storage.signIn(),
+    deleted: false,
+  };
+  const refused = { code: 'permission-denied' };
+
+  // A group has only one set of current teams.
+  await expect(storage.write([{ ...teams, id: 'second' }])).rejects.toMatchObject(refused);
+  await expect(
+    storage.write([{ ...teams, teams: teams.teams.slice(1) }]),
+  ).rejects.toMatchObject(refused);
+  await storage.write([teams]);
+  for (const changes of [{ teams: [] }, { deleted: true }, { updatedBy: 'someone-else' }]) {
+    await expect(storage.update(teams, changes)).rejects.toMatchObject(refused);
+  }
 });

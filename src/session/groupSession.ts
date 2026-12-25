@@ -1,4 +1,6 @@
+import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
+  type CurrentTeamsRecord,
   type GroupData,
   type GroupRecord,
   type InvitedGroupData,
@@ -13,6 +15,7 @@ import {
   type Unsubscribe,
 } from '../storage/storage';
 
+export { MIN_TEAMS };
 export const MAX_NAME_LENGTH = 40;
 
 export type PlayerView = {
@@ -27,12 +30,27 @@ export type PlayerView = {
   canRemoveAccess: boolean;
 };
 
+export type TeamView = {
+  /** Counts from 1. */
+  number: number;
+  /** By name. Can be empty once players have been moved by hand. */
+  players: PlayerView[];
+};
+
+export type CurrentTeamsView = {
+  teams: TeamView[];
+  /** Whether enough players are left to give every team one. */
+  canReshuffle: boolean;
+};
+
 export type GroupView = {
   id: string;
   name: string;
   /** Everyone who isn't hidden, by name. */
   players: PlayerView[];
   hiddenPlayers: PlayerView[];
+  /** Missing until teams are first made. */
+  currentTeams?: CurrentTeamsView;
   /** Whether this person may delete the group. */
   canDelete: boolean;
   /** Missing until `createInvite` has been called once for the group. */
@@ -90,13 +108,27 @@ export type GroupSession = {
   renameGroup(name: string): Promise<void>;
   /** Refused unless the group's `canDelete` is true. */
   deleteGroup(): Promise<void>;
-  addPlayer(name: string): Promise<void>;
+  /** Returns the new player's ID. */
+  addPlayer(name: string): Promise<string>;
   renamePlayer(playerId: string, name: string): Promise<void>;
   /** Leaves the player out of the active list, keeping everything linked to them. */
   hidePlayer(playerId: string): Promise<void>;
   restorePlayer(playerId: string): Promise<void>;
   /** Refused unless the player's `canDelete` is true. */
   deletePlayer(playerId: string): Promise<void>;
+  /**
+   * Splits the players who showed up into random teams of even size, which
+   * replace the group's current teams. Refused for hidden players, and unless
+   * there are at least `MIN_TEAMS` teams and a player for each.
+   */
+  makeTeams(playerIds: string[], teamCount: number): Promise<void>;
+  /**
+   * Splits the players on the current teams again, into as many teams. Moves
+   * made by hand are lost. Refused unless `canReshuffle` is true.
+   */
+  reshuffleTeams(): Promise<void>;
+  /** Moves a player from one current team to another, however uneven that makes them. */
+  movePlayer(playerId: string, teamNumber: number): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
   createInvite(): Promise<void>;
   /** Replaces the invite link, so the old one stops working. Members stay in. */
@@ -143,6 +175,7 @@ export function createGroupSession({
   lastGroup,
   now,
   createId,
+  random,
   siteUrl,
 }: SessionDependencies): GroupSession {
   const listeners = new Set<() => void>();
@@ -210,6 +243,39 @@ export function createGroupSession({
     const player = requireOpenGroup().players.find((p) => p.id === playerId && !p.deleted);
     if (!player) throw new Error(`There is no player ${playerId}`);
     return player;
+  }
+
+  function requireCurrentTeams(): CurrentTeamsRecord {
+    const { currentTeams } = requireOpenGroup();
+    if (!currentTeams) throw new Error('The group has no teams');
+    return currentTeams;
+  }
+
+  async function makeTeams(playerIds: string[], teamCount: number) {
+    const data = requireOpenGroup();
+    const groupId = data.group.id;
+    const activeIds = new Set(listActivePlayers(data).map(({ id }) => id));
+    if (!playerIds.every((id) => activeIds.has(id))) {
+      throw new Error('Only players on the active list can be put on teams');
+    }
+    if (new Set(playerIds).size !== playerIds.length) {
+      throw new Error('A player can only be on one team');
+    }
+    if (!canSplit(playerIds.length, teamCount)) {
+      throw new Error(`${playerIds.length} players can't make ${teamCount} teams`);
+    }
+    const teams = splitIntoTeams(playerIds, teamCount, random);
+    const userId = await storage.signIn();
+    // Replaces the whole record, so that it works whether or not another phone
+    // has just made the group's first teams.
+    await storage.write([
+      {
+        ...newRecord(groupId, userId),
+        kind: 'current-teams',
+        groupId,
+        teams: teams.map((ids) => ({ playerIds: ids })),
+      },
+    ]);
   }
 
   function requireInvite(): InviteRecord {
@@ -510,7 +576,9 @@ export function createGroupSession({
       const groupId = requireOpenGroup().group.id;
       const cleaned = cleanName(name);
       const userId = await storage.signIn();
-      await storage.write([newPlayer(createId(), userId, groupId, cleaned)]);
+      const playerId = createId();
+      await storage.write([newPlayer(playerId, userId, groupId, cleaned)]);
+      return playerId;
     },
 
     async renamePlayer(playerId, name) {
@@ -531,6 +599,31 @@ export function createGroupSession({
         throw new Error('A player with games or a phone linked can only be hidden');
       }
       await change(player, { deleted: true });
+    },
+
+    makeTeams,
+
+    async reshuffleTeams() {
+      const teams = listTeams(requireCurrentTeams(), requireOpenGroup());
+      await makeTeams(
+        teams.flat().map(({ id }) => id),
+        teams.length,
+      );
+    },
+
+    async movePlayer(playerId, teamNumber) {
+      const record = requireCurrentTeams();
+      const teams = listTeams(record, requireOpenGroup());
+      if (!teams.flat().some(({ id }) => id === playerId)) {
+        throw new Error(`Player ${playerId} is not on a team`);
+      }
+      if (!teams[teamNumber - 1]) throw new Error(`There is no team ${teamNumber}`);
+      await change(record, {
+        teams: record.teams.map(({ playerIds }, index) => {
+          const others = playerIds.filter((id) => id !== playerId);
+          return { playerIds: index === teamNumber - 1 ? [...others, playerId] : others };
+        }),
+      });
     },
 
     async createInvite() {
@@ -602,6 +695,17 @@ function byName(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name);
 }
 
+/** Everyone who isn't hidden or deleted, by name. */
+function listActivePlayers({ players }: Pick<GroupData, 'players'>): PlayerRecord[] {
+  return players.filter((player) => !player.deleted && !player.hidden).sort(byName);
+}
+
+/** The active players on each of the teams, by name. */
+function listTeams({ teams }: CurrentTeamsRecord, data: GroupData): PlayerRecord[][] {
+  const active = listActivePlayers(data);
+  return teams.map(({ playerIds }) => active.filter(({ id }) => playerIds.includes(id)));
+}
+
 function canDeleteGroup(group: GroupRecord, userId: string): boolean {
   return group.creatorId === userId;
 }
@@ -624,7 +728,7 @@ function listRemovableMembers(
 }
 
 function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
-  const { group, players, members, invite } = data;
+  const { group, players, members, currentTeams, invite } = data;
   const playerIdOf = (memberId: string) =>
     members.find((member) => member.id === memberId)?.playerId;
   const view = ({ id, name }: PlayerRecord): PlayerView => ({
@@ -635,14 +739,19 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     canDelete: canDeletePlayer(id, data),
     canRemoveAccess: listRemovableMembers(id, data, userId).length > 0,
   });
-  const kept = players
-    .filter((player) => !player.deleted)
-    .sort(byName);
+  const teams = currentTeams && listTeams(currentTeams, data);
   return {
     id: group.id,
     name: group.name,
-    players: kept.filter((player) => !player.hidden).map(view),
-    hiddenPlayers: kept.filter((player) => player.hidden).map(view),
+    players: listActivePlayers(data).map(view),
+    hiddenPlayers: players
+      .filter((player) => !player.deleted && player.hidden)
+      .sort(byName)
+      .map(view),
+    currentTeams: teams && {
+      teams: teams.map((team, index) => ({ number: index + 1, players: team.map(view) })),
+      canReshuffle: canSplit(teams.flat().length, teams.length),
+    },
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),
   };

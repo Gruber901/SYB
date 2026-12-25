@@ -4,16 +4,20 @@ import { colors, shared } from './style';
 
 type ButtonProps = {
   label: string;
+  /** Read aloud in place of a label that is only a symbol. */
+  accessibleLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   /** `main` for a screen's main action, `danger` for one that takes something away. */
   look?: 'main' | 'plain' | 'danger';
 };
 
-export function Button({ label, onPress, disabled = false, look = 'main' }: ButtonProps) {
+export function Button(props: ButtonProps) {
+  const { label, accessibleLabel, onPress, disabled = false, look = 'main' } = props;
   return (
     <Pressable
       role="button"
+      aria-label={accessibleLabel}
       disabled={disabled}
       onPress={onPress}
       style={[shared.button, looks[look], disabled && shared.buttonDisabled]}

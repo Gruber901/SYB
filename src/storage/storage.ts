@@ -38,6 +38,17 @@ export type GameRecord = RecordFields & {
   sideB: string[];
 };
 
+/**
+ * The latest result of the team maker. A group has one, whose `id` is the
+ * group's. Everyone who showed up is on exactly one team.
+ */
+export type CurrentTeamsRecord = RecordFields & {
+  kind: 'current-teams';
+  groupId: string;
+  /** In order: the first is Team 1. Firestore can't store lists within lists. */
+  teams: { playerIds: string[] }[];
+};
+
 /** A group has one invite, whose `id` is the group's. Resetting it changes the code. */
 export type InviteRecord = RecordFields & {
   kind: 'invite';
@@ -61,6 +72,7 @@ export type StoredRecord =
   | PlayerRecord
   | MemberRecord
   | GameRecord
+  | CurrentTeamsRecord
   | InviteRecord
   | GuestRecord;
 
@@ -82,6 +94,8 @@ export type GroupData = {
   players: PlayerRecord[];
   members: MemberRecord[];
   games: GameRecord[];
+  /** Missing until someone first makes teams. */
+  currentTeams?: CurrentTeamsRecord;
   /** Missing until someone first invites a friend. */
   invite?: InviteRecord;
 };

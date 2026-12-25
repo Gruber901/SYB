@@ -160,6 +160,33 @@ service cloud.firestore {
         }
       }
 
+      // Its ID is the group's, so that a group has only one. Making teams again
+      // replaces the record. That everyone listed is a player, on one team only,
+      // is checked in the group session, because rules can't go through a list.
+      match /currentTeams/{teamsId} {
+        allow read: if isMember(groupId);
+        allow create: if canChangeGroup(groupId)
+          && teamsId == groupId
+          && isNewTeams();
+        allow update: if canChangeGroup(groupId)
+          && (isNewTeams()
+            || (isChangeTo(['teams'])
+              && request.resource.data.deleted == false
+              && hasValidTeams()));
+
+        function isNewTeams() {
+          return isNewRecord('current-teams', teamsId, ['groupId', 'teams'])
+            && request.resource.data.groupId == groupId
+            && hasValidTeams();
+        }
+
+        // Keep the size in step with MIN_TEAMS in splitIntoTeams.ts.
+        function hasValidTeams() {
+          let teams = request.resource.data.teams;
+          return teams is list && teams.size() >= 2;
+        }
+      }
+
       // Its ID is the group's, so that a group has only one.
       match /invites/{inviteId} {
         allow read: if isMember(groupId);
