@@ -31,3 +31,7 @@
 - The access rules changed, so they must be published together with the site. `npm run deploy` does both.
 - For ticket 14: nothing locks the order yet, since there are no results. `redrawBracket` and `swapBracketTeams` in `src/session/groupSession.ts` need that check.
 - For ticket 17: a bracket is saved without a type, so a missing type must mean a team bracket. The access rules list the fields a bracket may have.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app, with the access rules. Building five one-player teams, creating a bracket, swapping two teams and reloading were checked there in a desktop browser, and the test group was deleted. Nothing has been tried on a real phone.
