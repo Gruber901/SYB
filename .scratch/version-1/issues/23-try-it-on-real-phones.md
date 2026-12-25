@@ -15,3 +15,9 @@
 - [ ] The app can be added to the home screen and opened without signal on an iPhone and, if one is available, an Android phone
 - [ ] Two real phones see each other's changes, including changes made without signal
 - [ ] Problems found are listed under Comments, and each is fixed or has its own ticket
+
+## Comments
+
+**2026-12-25: from ticket 08**
+
+- Not yet confirmed on real phones: adding the app to the home screen on iPhone and Android, opening it from there in airplane mode, and a change made without signal reaching a second phone.

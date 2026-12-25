@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Join by invite link or QR code), 07 (Record and edit a game)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 22, 23, 24, 102
 
@@ -43,3 +43,7 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app. Checked there from one sign-in in headless Edge: the app opened with no network, a game recorded that way was sent after reopening with a connection, and the test group was deleted. Two phones at once were checked only by the automated tests.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner after it was published. They couldn't test with two phones, and no details of a home screen check were recorded, so that item stays unticked and ticket 23 should cover both.
