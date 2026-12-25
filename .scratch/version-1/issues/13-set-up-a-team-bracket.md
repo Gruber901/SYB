@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 (Team maker)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 55, 56, 57, 58, 59, 60, 61
 
@@ -35,3 +35,7 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app, with the access rules. Building five one-player teams, creating a bracket, swapping two teams and reloading were checked there in a desktop browser, and the test group was deleted. Nothing has been tried on a real phone.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner, who tried it after it was published and said it seemed to work. Which parts were tried wasn't recorded, so ticket 23 should cover brackets too.
