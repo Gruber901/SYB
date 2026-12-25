@@ -4,7 +4,7 @@
 
 **Blocked by:** 10 (Delete and restore games)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 8, 45, 46, 47, 48, 49, 53
 
@@ -37,3 +37,7 @@
 **2026-12-25: columns that fit an iPhone published**
 
 - Live at https://sybowl-650fe.web.app. The new columns were checked there in a desktop browser at the width of the owner's iPhone, and the test group was deleted. They haven't been seen on a real phone yet.
+
+**2026-12-25: resolved**
+
+- Resolved by the owner, who confirmed that the new columns look right on their iPhone. Two phones updating each other's leaderboard wasn't reported from real phones, so ticket 23 should cover it.
