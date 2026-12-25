@@ -110,12 +110,20 @@ export function isRefusal(error: unknown): boolean {
   return (error as { code?: unknown } | undefined)?.code === 'permission-denied';
 }
 
+/** Whether too many new people have signed in from this network in the last hour. */
+export function isSignInLimit(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === 'auth/too-many-requests';
+}
+
 /**
  * Everything the group session needs from the shared database. Errors for what
  * the access rules don't allow satisfy `isRefusal`.
  */
 export interface Storage {
-  /** Signs in without asking the person anything, and returns their sign-in ID. */
+  /**
+   * Signs in without asking the person anything, and returns their sign-in ID.
+   * The error satisfies `isSignInLimit` when the network has reached its limit.
+   */
   signIn(): Promise<string>;
 
   /** Saves the records together: either all of them are saved or none are. */

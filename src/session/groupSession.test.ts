@@ -616,6 +616,25 @@ test.each([
   await untilOpen(friend, 'Sunday Football');
 });
 
+test('a new phone on a network with too many new sign-ins is told so', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const limited = (storage: Storage): Storage => ({
+    ...storage,
+    signIn: () =>
+      Promise.reject(
+        Object.assign(new Error('Too many'), { code: 'auth/too-many-requests' }),
+      ),
+  });
+  const friend = openApp(
+    { connect: (userId) => limited(database.connect(userId)) },
+    'phone-2',
+    createDevice(),
+    link,
+  );
+  await until(friend, 'sign-in-limited');
+});
+
 /** Varied but repeatable numbers from 0 up to 1. */
 function createRandom(seed = 1) {
   let value = seed;

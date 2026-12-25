@@ -6,6 +6,7 @@ import {
   type InvitedGroupData,
   type InviteRecord,
   isRefusal,
+  isSignInLimit,
   type MemberRecord,
   type PlayerRecord,
   type RecordChanges,
@@ -64,6 +65,8 @@ export type GroupSummary = { id: string; name: string };
 export type SessionState =
   | { status: 'loading' }
   | { status: 'failed' }
+  /** This phone is new, and its network has had too many new phones for now. */
+  | { status: 'sign-in-limited' }
   | { status: 'no-group' }
   /** An invite link is open, and this person can join its group. */
   | {
@@ -318,7 +321,7 @@ export function createGroupSession({
         if (stopped) return;
         console.error(error);
         failed = true;
-        setState({ status: 'failed' });
+        setState({ status: isSignInLimit(error) ? 'sign-in-limited' : 'failed' });
       };
 
       function setMemberships(records: MemberRecord[]) {

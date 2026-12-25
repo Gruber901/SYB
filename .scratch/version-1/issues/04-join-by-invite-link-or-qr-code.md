@@ -27,3 +27,11 @@
 - Two friends who submit the same new name at the same moment are both added, without the question.
 - Checked in a desktop browser at phone size against the local emulators. The phone's share menu, copying the link and scanning the QR code still need a real phone.
 - Live at https://sybowl-650fe.web.app. Making an invite for the "Publish check" group from ticket 02, refusing a wrong code, and joining as "Tester 2" were checked there in a desktop browser; the new player appeared on the other connection without refreshing.
+
+**2026-12-25: a second phone couldn't open an invite**
+
+- A real phone that scanned the QR code at 10:20 showed "Your group couldn't be opened". At 10:23 a new sign-in from the development computer's network was refused with `TOO_MANY_ATTEMPTS_TRY_LATER`. Firebase allows 100 new accounts an hour from each IP address, and the scripted live checks had used them up. The phone's own error wasn't seen, so this cause assumes it was on the same network.
+- Phones that have signed in before aren't affected. The invite and the access rules weren't at fault.
+- The app now has its own message for this limit, which says to use mobile data or wait an hour. Not published yet.
+- Still to check: join from a second phone, on mobile data or once the limit clears.
+- Don't run scripted live checks that make new sign-ins. Firebase's console can schedule a temporary increase to the limit.

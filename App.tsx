@@ -34,6 +34,14 @@ export default function App() {
           </Text>
         </View>
       )}
+      {state.status === 'sign-in-limited' && (
+        <View style={shared.screen}>
+          <Text role="alert" style={shared.problem}>
+            Too many new phones have used this Wi-Fi or network in the last hour. Turn off
+            Wi-Fi to use mobile data, then reload the page. Or try again in an hour.
+          </Text>
+        </View>
+      )}
       {state.status === 'no-group' && <CreateGroupScreen session={session} />}
       {state.status === 'invited' && (
         <JoinScreen
