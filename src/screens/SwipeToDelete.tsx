@@ -1,0 +1,104 @@
+import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
+
+import { colors, shared } from './style';
+
+type SwipeToDeleteProps = {
+  /** Read aloud for the delete button, which only says "Delete". */
+  deleteLabel: string;
+  disabled: boolean;
+  onPress: () => void;
+  onDelete: () => void;
+  children: ReactNode;
+};
+
+/**
+ * A tappable row in a list that slides left to uncover a delete button. The
+ * browser does the sliding: the row scrolls sideways, and snaps open or closed.
+ */
+export function SwipeToDelete(props: SwipeToDeleteProps) {
+  const { deleteLabel, disabled, onPress, onDelete, children } = props;
+  const row = useRef<HTMLDivElement>(null);
+  const isOpen = () => (row.current?.scrollLeft ?? 0) > 0;
+
+  // Touching anything else slides the row closed.
+  useEffect(() => {
+    const onTouch = (event: PointerEvent) => {
+      if (isOpen() && !row.current?.contains(event.target as Node)) close();
+    };
+    document.addEventListener('pointerdown', onTouch);
+    return () => document.removeEventListener('pointerdown', onTouch);
+  }, []);
+
+  function press() {
+    if (isOpen()) close();
+    else onPress();
+  }
+
+  function close() {
+    const element = row.current;
+    if (!element) return;
+    // Any change to the page would otherwise snap the row open again midway.
+    element.style.scrollSnapType = 'none';
+    element.scrollTo({ left: 0, behavior: 'smooth' });
+    setTimeout(() => {
+      // In case a slow phone hasn't finished, which would snap it open again.
+      element.scrollLeft = 0;
+      element.style.scrollSnapType = SNAP;
+    }, CLOSING_MS);
+  }
+
+  return (
+    <div ref={row} style={rowStyle}>
+      <div style={contentStyle}>
+        <Pressable role="button" onPress={press} style={styles.content}>
+          {children}
+        </Pressable>
+      </div>
+      <div style={deleteStyle}>
+        <Pressable
+          role="button"
+          aria-label={deleteLabel}
+          disabled={disabled}
+          onPress={onDelete}
+          style={styles.delete}
+        >
+          <Text style={shared.buttonText}>Delete</Text>
+        </Pressable>
+      </div>
+    </div>
+  );
+}
+
+/** Makes the row stop only when it is fully open or closed. */
+const SNAP = 'x mandatory';
+
+/** About as long as browsers take to slide the row closed. */
+const CLOSING_MS = 500;
+
+const rowStyle: CSSProperties = {
+  display: 'flex',
+  overflowX: 'auto',
+  overflowY: 'hidden',
+  scrollSnapType: SNAP,
+  scrollbarWidth: 'none',
+  // Keeps a swipe from also going back a page.
+  overscrollBehaviorX: 'contain',
+  borderBottom: `1px solid ${colors.border}`,
+};
+const contentStyle: CSSProperties = { flex: '0 0 100%', scrollSnapAlign: 'start' };
+const deleteStyle: CSSProperties = {
+  display: 'flex',
+  flex: '0 0 88px',
+  scrollSnapAlign: 'end',
+};
+
+const styles = StyleSheet.create({
+  content: { width: '100%', minHeight: 48, paddingVertical: 8, gap: 2 },
+  delete: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.problem,
+  },
+});

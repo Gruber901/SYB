@@ -36,7 +36,7 @@ export function Choice(props: ChoiceProps) {
 const styles = StyleSheet.create({
   choice: {
     paddingHorizontal: 8,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: colors.border,
     backgroundColor: colors.background,
   },

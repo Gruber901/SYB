@@ -34,7 +34,7 @@ export function ListRow({ name, note, isChosen, disabled, onPress }: ListRowProp
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 60,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

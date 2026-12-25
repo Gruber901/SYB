@@ -160,6 +160,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   if (place.name === 'history') {
     return (
       <HistoryScreen
+        session={session}
         games={group.games}
         hasDeleted={group.deletedGames.length > 0}
         onOpen={(gameId) => setPlace({ name: 'game', gameId })}

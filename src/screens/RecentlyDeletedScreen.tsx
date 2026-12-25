@@ -69,7 +69,7 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
 
 const styles = StyleSheet.create({
   game: {
-    paddingVertical: 12,
+    paddingVertical: 10,
     gap: 8,
     borderBottomWidth: 1,
     borderColor: colors.border,

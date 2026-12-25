@@ -28,3 +28,9 @@
 **2026-12-25: published**
 
 - Live at https://sybowl-650fe.web.app, with the new access rules. Deleting a game, restoring it and reloading were checked there from one sign-in, and the test group was deleted. Opening without signal wasn't checked: the service worker is unchanged and is served, but the browser used couldn't register it.
+
+**2026-12-25: swipe to delete and slimmer screens, built, not published**
+
+- Asked for by the owner. Swiping a game left in History uncovers "Delete", which deletes it without asking again. "Delete game" on the Edit game page still asks.
+- Buttons, fields, rows and text are smaller on every screen. Tap targets are now at least 48 points tall instead of 56, and the spec says so.
+- Checked in a desktop browser at phone size, sliding the row by scrolling. A finger swipe on a real phone hasn't been tried.

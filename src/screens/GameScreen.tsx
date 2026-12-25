@@ -257,9 +257,9 @@ function readScore({ a, b }: Sides<string>): Score | undefined {
 }
 
 const styles = StyleSheet.create({
-  list: { gap: 12 },
+  list: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  pick: { width: 72 },
+  pick: { width: 64 },
   third: { flex: 1 },
   // Keeps its line when empty, so that the buttons don't move as they are tapped.
   missing: { minHeight: shared.body.lineHeight },

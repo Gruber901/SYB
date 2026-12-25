@@ -156,7 +156,7 @@ function countPlayers(count: number): string {
 
 const styles = StyleSheet.create({
   team: {
-    minHeight: 60,
+    minHeight: 48,
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',

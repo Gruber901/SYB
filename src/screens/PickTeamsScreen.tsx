@@ -62,8 +62,8 @@ export function PickTeamsScreen({ playable, onPicked, onBack }: PickTeamsScreenP
 
 const styles = StyleSheet.create({
   team: {
-    minHeight: 60,
-    padding: 12,
+    minHeight: 48,
+    padding: 10,
     gap: 4,
     borderWidth: 2,
     borderColor: colors.border,

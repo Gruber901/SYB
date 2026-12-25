@@ -1,12 +1,17 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
-import type { GameView } from '../session/groupSession';
+import type { GameView, GroupSession } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
+import { describeDate } from './calendarDate';
 import { GameSummary } from './GameSummary';
-import { colors, shared } from './style';
+import { SavingProblem } from './SavingProblem';
+import { shared } from './style';
+import { SwipeToDelete } from './SwipeToDelete';
+import { useSaving } from './useSaving';
 
 type HistoryScreenProps = {
+  session: GroupSession;
   /** Newest first. */
   games: GameView[];
   /** Whether there is anything to see in Recently deleted. */
@@ -17,9 +22,10 @@ type HistoryScreenProps = {
   onBack: () => void;
 };
 
-/** Lists past games. Tapping one opens it for editing. */
+/** Lists past games. Tapping one opens it for editing, and swiping it offers to delete it. */
 export function HistoryScreen(props: HistoryScreenProps) {
-  const { games, hasDeleted, onOpen, onOpenDeleted, onRecord, onBack } = props;
+  const { session, games, hasDeleted, onOpen, onOpenDeleted, onRecord, onBack } = props;
+  const saving = useSaving();
   return (
     <View style={shared.screen}>
       <ScrollView contentContainerStyle={shared.content}>
@@ -29,17 +35,20 @@ export function HistoryScreen(props: HistoryScreenProps) {
         {games.length === 0 && <Text style={shared.body}>No games yet.</Text>}
         <View>
           {games.map((game) => (
-            <Pressable
+            <SwipeToDelete
               key={game.id}
-              role="button"
+              deleteLabel={`Delete game from ${describeDate(game.date)}`}
+              disabled={saving.isSaving}
               onPress={() => onOpen(game.id)}
-              style={styles.row}
+              // Not asked again, since it takes a swipe and a tap and can be undone.
+              onDelete={() => saving.save(() => session.deleteGame(game.id))}
             >
               <GameSummary game={game} />
-            </Pressable>
+            </SwipeToDelete>
           ))}
         </View>
       </ScrollView>
+      <SavingProblem saving={saving} failure="The game wasn’t deleted." />
       {hasDeleted && (
         <Button label="Recently deleted" look="plain" onPress={onOpenDeleted} />
       )}
@@ -50,13 +59,3 @@ export function HistoryScreen(props: HistoryScreenProps) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    minHeight: 60,
-    paddingVertical: 12,
-    gap: 4,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-  },
-});

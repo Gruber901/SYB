@@ -30,7 +30,7 @@ export function Button(props: ButtonProps) {
 const looks = StyleSheet.create({
   main: {},
   plain: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: colors.border,
     backgroundColor: colors.background,
   },

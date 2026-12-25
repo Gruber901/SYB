@@ -231,7 +231,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Name matching on joining ignores capital letters and surrounding spaces. **(default)**
 
 ### Screen style
-- Main actions sit at the bottom, within thumb reach. Tap targets are at least 56 points tall. **(default)**
+- Main actions sit at the bottom, within thumb reach. Tap targets are at least 48 points tall.
 - Brackets show one round at a time with large match cards, not a wide diagram.
 
 ### Build order

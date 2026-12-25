@@ -31,7 +31,7 @@ export function GameSummary({ game }: { game: GameView }) {
 }
 
 const styles = StyleSheet.create({
-  date: { fontSize: 18, color: colors.text },
+  date: { fontSize: 15, color: colors.text },
   side: { flexDirection: 'row', justifyContent: 'space-between', gap: 16 },
   names: { flexShrink: 1 },
   winner: { fontWeight: '800' },

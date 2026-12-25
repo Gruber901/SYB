@@ -45,6 +45,6 @@ export function TeamCount(props: TeamCountProps) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  step: { width: 72 },
+  step: { width: 64 },
   label: { flex: 1, textAlign: 'center' },
 });

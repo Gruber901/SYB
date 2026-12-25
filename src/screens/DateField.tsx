@@ -31,7 +31,7 @@ const inputStyle = {
   boxSizing: 'border-box',
   width: '100%',
   minWidth: 0,
-  padding: '0 16px',
+  padding: '0 12px',
   borderStyle: 'solid',
   fontFamily: 'system-ui, sans-serif',
 } as const;
