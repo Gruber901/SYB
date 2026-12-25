@@ -49,6 +49,13 @@ export function isCount(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+/** Whether the same people are on the same sides, in any order. */
+export function areSameSides(one: Sides<string[]>, other: Sides<string[]>): boolean {
+  const isSame = (a: string[], b: string[]) =>
+    a.length === b.length && a.every((id) => b.includes(id));
+  return isSame(one.a, other.a) && isSame(one.b, other.b);
+}
+
 /** Whether both sides have someone, and nobody is listed twice. */
 export function areValidSides(sides: Sides<string[]>): boolean {
   const all = bothSides(sides);

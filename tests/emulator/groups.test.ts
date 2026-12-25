@@ -799,6 +799,103 @@ test.concurrent('the access rules refuse brackets that would break the group', a
   await storage.update(bracket, { teams: listTeams(4).reverse() });
 });
 
+test.concurrent('two phones recording the same match end with one game', async () => {
+  const { storage, firestore } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const pat = await member.addPlayer('Pat');
+  const { players } = await untilGroup(member, ({ group }) =>
+    group.players.some(({ id }) => id === pat),
+  );
+  const id = await member.createBracket({
+    name: 'Christmas Cup',
+    teams: players.map((player) => ({ name: player.name, playerIds: [player.id] })),
+  });
+  await untilGroup(creator, ({ group }) => group.brackets.length === 1);
+  const semifinal = { round: 0, slot: 1 };
+  const final = { round: 1, slot: 0 };
+
+  // Without signal, the creator doesn't see that the member recorded it first.
+  await disableNetwork(firestore);
+  await creator.recordMatch(id, semifinal, { winner: 'b', score: { a: 7, b: 7 } });
+  await member.recordMatch(id, semifinal, { winner: 'a' });
+  await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  await enableNetwork(firestore);
+
+  const { games } = await untilGroup(member, ({ group }) => group.games[0]?.result === 'b');
+  expect(games).toMatchObject([{ score: { a: 7, b: 7 } }]);
+  await untilGroup(creator, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(creator.getState()).toMatchObject({ wasChangeRefused: false });
+
+  // A deleted result can be recorded again.
+  await member.deleteGame(games[0].id);
+  await untilGroup(creator, ({ group }) => group.games.length === 0);
+  await creator.recordMatch(id, semifinal, { winner: 'a' });
+  await untilGroup(member, ({ group }) => group.games.length === 1);
+  await member.recordMatch(id, final, { winner: 'a' });
+  const { finishedBrackets } = await untilGroup(
+    creator,
+    ({ group }) => group.finishedBrackets.length === 1,
+  );
+  expect(finishedBrackets[0].champion).toEqual(finishedBrackets[0].teams[0]);
+});
+
+test.concurrent('the access rules refuse match games that would break a bracket', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const userId = await storage.signIn();
+  const bracketId = crypto.randomUUID();
+  const team = (id: string) => ({ id, name: id, playerIds: [id] });
+  await storage.write([
+    {
+      ...newFields(userId),
+      kind: 'bracket',
+      id: bracketId,
+      groupId,
+      name: 'Christmas Cup',
+      teams: ['sam', 'alex', 'pat'].map(team),
+    },
+  ]);
+  const game: GameRecord = {
+    ...gameIn(groupId, userId),
+    id: `${bracketId}-0-1`,
+    bracketMatch: { bracketId, round: 0, slot: 1 },
+  };
+  const refused = { code: 'permission-denied' };
+
+  const broken = [
+    { id: 'game-1' },
+    { id: `${bracketId}-0-0` },
+    { id: 'none-0-1', bracketMatch: { bracketId: 'none', round: 0, slot: 1 } },
+    { result: 'tie' },
+    { result: 'tie', score: { a: 7, b: 7 } },
+    { result: 'a', score: { a: 3, b: 7 } },
+  ] as Partial<GameRecord>[];
+  for (const changes of broken) {
+    await expect(
+      storage.write([{ ...game, ...changes }]),
+      JSON.stringify(changes),
+    ).rejects.toMatchObject(refused);
+  }
+  await storage.write([{ ...game, result: 'b', score: { a: 7, b: 7 } }]);
+  await expect(storage.update(game, { result: 'tie' })).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(game, { bracketMatch: { bracketId, round: 0, slot: 0 } }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.write([{ ...gameIn(groupId, userId), id: game.id }]),
+  ).rejects.toMatchObject(refused);
+
+  // Only a match's game can be recorded over, since its ID follows from the match.
+  const other = gameIn(groupId, userId);
+  await storage.write([other]);
+  await expect(
+    storage.write([{ ...other, result: 'b', createdAt: 2, updatedAt: 2 }]),
+  ).rejects.toMatchObject(refused);
+  await storage.write([{ ...game, createdAt: 2, updatedAt: 2 }]);
+});
+
 test.concurrent('members record and edit games, and each sees the other’s live', async () => {
   const { storage } = connectPhone();
   const { id: groupId, players } = await createGroup(storage);
@@ -1061,9 +1158,10 @@ function gameIn(groupId: string, userId: string): GameRecord {
     sides: { a: ['sam'], b: ['alex'] },
     result: 'a',
     score: null,
-    createdAt: 1,
-    updatedAt: 1,
-    updatedBy: userId,
-    deleted: false,
+    ...newFields(userId),
   };
+}
+
+function newFields(userId: string) {
+  return { createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
 }

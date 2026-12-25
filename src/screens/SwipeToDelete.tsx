@@ -8,7 +8,8 @@ type SwipeToDeleteProps = {
   deleteLabel: string;
   disabled: boolean;
   onPress: () => void;
-  onDelete: () => void;
+  /** Missing for a row that can't be deleted, which then doesn't slide. */
+  onDelete?: () => void;
   children: ReactNode;
 };
 
@@ -55,17 +56,19 @@ export function SwipeToDelete(props: SwipeToDeleteProps) {
           {children}
         </Pressable>
       </div>
-      <div style={deleteStyle}>
-        <Pressable
-          role="button"
-          aria-label={deleteLabel}
-          disabled={disabled}
-          onPress={onDelete}
-          style={styles.delete}
-        >
-          <TrashCan />
-        </Pressable>
-      </div>
+      {onDelete && (
+        <div style={deleteStyle}>
+          <Pressable
+            role="button"
+            aria-label={deleteLabel}
+            disabled={disabled}
+            onPress={onDelete}
+            style={styles.delete}
+          >
+            <TrashCan />
+          </Pressable>
+        </div>
+      )}
     </div>
   );
 }

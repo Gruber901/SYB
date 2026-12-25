@@ -159,27 +159,50 @@ service cloud.firestore {
       }
 
       // That everyone listed is a player is checked in the group session, because
-      // rules can't go through a list. So is that the date exists.
+      // rules can't go through a list. So is that the date exists, and that the sides
+      // of a bracket match are the teams that earlier results put in it.
       match /games/{gameId} {
         allow read: if isMember(groupId);
-        allow create: if canChangeGroup(groupId)
-          && isNewRecord('game', gameId, ['groupId', 'date', 'sides', 'result', 'score'])
-          && request.resource.data.groupId == groupId
-          && isValidGame();
+        allow create: if canChangeGroup(groupId) && isNewGame();
         // A game is deleted or restored by itself, never while it is edited. One
-        // that is deleted already can be again, by a phone that didn't know.
+        // that is deleted already can be again, by a phone that didn't know. The game
+        // of a bracket match can also be recorded over, deleted or not, by a phone
+        // that didn't know of it or because the match is played again.
         allow update: if canChangeGroup(groupId)
           && (changesOnly([])
+            || (isNewGame() && isBracketMatch() && 'bracketMatch' in resource.data)
             || (isChangeTo(['date', 'sides', 'result', 'score'])
               && request.resource.data.deleted == false
               && isValidGame()));
+
+        function isNewGame() {
+          return isNewRecord('game', gameId,
+              ['groupId', 'date', 'sides', 'result', 'score', 'bracketMatch'])
+            && request.resource.data.groupId == groupId
+            && isValidGame()
+            && (!isBracketMatch() || hasValidMatch());
+        }
+
+        function isBracketMatch() {
+          return 'bracketMatch' in request.resource.data;
+        }
+
+        // The ID follows from the match, so that a match has only one game.
+        function hasValidMatch() {
+          let position = request.resource.data.bracketMatch;
+          return position.keys().hasOnly(['bracketId', 'round', 'slot'])
+            && position.round is int
+            && position.slot is int
+            && gameId == position.bracketId + '-' + string(position.round) + '-' + string(position.slot)
+            && exists(/databases/$(database)/documents/groups/$(groupId)/brackets/$(position.bracketId));
+        }
 
         function isValidGame() {
           let game = request.resource.data;
           return game.date is string
             && game.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
             && areValidSides(game.sides)
-            && game.result in ['a', 'b', 'tie']
+            && game.result in (isBracketMatch() ? ['a', 'b'] : ['a', 'b', 'tie'])
             && (game.score == null || isScoreFor(game.score, game.result));
         }
 
@@ -193,13 +216,16 @@ service cloud.firestore {
             && sides.a.concat(sides.b).toSet().size() == sides.a.size() + sides.b.size();
         }
 
+        // Someone always wins a bracket match, even with a level score.
         function isScoreFor(score, result) {
           return score.keys().hasOnly(['a', 'b'])
             && score.a is int
             && score.b is int
             && score.a >= 0
             && score.b >= 0
-            && result == (score.a == score.b ? 'tie' : (score.a > score.b ? 'a' : 'b'));
+            && (score.a == score.b
+              ? (result == 'tie' || isBracketMatch())
+              : result == (score.a > score.b ? 'a' : 'b'));
         }
       }
 

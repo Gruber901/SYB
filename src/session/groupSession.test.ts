@@ -104,13 +104,13 @@ async function inviteLinkFrom(session: ReturnType<typeof openApp>) {
   return group.inviteLink!;
 }
 
-function openLink(database: Database, userId: string, inviteLink: string) {
+function openLink(database: Connects, userId: string, inviteLink: string) {
   return openApp(database, userId, createDevice(), inviteLink);
 }
 
 /** Adds a second person, Alex, to the open group. */
 async function joinOpenGroup(
-  database: Database,
+  database: Connects,
   session: ReturnType<typeof openApp>,
   userId: string,
 ) {
@@ -149,6 +149,7 @@ test('a created group opens with its creator as a player', async () => {
       games: [],
       deletedGames: [],
       brackets: [],
+      finishedBrackets: [],
       leaderboard: [],
       canDelete: true,
     },
@@ -867,6 +868,7 @@ test('a game is recorded by picking players and a winner, without a score', asyn
       result: 'b',
       score: undefined,
       lastChangedBy: playerNamed(session, 'Sam'),
+      isSettled: false,
     },
   ]);
 });
@@ -1938,4 +1940,312 @@ test('a bracket can be made and changed without signal', async () => {
   await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
 
   expect(bracketIn(session, id).teams).toEqual([third, second, first]);
+});
+
+/** Records every match that can be played, round by round, that side A wins. */
+async function playToChampion(session: ReturnType<typeof openApp>, bracketId: string) {
+  for (const [round, matches] of bracketIn(session, bracketId).rounds.entries()) {
+    for (const [slot, { isBye }] of matches.entries()) {
+      if (!isBye) await session.recordMatch(bracketId, { round, slot }, { winner: 'a' });
+    }
+  }
+}
+
+// Side A always has the better position, so the top one wins them all.
+test.each([
+  { teams: 3, championPlays: 1 },
+  { teams: 4, championPlays: 2 },
+  { teams: 5, championPlays: 2 },
+  { teams: 6, championPlays: 2 },
+  { teams: 7, championPlays: 2 },
+  { teams: 8, championPlays: 3 },
+  { teams: 9, championPlays: 3 },
+  { teams: 10, championPlays: 3 },
+  { teams: 11, championPlays: 3 },
+  { teams: 12, championPlays: 3 },
+  { teams: 13, championPlays: 3 },
+  { teams: 14, championPlays: 3 },
+  { teams: 15, championPlays: 3 },
+  { teams: 16, championPlays: 4 },
+])(
+  'a bracket of $teams teams is played to a champion, and only games played count',
+  async ({ teams: teamCount, championPlays }) => {
+    const { session, id } = await openAppWithBracket(teamCount);
+    const [top] = bracketIn(session, id).teams;
+    expect(bracketIn(session, id).champion).toBeUndefined();
+
+    await playToChampion(session, id);
+
+    expect(bracketIn(session, id).champion).toEqual(top);
+    // Everyone but the champion is knocked out by one game.
+    expect(groupIn(session).games).toHaveLength(teamCount - 1);
+    const rows = leaderboardIn(session);
+    expect(rows[0]).toMatchObject({ name: top.name, wins: championPlays, losses: 0 });
+    expect(rows.slice(1).map(({ losses }) => losses)).toEqual(Array(teamCount - 1).fill(1));
+  },
+);
+
+const FIRST = { round: 0, slot: 0 };
+const SECOND = { round: 0, slot: 1 };
+const FINAL = { round: 1, slot: 0 };
+
+function matchIn(
+  session: ReturnType<typeof openApp>,
+  bracketId: string,
+  { round, slot }: { round: number; slot: number },
+) {
+  return bracketIn(session, bracketId).rounds[round][slot];
+}
+
+test('the winner of a match advances, and the game shows which match it was', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  const { a, b } = matchIn(session, id, FIRST).sides;
+
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+
+  expect(matchIn(session, id, FINAL)).toMatchObject({ sides: { a: b }, game: undefined });
+  const { games } = groupIn(session);
+  expect(games).toMatchObject([
+    {
+      date: session.today(),
+      sides: { a: a!.players, b: b!.players },
+      result: 'b',
+      score: undefined,
+      bracketMatch: { bracketId: id, bracketName: 'Christmas Cup', roundCount: 2, ...FIRST },
+    },
+  ]);
+  expect(matchIn(session, id, FIRST).game).toEqual(games[0]);
+});
+
+test('a match can have a score, and a level one goes to whoever is said to have won', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  const { b } = matchIn(session, id, FIRST).sides;
+
+  await session.recordMatch(id, FIRST, { winner: 'b', score: { a: 14, b: 14 } });
+  await session.recordMatch(id, SECOND, { winner: 'a', score: { a: 7, b: 3 } });
+
+  expect(matchIn(session, id, FIRST).game).toMatchObject({
+    result: 'b',
+    score: { a: 14, b: 14 },
+  });
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(b);
+  const row = leaderboardIn(session).find(({ name }) => name === b!.name);
+  expect(row).toMatchObject({ wins: 1, losses: 0, ties: 0 });
+});
+
+test('a match is refused with a wrong score, for a bye, or before both teams are known', async () => {
+  const { session, id } = await openAppWithBracket(3);
+  const record = (position: typeof FIRST, result: Parameters<typeof session.recordMatch>[2]) =>
+    session.recordMatch(id, position, result);
+
+  await expect(record(SECOND, { winner: 'a', score: { a: 3, b: 7 } })).rejects.toThrow();
+  await expect(record(SECOND, { winner: 'a', score: { a: 1.5, b: 0 } })).rejects.toThrow();
+  await expect(record(SECOND, { winner: 'a', date: '2026-02-30' })).rejects.toThrow();
+  await expect(record(FIRST, { winner: 'a' })).rejects.toThrow();
+  await expect(record(FINAL, { winner: 'a' })).rejects.toThrow();
+  await expect(record({ round: 2, slot: 0 }, { winner: 'a' })).rejects.toThrow();
+  await expect(
+    session.recordMatch('no-bracket', SECOND, { winner: 'a' }),
+  ).rejects.toThrow();
+
+  expect(groupIn(session).games).toEqual([]);
+});
+
+test('the order locks at the first result, until that result is deleted', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  const { teams } = bracketIn(session, id);
+  expect(bracketIn(session, id).canReorder).toBe(true);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+
+  expect(bracketIn(session, id).canReorder).toBe(false);
+  await expect(session.redrawBracket(id)).rejects.toThrow();
+  await expect(session.swapBracketTeams(id, teams[0].id, teams[1].id)).rejects.toThrow();
+  expect(bracketIn(session, id).teams).toEqual(teams);
+
+  await session.deleteGame(groupIn(session).games[0].id);
+  expect(matchIn(session, id, FIRST).game).toBeUndefined();
+  await session.swapBracketTeams(id, teams[0].id, teams[1].id);
+
+  // The match can be played again, now by other teams.
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(teams[1]);
+  expect(groupIn(session).deletedGames).toEqual([]);
+});
+
+test('a result can be corrected until a later match is played from it', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a', date: '2026-12-20' });
+  const { b } = matchIn(session, id, FIRST).sides;
+
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(b);
+  expect(matchIn(session, id, FIRST).game).toMatchObject({
+    date: '2026-12-20',
+    isSettled: false,
+  });
+
+  await session.recordMatch(id, SECOND, { winner: 'a' });
+  await session.recordMatch(id, FINAL, { winner: 'a' });
+  const { id: gameId, isSettled } = matchIn(session, id, FIRST).game!;
+  expect(isSettled).toBe(true);
+  await expect(session.recordMatch(id, FIRST, { winner: 'a' })).rejects.toThrow();
+  await expect(session.deleteGame(gameId)).rejects.toThrow();
+
+  // Who advanced stays the same, so the rest can still be corrected.
+  const result = { winner: 'b', score: { a: 0, b: 6 }, date: '2026-12-21' } as const;
+  await session.recordMatch(id, FIRST, result);
+  expect(matchIn(session, id, FIRST).game).toMatchObject({
+    date: '2026-12-21',
+    score: { a: 0, b: 6 },
+  });
+  expect(bracketIn(session, id).champion).toEqual(b);
+});
+
+test('a match is not edited like other games, which could change its teams', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  const [game] = groupIn(session).games;
+  const sides = { a: idsOf(game.sides.a), b: idsOf(game.sides.b) };
+
+  await expect(session.editGame(game.id, { sides, outcome: 'tie' })).rejects.toThrow();
+  expect(groupIn(session).games).toEqual([game]);
+
+  await session.editGame(game.id, { date: '2026-12-20' });
+  expect(groupIn(session).games).toEqual([{ ...game, date: '2026-12-20' }]);
+});
+
+test('a bracket can be left and finished another day, and is then in history', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+  await session.recordMatch(id, SECOND, { winner: 'a' });
+  expect(groupIn(session).finishedBrackets).toEqual([]);
+
+  const later = openApp(database, 'phone-1', createDevice(), undefined, {
+    now: () => new Date('2026-12-28T12:00:00Z'),
+  });
+  await until(later, 'group');
+  await later.recordMatch(id, FINAL, { winner: 'a', score: { a: 21, b: 20 } });
+
+  const [finished] = groupIn(session).finishedBrackets;
+  expect(finished).toEqual(bracketIn(session, id));
+  expect(finished).toMatchObject({
+    name: 'Christmas Cup',
+    champion: { name: matchIn(session, id, FIRST).sides.b!.name },
+    finishedOn: '2026-12-28',
+  });
+  expect(finished.rounds.flat().map(({ game }) => game?.result)).toEqual(['b', 'a', 'a']);
+});
+
+test('finished brackets are listed with the last one finished first', async () => {
+  const session = await openAppWithPlayers(3);
+  const teams = onePlayerTeams(session);
+  const finish = async (name: string, date: string) => {
+    const id = await session.createBracket({ name, teams });
+    await session.recordMatch(id, SECOND, { winner: 'a', date });
+    await session.recordMatch(id, FINAL, { winner: 'a', date });
+  };
+
+  await finish('Second Cup', '2026-12-24');
+  await finish('Third Cup', '2026-12-25');
+  await finish('First Cup', '2026-12-23');
+
+  expect(namesOf(groupIn(session).finishedBrackets)).toEqual([
+    'Third Cup',
+    'Second Cup',
+    'First Cup',
+  ]);
+});
+
+test('two phones recording the same match update one game', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+
+  // Neither knows of the other's result.
+  phone.loseSignal();
+  await friend.recordMatch(id, FIRST, { winner: 'b', score: { a: 3, b: 6 } });
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  for (const each of [session, friend]) {
+    expect(groupIn(each).games).toMatchObject([{ result: 'b', score: { a: 3, b: 6 } }]);
+    const { sides } = matchIn(each, id, FIRST);
+    expect(matchIn(each, id, FINAL).sides.a).toEqual(sides.b);
+  }
+
+  // The second one to record it already sees the first one's result.
+  await session.recordMatch(id, SECOND, { winner: 'a' });
+  await friend.recordMatch(id, SECOND, { winner: 'a' });
+  expect(groupIn(session).games).toHaveLength(2);
+});
+
+test('a later match counts only between the teams that earlier results put in it', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  phone.loseSignal();
+  await friend.recordMatch(id, FIRST, { winner: 'b' });
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await session.recordMatch(id, position, { winner: 'a' });
+  }
+  expect(bracketIn(session, id).champion).toBeDefined();
+
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  const { sides } = matchIn(session, id, FIRST);
+  expect(matchIn(session, id, FINAL)).toMatchObject({
+    sides: { a: sides.b },
+    game: undefined,
+  });
+  expect(bracketIn(session, id).champion).toBeUndefined();
+
+  // Playing it again replaces the final between the wrong teams.
+  await session.recordMatch(id, FINAL, { winner: 'a' });
+  expect(bracketIn(session, id).champion).toEqual(sides.b);
+  expect(groupIn(session).games).toHaveLength(3);
+});
+
+test('correcting the date of a match keeps a score added on another phone', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  phone.loseSignal();
+  await friend.editGame(groupIn(friend).games[0].id, { date: '2026-12-20' });
+  await session.recordMatch(id, FIRST, { winner: 'b', score: { a: 14, b: 21 } });
+
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(groupIn(session).games).toMatchObject([
+    { date: '2026-12-20', result: 'b', score: { a: 14, b: 21 } },
+  ]);
+});
+
+test('a correction never decides a match between other teams than it was made for', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await session.recordMatch(id, position, { winner: 'a' });
+  }
+  phone.loseSignal();
+  await friend.recordMatch(id, FINAL, { winner: 'b' });
+
+  // Meanwhile another team turns out to have reached the final, and wins it.
+  await session.deleteGame(matchIn(session, id, FINAL).game!.id);
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+  await session.recordMatch(id, FINAL, { winner: 'a' });
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(matchIn(session, id, FINAL).game).toBeUndefined();
+  expect(bracketIn(session, id).champion).toBeUndefined();
 });

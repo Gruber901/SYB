@@ -4,16 +4,28 @@
 
 **Blocked by:** 11 (All-time leaderboard), 13 (Set up a team bracket)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 62, 63, 64, 65, 66, 70, 98
 
-- [ ] Tapping a winner records a game and advances the team
-- [ ] A score can be added; a level score asks who won, and that team gets the win, so someone always advances
-- [ ] Order, teams and players lock at the first result
-- [ ] Bracket progress is calculated from games and never stored; a game counts for progress only if its sides are the teams that earlier results put in that match
-- [ ] Match games count on the leaderboard; a bye gives no win and no game played
-- [ ] A bracket can be left and continued later
-- [ ] Finished brackets appear in History with their champion and every result
-- [ ] Two phones recording the same match update one game
-- [ ] Group session tests cover every size from 3 to 16 through to a champion, level scores, byes and two sessions recording the same match
+- [x] Tapping a winner records a game and advances the team
+- [x] A score can be added; a level score asks who won, and that team gets the win, so someone always advances
+- [x] Order, teams and players lock at the first result
+- [x] Bracket progress is calculated from games and never stored; a game counts for progress only if its sides are the teams that earlier results put in that match
+- [x] Match games count on the leaderboard; a bye gives no win and no game played
+- [x] A bracket can be left and continued later
+- [x] Finished brackets appear in History with their champion and every result
+- [x] Two phones recording the same match update one game
+- [x] Group session tests cover every size from 3 to 16 through to a champion, level scores, byes and two sessions recording the same match
+
+## Comments
+
+**2026-12-25: built, not published**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Nothing has been tried on a real phone.
+- Tapping a team records that it won. "Add a score" and "Change result" open the match, with its score, winner and date. Swapping teams and "Redraw" are now behind "Change order", which goes away at the first result.
+- History lists finished brackets above the games. Tapping a match's game there opens the match.
+- The access rules changed, so they must be published together with the site. `npm run deploy` does both.
+- For ticket 15: a result can already be corrected or deleted until the next match is played from it. After that, changing who won, or deleting the game, is refused (`isSettled` in `src/session/groupSession.ts`). Replace that refusal with the warning and the clearing of later matches. The score and date can always be corrected.
+- For ticket 16: `restoreGame` doesn't yet check that a match still has the same two teams. If a result is deleted, the order changed and the game restored, it counts on the leaderboard but not in the bracket. Deleting it again fixes that.
+- Known gap: the order lock is checked on the phone, not by the access rules. If someone changes the order without signal while another phone records results, the new order wins on reconnecting. Results between teams that no longer meet stop counting in the bracket, but still count on the leaderboard until those matches are played again or the games are deleted.

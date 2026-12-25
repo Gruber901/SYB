@@ -9,7 +9,6 @@ import {
   type GroupSession,
   type GroupView,
   resultOfScore,
-  type Score,
   type SideKey,
   type Sides,
   type TeamView,
@@ -20,6 +19,7 @@ import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
 import { NumberInput } from './NumberInput';
+import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -244,13 +244,8 @@ function readGame(
     sideOf,
     /** What was tapped or last followed from a score. A score is used in its place. */
     winner: game?.result,
-    points: { a: `${game?.score?.a ?? ''}`, b: `${game?.score?.b ?? ''}` },
+    points: readPoints(game?.score),
   };
-}
-
-/** Returns nothing unless both sides have points. */
-function readScore({ a, b }: Sides<string>): Score | undefined {
-  return a === '' || b === '' ? undefined : { a: Number(a), b: Number(b) };
 }
 
 const styles = StyleSheet.create({

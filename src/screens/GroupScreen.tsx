@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import type {
+  GameView,
   GroupSession,
   GroupSummary,
   GroupView,
+  MatchPosition,
   PlayerView,
   Sides,
   TeamView,
@@ -22,6 +24,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen, type Period } from './LeaderboardScreen';
 import { ListRow } from './ListRow';
+import { MatchScreen } from './MatchScreen';
 import { NewBracketScreen } from './NewBracketScreen';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
@@ -57,13 +60,22 @@ type Place =
   | { name: 'new-game'; cameFrom: 'players' | 'history' }
   | { name: 'new-game'; cameFrom: 'teams' | 'pick-teams'; teams: Sides<TeamView> }
   | { name: 'game'; gameId: string }
-  | { name: 'bracket'; bracketId: string }
+  | BracketPlace
+  | { name: 'match'; bracketId: string; position: MatchPosition; back: Place }
   | { name: 'attendance'; startsOver: boolean }
   | {
       name: 'player' | 'starting-totals';
       playerId: string;
       cameFrom: 'players' | 'leaderboard';
     };
+
+type BracketPlace = {
+  name: 'bracket';
+  bracketId: string;
+  /** The round to show first, on coming back from one of its matches. */
+  startRound?: number;
+  cameFrom: 'brackets' | 'history';
+};
 
 export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const [place, setPlace] = useState<Place>({ name: 'players' });
@@ -75,6 +87,18 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const goToHistory = () => setPlace({ name: 'history' });
   const goToBrackets = () => setPlace({ name: 'brackets' });
   const goToGroups = () => setPlace({ name: 'groups' });
+
+  function openFromHistory({ id, bracketMatch }: GameView) {
+    if (!bracketMatch) return setPlace({ name: 'game', gameId: id });
+    const { bracketId, round, slot } = bracketMatch;
+    const bracket = group.brackets.find((b) => b.id === bracketId);
+    if (bracket?.rounds[round][slot].game?.id === id) {
+      const back: Place = { name: 'history' };
+      return setPlace({ name: 'match', bracketId, position: { round, slot }, back });
+    }
+    // An earlier result has changed since, so the match is now between other teams.
+    setPlace({ name: 'bracket', bracketId, startRound: round, cameFrom: 'history' });
+  }
 
   if (place.name === 'add-player') {
     return <AddPlayerScreen session={session} onDone={goToPlayers} />;
@@ -182,7 +206,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     return (
       <BracketsScreen
         brackets={group.brackets}
-        onOpen={(bracketId) => setPlace({ name: 'bracket', bracketId })}
+        onOpen={(bracketId) =>
+          setPlace({ name: 'bracket', bracketId, cameFrom: 'brackets' })
+        }
         onCreate={() => setPlace({ name: 'new-bracket' })}
         onBack={goToPlayers}
       />
@@ -193,7 +219,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       <NewBracketScreen
         session={session}
         group={group}
-        onCreated={(bracketId) => setPlace({ name: 'bracket', bracketId })}
+        onCreated={(bracketId) =>
+          setPlace({ name: 'bracket', bracketId, cameFrom: 'brackets' })
+        }
         onBack={goToBrackets}
       />
     );
@@ -201,10 +229,50 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   if (place.name === 'bracket') {
     const bracket = group.brackets.find(({ id }) => id === place.bracketId);
     if (bracket) {
-      return <BracketScreen session={session} bracket={bracket} onBack={goToBrackets} />;
+      return (
+        <BracketScreen
+          session={session}
+          bracket={bracket}
+          startRound={place.startRound}
+          onOpenMatch={(position) =>
+            setPlace({
+              name: 'match',
+              bracketId: bracket.id,
+              position,
+              back: { ...place, startRound: position.round },
+            })
+          }
+          onBack={() => setPlace({ name: place.cameFrom })}
+        />
+      );
     }
     // The database refused it after it was made here.
     goToBrackets();
+    return null;
+  }
+  if (place.name === 'match') {
+    const { position, back } = place;
+    const goBack = () => setPlace(back);
+    const bracket = group.brackets.find(({ id }) => id === place.bracketId);
+    const match = bracket?.rounds[position.round][position.slot];
+    if (bracket && match?.sides.a && match.sides.b) {
+      const teams = { a: match.sides.a, b: match.sides.b };
+      return (
+        <MatchScreen
+          // Starts over if a correction on another phone changes who plays.
+          key={`${teams.a.id} ${teams.b.id}`}
+          session={session}
+          bracket={bracket}
+          position={position}
+          match={match}
+          teams={teams}
+          onDone={goBack}
+          onBack={goBack}
+        />
+      );
+    }
+    // Another phone took back the result that put a team in it.
+    goBack();
     return null;
   }
   if (place.name === 'recently-deleted') {
@@ -221,8 +289,12 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       <HistoryScreen
         session={session}
         games={group.games}
+        finishedBrackets={group.finishedBrackets}
         hasDeleted={group.deletedGames.length > 0}
-        onOpen={(gameId) => setPlace({ name: 'game', gameId })}
+        onOpen={openFromHistory}
+        onOpenBracket={(bracketId) =>
+          setPlace({ name: 'bracket', bracketId, cameFrom: 'history' })
+        }
         onOpenDeleted={() => setPlace({ name: 'recently-deleted' })}
         onRecord={() => setPlace({ name: 'new-game', cameFrom: 'history' })}
         onBack={goToPlayers}

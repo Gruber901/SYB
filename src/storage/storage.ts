@@ -1,3 +1,4 @@
+import type { MatchPosition } from '../rules/bracket';
 import type { GameResult, Score, Sides } from '../rules/games';
 import type { StartingTotals } from '../rules/leaderboard';
 
@@ -42,10 +43,18 @@ export type GameRecord = RecordFields & {
   date: string;
   /** IDs of the players on each side. Kept as one field, so that both change together. */
   sides: Sides<string[]>;
-  /** Follows from the score, if there is one. */
+  /**
+   * Follows from the score, if there is one. But a bracket match is never a tie, so
+   * with a level score it is the side that was said to win.
+   */
   result: GameResult;
   /** Null without a score, since Firestore can't store a missing value. */
   score: Score | null;
+  /**
+   * Only for a game that decides a bracket match. The `id` follows from it, so that
+   * a match has one game however many phones record it.
+   */
+  bracketMatch?: MatchPosition & { bracketId: string };
 };
 
 /**
