@@ -10,6 +10,7 @@ import {
   type Sides,
   toCalendarDate,
 } from '../rules/games';
+import { rankPlayers, type Standing } from '../rules/leaderboard';
 import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
   type CurrentTeamsRecord,
@@ -81,6 +82,8 @@ export type GameView = {
   lastChangedBy?: PlayerView;
 };
 
+export type LeaderboardRow = Standing<PlayerView>;
+
 /** What someone enters about a game. */
 export type GameDetails = {
   /** A calendar date, such as "2026-12-25". */
@@ -112,6 +115,8 @@ export type GroupView = {
   games: GameView[];
   /** Games that can be restored, the last one deleted first. */
   deletedGames: GameView[];
+  /** Everyone with a game that counts, hidden players included, the best first. */
+  leaderboard: LeaderboardRow[];
   /** Whether this person may delete the group. */
   canDelete: boolean;
   /** Missing until `createInvite` has been called once for the group. */
@@ -1011,6 +1016,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     score: score ?? undefined,
     lastChangedBy: everyone.find((player) => player.id === playerIdOf(updatedBy)),
   });
+  const countedGames = games.filter((game) => !game.deleted);
   return {
     id: group.id,
     name: group.name,
@@ -1027,15 +1033,13 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
         teamViews.length,
       ),
     },
-    games: games
-      .filter((game) => !game.deleted)
-      .sort(byNewest)
-      .map(viewGame),
+    games: [...countedGames].sort(byNewest).map(viewGame),
     deletedGames: games
       .filter((game) => game.deleted)
       // Deleting was the last change, since a deleted game can't be edited.
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(viewGame),
+    leaderboard: rankPlayers(everyone, countedGames),
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),
   };

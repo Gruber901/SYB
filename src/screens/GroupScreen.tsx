@@ -18,6 +18,7 @@ import { GameScreen } from './GameScreen';
 import { GroupsScreen } from './GroupsScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
+import { LeaderboardScreen } from './LeaderboardScreen';
 import { ListRow } from './ListRow';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
@@ -40,6 +41,7 @@ type SimplePlace =
   | 'create-group'
   | 'teams'
   | 'pick-teams'
+  | 'leaderboard'
   | 'history'
   | 'recently-deleted';
 
@@ -148,6 +150,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     goToHistory();
     return null;
   }
+  if (place.name === 'leaderboard') {
+    return <LeaderboardScreen leaderboard={group.leaderboard} onBack={goToPlayers} />;
+  }
   if (place.name === 'recently-deleted') {
     return (
       <RecentlyDeletedScreen
@@ -231,6 +236,11 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
           />
         }
         right={<Button label="History" look="plain" onPress={goToHistory} />}
+      />
+      <Button
+        label="Leaderboard"
+        look="plain"
+        onPress={() => setPlace({ name: 'leaderboard' })}
       />
       <ButtonPair
         left={

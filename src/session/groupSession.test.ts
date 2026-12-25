@@ -146,6 +146,7 @@ test('a created group opens with its creator as a player', async () => {
       hiddenPlayers: [],
       games: [],
       deletedGames: [],
+      leaderboard: [],
       canDelete: true,
     },
     groups: [{ id: expect.any(String), name: 'Sunday Football' }],
@@ -1160,6 +1161,134 @@ test('a player whose only game is deleted cannot be deleted, so it can be restor
   await session.restoreGame(id);
   expect(groupIn(session).games).toMatchObject([
     { sides: { a: [{ name: 'Sam' }], b: [{ name: 'Alex' }] } },
+  ]);
+});
+
+const leaderboardIn = (session: ReturnType<typeof openApp>) =>
+  groupIn(session).leaderboard.map(({ player, ...record }) => ({
+    name: player.name,
+    ...record,
+  }));
+
+/** Records games between two players, given as the outcome for the first of them. */
+async function recordResults(
+  session: ReturnType<typeof openApp>,
+  a: string,
+  b: string,
+  outcomes: GameDetails['outcome'][],
+) {
+  for (const outcome of outcomes) {
+    await session.recordGame({ date: '2026-12-25', sides: { a: [a], b: [b] }, outcome });
+  }
+}
+
+test('the leaderboard counts results, with a tie as half a win in win percentage', async () => {
+  const { session, sam, alex } = await openAppWithFourPlayers();
+
+  await recordResults(session, sam, alex, ['a', { a: 7, b: 3 }, 'b', 'tie']);
+
+  expect(leaderboardIn(session)).toEqual([
+    { name: 'Sam', rank: 1, wins: 2, losses: 1, ties: 1, gamesPlayed: 4, winPercentage: 62.5 },
+    { name: 'Alex', rank: 2, wins: 1, losses: 2, ties: 1, gamesPlayed: 4, winPercentage: 37.5 },
+  ]);
+});
+
+test('the leaderboard is ordered by wins, and equal wins by win percentage', async () => {
+  const { session, sam, alex, jo, pat } = await openAppWithFourPlayers();
+
+  // Alex wins 2 of 5, Jo 2 of 3 and Pat 1 of 1.
+  await recordResults(session, alex, sam, ['a', 'a', 'b', 'b', 'b']);
+  await recordResults(session, jo, sam, ['a', 'a', 'b']);
+  await recordResults(session, pat, sam, ['a']);
+
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Sam', rank: 1, wins: 4 },
+    { name: 'Jo', rank: 2, wins: 2, gamesPlayed: 3 },
+    { name: 'Alex', rank: 3, wins: 2, gamesPlayed: 5 },
+    { name: 'Pat', rank: 4, wins: 1, winPercentage: 100 },
+  ]);
+});
+
+test('players equal on wins and win percentage share a rank, and the next is skipped', async () => {
+  const { session, sam, alex, jo, pat } = await openAppWithFourPlayers();
+
+  await recordResults(session, sam, pat, ['a', 'a', 'b']);
+  await recordResults(session, jo, pat, ['a', 'a', 'tie', 'tie', 'b', 'b']);
+  await recordResults(session, alex, pat, ['a', 'a', 'b']);
+
+  // Pat has 4 wins, and Jo has 2 wins and 2 ties in 6 games.
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Pat', rank: 1 },
+    { name: 'Alex', rank: 2, wins: 2 },
+    { name: 'Sam', rank: 2, wins: 2 },
+    { name: 'Jo', rank: 4, wins: 2, winPercentage: 50 },
+  ]);
+});
+
+test('hidden players with games are on the leaderboard, and players without games are not', async () => {
+  const { session, sam, alex, jo } = await openAppWithFourPlayers();
+  await recordResults(session, alex, sam, ['a']);
+
+  await session.hidePlayer(alex);
+  await session.hidePlayer(jo);
+
+  expect(leaderboardIn(session)).toMatchObject([{ name: 'Alex' }, { name: 'Sam' }]);
+});
+
+test('everyone’s leaderboard follows games as they are recorded, edited, deleted and restored', async () => {
+  const { session, friend, sam, alex } = await openTwoPhones();
+  const winsOnFriendsPhone = () =>
+    leaderboardIn(friend).map(({ name, wins, gamesPlayed }) => [name, wins, gamesPlayed]);
+  expect(winsOnFriendsPhone()).toEqual([]);
+
+  const { id } = await recordGameIn(session, { sam, alex });
+  expect(winsOnFriendsPhone()).toEqual([['Sam', 1, 1], ['Alex', 0, 1]]);
+
+  await session.editGame(id, { sides: { a: [sam], b: [alex] }, outcome: 'b' });
+  expect(winsOnFriendsPhone()).toEqual([['Alex', 1, 1], ['Sam', 0, 1]]);
+
+  await session.deleteGame(id);
+  expect(winsOnFriendsPhone()).toEqual([]);
+
+  await session.restoreGame(id);
+  expect(winsOnFriendsPhone()).toEqual([['Alex', 1, 1], ['Sam', 0, 1]]);
+});
+
+test('players with different records but equal wins and win percentage share a rank', async () => {
+  const { session, sam, alex, jo } = await openAppWithFourPlayers();
+
+  // Ties worth half a win leave Alex at 50%, as if they had never been played.
+  await recordResults(session, sam, jo, ['a', 'a', 'b', 'b']);
+  await recordResults(session, alex, jo, ['a', 'a', 'b', 'b', 'tie', 'tie']);
+
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Jo', rank: 1 },
+    { name: 'Alex', rank: 2, wins: 2, ties: 2, winPercentage: 50 },
+    { name: 'Sam', rank: 2, wins: 2, ties: 0, winPercentage: 50 },
+  ]);
+});
+
+test('a game counts for everyone on both sides, and correcting who played moves it', async () => {
+  const { session, sam, alex, jo, pat } = await openAppWithFourPlayers();
+  await session.recordGame({
+    date: '2026-12-25',
+    sides: { a: [sam, alex], b: [jo, pat] },
+    outcome: 'a',
+  });
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Alex', rank: 1, wins: 1, losses: 0 },
+    { name: 'Sam', rank: 1, wins: 1, losses: 0 },
+    { name: 'Jo', rank: 3, wins: 0, losses: 1 },
+    { name: 'Pat', rank: 3, wins: 0, losses: 1 },
+  ]);
+
+  const { id } = groupIn(session).games[0];
+  await session.editGame(id, { sides: { a: [sam, jo], b: [pat] }, outcome: 'a' });
+
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Jo', wins: 1, losses: 0 },
+    { name: 'Sam', wins: 1, losses: 0 },
+    { name: 'Pat', wins: 0, losses: 1 },
   ]);
 });
 
