@@ -24,3 +24,7 @@
 - Saving a game started from the teams goes back to the Teams page, which says it was saved, instead of to History. A rematch without a score is then "New game", the winner and "Save".
 - The group session tests cover which teams can play, and that games and teams don't affect each other. How the screens fill in the sides was checked only by hand.
 - If another phone reshuffles between the two taps, the first team stays picked by its number, with its new players shown.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app. Picking two of three teams, a game between two teams, and reloading were checked there from one sign-in, and the test group was deleted. Opening without signal wasn't checked: the service worker is unchanged and is served, but the browser used couldn't register it.
