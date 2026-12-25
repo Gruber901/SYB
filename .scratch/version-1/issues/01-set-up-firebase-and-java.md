@@ -9,10 +9,10 @@
 **Spec:** `docs/specs/version-1.md`, Platform and Owner setup
 
 - [ ] A Firebase project exists on the no-payment-card plan, with Firestore, anonymous sign-in and web hosting turned on
-- [ ] The development PC is signed in to Firebase and can see the project
+- [x] The development PC is signed in to Firebase and can see the project
 - [ ] Java is installed and the Firebase emulator starts on the PC
 - [x] The free plan's hosting limits are checked against Firebase's current documentation and noted under Comments
-- [ ] The project's ID is noted under Comments; no passwords, tokens or private keys are put in the repository, which is public
+- [x] The project's ID is noted under Comments; no passwords, tokens or private keys are put in the repository, which is public
 
 ## Comments
 
@@ -25,3 +25,10 @@
 **2026-12-25: emulator requirements**
 
 - The Firestore emulator needs [JDK 25 or newer](https://firebase.google.com/docs/emulator-suite/install_and_configure) and Node 22 or newer. The PC has Node 26.
+
+**2026-12-25: project**
+
+- Project ID: `sybowl-650fe`. Web address: https://sybowl-650fe.web.app (nothing published yet).
+- Firestore is a Standard edition database in `nam5` (United States). A read without signing in is refused.
+- The PC is signed in with Firebase tool 16.0.1 and lists the project.
+- Still to confirm: anonymous sign-in is on, the project is on the Spark plan, and the emulator starts once Java is installed.
