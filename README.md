@@ -47,6 +47,8 @@ npm run deploy
 
 This builds the site into `dist/` and publishes it with the access rules and database indexes. Run the tests first; the command doesn't.
 
+If `firestore.indexes.json` changed, publish it several minutes ahead with `firebase deploy --only firestore:indexes`. Until Firebase finishes building a new index, the live app can't use it and shows "Your group couldn't be opened".
+
 ## How it fits together
 
 - `src/screens/`: what people see. Screens act only through the group session.
