@@ -26,10 +26,12 @@
 - The access rules have no update rule for invites or members yet. Resetting needs one for the invite's `code`. A removed member still has a member record, so letting them rejoin with a new link needs an update rule there too.
 - Changing the code already ends the access of guests, who have opened the link but not joined. An emulator test covers this by changing the code as the owner; it can use the real reset instead.
 
-**2026-12-25: built, not yet published**
+**2026-12-25: published**
 
 - Access is removed per player: every phone linked to that player loses it. If a stranger joined under a friend's name, the friend also needs the new link to get back in.
 - The creator can also remove other phones that joined under the creator's own name, but never the phone that created the group.
 - The access rules refuse a removal unless the invite's code changes in the same save.
 - Known gap: if a player is deleted at the moment someone joins as them, that phone keeps access and the app has no button to remove it, because only listed players have a screen.
 - Checked in a desktop browser at phone size against the local emulators.
+- Live at https://sybowl-650fe.web.app. A reset, the old link being refused, and a removal were checked there between two sign-ins, 7 times out of 7. The test groups were deleted.
+- Found while checking, and also in ticket 04's code: when a group's first invite is made, the phone that made it sometimes stays on "Preparing the invite…" until the page is reloaded. The invite is saved, but the phone's watch never confirms it (`watchInvite` waits for `hasPendingWrites` to clear). It happened in 2 of 16 scripted tries whose results were recorded, and once in the browser. A reset waits for the same confirmation, but didn't fail in 8 tries.
