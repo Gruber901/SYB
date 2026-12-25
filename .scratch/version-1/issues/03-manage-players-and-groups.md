@@ -18,11 +18,12 @@
 
 ## Comments
 
-**2026-12-25: built, not published**
+**2026-12-25: published**
 
-- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Not yet on the live site or a real phone.
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators.
 - Added rule: a player with a phone linked can't be deleted, only hidden, because their member record would point at nobody. Like the rule for games, it is checked in the group session and not by the access rules.
 - Games that were deleted still stop a player being deleted, because they can be restored.
 - Deleting marks the record as deleted and is final. Members can still read a deleted group's data, but nobody can change it.
 - The last group used is remembered on each device. If it is gone, the most recently joined group opens.
 - Game records so far hold only the group and the player IDs on each side. Ticket 07 adds the rest, and the access rules that let games be written.
+- Live at https://sybowl-650fe.web.app. Adding, renaming, hiding, restoring and deleting a player were checked there in a desktop browser, on the "Publish check" group from ticket 02, which has no `hidden` field on its player. The group actions were not checked on the live site, and nothing has been tried on a real phone.
