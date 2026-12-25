@@ -27,14 +27,15 @@ type GroupScreenProps = {
 
 type Place =
   | { name: 'players' | 'add-player' | 'invite' | 'groups' | 'create-group' }
-  | { name: 'teams' | 'attendance' }
+  | { name: 'teams' }
+  | { name: 'attendance'; startsOver: boolean }
   | { name: 'player'; playerId: string };
 
 export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const [place, setPlace] = useState<Place>({ name: 'players' });
   const goToPlayers = () => setPlace({ name: 'players' });
   const goToTeams = () => setPlace({ name: 'teams' });
-  const goToAttendance = () => setPlace({ name: 'attendance' });
+  const goToAttendance = () => setPlace({ name: 'attendance', startsOver: false });
   const goToGroups = () => setPlace({ name: 'groups' });
 
   if (place.name === 'add-player') {
@@ -63,6 +64,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         session={session}
         currentTeams={group.currentTeams}
         onChoosePlayers={goToAttendance}
+        onStartOver={() => setPlace({ name: 'attendance', startsOver: true })}
         onBack={goToPlayers}
       />
     );
@@ -72,6 +74,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       <AttendanceScreen
         session={session}
         group={group}
+        startsOver={place.startsOver}
         onMade={goToTeams}
         onBack={group.currentTeams ? goToTeams : goToPlayers}
       />

@@ -123,10 +123,11 @@ export type GroupSession = {
    */
   makeTeams(playerIds: string[], teamCount: number): Promise<void>;
   /**
-   * Splits the players on the current teams again, into as many teams. Moves
-   * made by hand are lost. Refused unless `canReshuffle` is true.
+   * Splits the players on the current teams again, into as many teams unless
+   * given another number. Moves made by hand are lost. Refused unless there is a
+   * player for each team, which `canReshuffle` says for the same number of teams.
    */
-  reshuffleTeams(): Promise<void>;
+  reshuffleTeams(teamCount?: number): Promise<void>;
   /** Moves a player from one current team to another, however uneven that makes them. */
   movePlayer(playerId: string, teamNumber: number): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
@@ -603,11 +604,11 @@ export function createGroupSession({
 
     makeTeams,
 
-    async reshuffleTeams() {
+    async reshuffleTeams(teamCount) {
       const teams = listTeams(requireCurrentTeams(), requireOpenGroup());
       await makeTeams(
         teams.flat().map(({ id }) => id),
-        teams.length,
+        teamCount ?? teams.length,
       );
     },
 

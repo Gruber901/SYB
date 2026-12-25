@@ -1,29 +1,37 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { CurrentTeamsView, GroupSession } from '../session/groupSession';
+import {
+  type CurrentTeamsView,
+  type GroupSession,
+  MIN_TEAMS,
+  type TeamView,
+} from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { ListRow } from './ListRow';
 import { SavingProblem } from './SavingProblem';
 import { colors, shared } from './style';
+import { TeamCount } from './TeamCount';
 import { useSaving } from './useSaving';
 
 type TeamsScreenProps = {
   session: GroupSession;
   currentTeams: CurrentTeamsView;
   onChoosePlayers: () => void;
+  onStartOver: () => void;
   onBack: () => void;
 };
 
 /** Shows the current teams. Tapping a player and then a team moves the player. */
 export function TeamsScreen(props: TeamsScreenProps) {
-  const { session, currentTeams, onChoosePlayers, onBack } = props;
+  const { session, currentTeams, onChoosePlayers, onStartOver, onBack } = props;
   const { teams, canReshuffle } = currentTeams;
   const [movingId, setMovingId] = useState<string>();
   const saving = useSaving();
+  const everyone = teams.flatMap(({ players }) => players);
   // Missing if another phone has since taken the player off the teams.
-  const moving = teams.flatMap(({ players }) => players).find(({ id }) => id === movingId);
+  const moving = everyone.find(({ id }) => id === movingId);
 
   async function moveTo(teamNumber: number) {
     if (!moving) return;
@@ -32,9 +40,9 @@ export function TeamsScreen(props: TeamsScreenProps) {
     }
   }
 
-  function reshuffle() {
+  function reshuffle(teamCount = teams.length) {
     setMovingId(undefined);
-    saving.save(() => session.reshuffleTeams());
+    saving.save(() => session.reshuffleTeams(teamCount));
   }
 
   return (
@@ -79,17 +87,38 @@ export function TeamsScreen(props: TeamsScreenProps) {
         })}
       </ScrollView>
       <SavingProblem saving={saving} failure="The teams weren’t changed." />
+      <TeamCount
+        teamCount={teams.length}
+        playerCount={everyone.length}
+        label={`${teams.length} teams of ${describeSizes(teams)}`}
+        disabled={saving.isSaving || everyone.length < MIN_TEAMS}
+        // Players hidden since can leave fewer people than teams.
+        onChange={(teamCount) => reshuffle(Math.min(teamCount, everyone.length))}
+      />
+      <ButtonPair
+        left={<Button label="Who’s here" look="plain" onPress={onChoosePlayers} />}
+        right={<Button label="Start over" look="plain" onPress={onStartOver} />}
+      />
       <ButtonPair
         left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={<Button label="Who’s here" look="plain" onPress={onChoosePlayers} />}
-      />
-      <Button
-        label={saving.isSaving ? 'Saving…' : 'Reshuffle'}
-        disabled={!canReshuffle || saving.isSaving}
-        onPress={reshuffle}
+        right={
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Reshuffle'}
+            disabled={!canReshuffle || saving.isSaving}
+            onPress={() => reshuffle()}
+          />
+        }
       />
     </View>
   );
+}
+
+/** Such as "5", or "5–6" when sizes differ. */
+function describeSizes(teams: TeamView[]): string {
+  const sizes = teams.map(({ players }) => players.length);
+  const smallest = Math.min(...sizes);
+  const largest = Math.max(...sizes);
+  return smallest === largest ? `${smallest}` : `${smallest}–${largest}`;
 }
 
 function countPlayers(count: number): string {

@@ -29,3 +29,8 @@
 - The access rules check who may change the teams and that there are at least 2, but not that everyone listed is a player on one team only. The group session checks that.
 - "Teams" is now the main button on the group's screen, in place of "Invite friends".
 - Live at https://sybowl-650fe.web.app. Adding players from the attendance list, making teams, moving a player, reshuffling and reloading were checked there from one sign-in. The test group was deleted. Two phones at once were checked only by the automated tests, and nothing has been tried on a real phone.
+
+**2026-12-25: team size on the Teams page, not published yet**
+
+- Asked for by the owner after publishing. − and + on the Teams page split the same people again into fewer or more teams, which discards moves made by hand, like reshuffling. The sizes are shown between them.
+- "Start over" opens "Who showed up?" with nobody ticked. The current teams stay until new ones are made. "Who's here" still starts with the people on the current teams ticked.

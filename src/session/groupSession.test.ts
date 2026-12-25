@@ -805,3 +805,21 @@ test('a player who is hidden or deleted leaves the current teams', async () => {
   expect(groupIn(session).currentTeams?.canReshuffle).toBe(false);
   await expect(session.reshuffleTeams()).rejects.toThrow();
 });
+
+test('the same people can be split again into more or fewer teams', async () => {
+  const session = await openAppWithPlayers(8);
+  const present = groupIn(session).players.slice(0, 7);
+  await session.makeTeams(idsOf(present), 2);
+
+  await session.reshuffleTeams(3);
+  expect(sizesOf(teamsIn(session)).sort()).toEqual([2, 2, 3]);
+  expect(teamsIn(session).flat().sort()).toEqual(namesOf(present));
+
+  await session.reshuffleTeams(7);
+  expect(sizesOf(teamsIn(session))).toEqual([1, 1, 1, 1, 1, 1, 1]);
+
+  const before = teamsIn(session);
+  await expect(session.reshuffleTeams(8)).rejects.toThrow();
+  await expect(session.reshuffleTeams(1)).rejects.toThrow();
+  expect(teamsIn(session)).toEqual(before);
+});

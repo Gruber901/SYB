@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { type GroupSession, type GroupView, MIN_TEAMS } from '../session/groupSession';
 import { Button } from './Button';
@@ -7,24 +7,28 @@ import { ListRow } from './ListRow';
 import { NameField } from './NameField';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
+import { TeamCount } from './TeamCount';
 import { useAddPlayer } from './useAddPlayer';
 import { useSaving } from './useSaving';
 
 type AttendanceScreenProps = {
   session: GroupSession;
   group: GroupView;
+  /** Whether to begin with nobody chosen, rather than everyone on the current teams. */
+  startsOver: boolean;
   onMade: () => void;
   onBack: () => void;
 };
 
 /** Where an organizer taps who showed up and chooses how many teams to make. */
-export function AttendanceScreen({ session, group, onMade, onBack }: AttendanceScreenProps) {
-  const { currentTeams } = group;
+export function AttendanceScreen(props: AttendanceScreenProps) {
+  const { session, group, startsOver, onMade, onBack } = props;
+  const lastTeams = startsOver ? undefined : group.currentTeams?.teams;
   // Starts from the last teams, since mostly the same people are still there.
   const [chosenIds, setChosenIds] = useState<ReadonlySet<string>>(
-    () => new Set(currentTeams?.teams.flatMap(({ players }) => players.map(({ id }) => id))),
+    () => new Set(lastTeams?.flatMap(({ players }) => players.map(({ id }) => id))),
   );
-  const [teamCount, setTeamCount] = useState(currentTeams?.teams.length ?? MIN_TEAMS);
+  const [teamCount, setTeamCount] = useState(lastTeams?.length ?? MIN_TEAMS);
   const {
     name: newName,
     setName: setNewName,
@@ -89,29 +93,12 @@ export function AttendanceScreen({ session, group, onMade, onBack }: AttendanceS
         />
         <SavingProblem saving={adding} failure="The player wasn’t added." />
       </ScrollView>
-      <View style={styles.teamCount}>
-        <View style={styles.step}>
-          <Button
-            label="−"
-            accessibleLabel="Fewer teams"
-            look="plain"
-            disabled={teamCount <= MIN_TEAMS}
-            onPress={() => setTeamCount(teamCount - 1)}
-          />
-        </View>
-        <Text role="status" style={[shared.heading, styles.count]}>
-          {teamCount} teams, {present.length} here
-        </Text>
-        <View style={styles.step}>
-          <Button
-            label="+"
-            accessibleLabel="More teams"
-            look="plain"
-            disabled={teamCount >= present.length}
-            onPress={() => setTeamCount(teamCount + 1)}
-          />
-        </View>
-      </View>
+      <TeamCount
+        teamCount={teamCount}
+        playerCount={present.length}
+        label={`${teamCount} teams, ${present.length} here`}
+        onChange={setTeamCount}
+      />
       <SavingProblem saving={making} failure="The teams weren’t made." />
       <Button label="Back" look="plain" onPress={onBack} />
       <Button
@@ -122,9 +109,3 @@ export function AttendanceScreen({ session, group, onMade, onBack }: AttendanceS
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  teamCount: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  step: { width: 72 },
-  count: { flex: 1, textAlign: 'center' },
-});
