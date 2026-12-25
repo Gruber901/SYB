@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Manage players and groups)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 12, 13, 14, 15, 16, 17, 21, 26
 
