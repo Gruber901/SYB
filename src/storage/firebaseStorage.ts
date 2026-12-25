@@ -7,6 +7,7 @@ import {
   type Firestore,
   onSnapshot,
   query,
+  type QuerySnapshot,
   updateDoc,
   where,
   writeBatch,
@@ -30,6 +31,18 @@ import type {
  * collections beneath, so that the access rules can protect a group as a whole.
  */
 export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage {
+  /** Invite codes this phone saved and the database accepted. */
+  const acceptedCodes = new Set<string>();
+  const onCodeAccepted = new Set<() => void>();
+
+  /** Notes the invite codes among the saved fields, once the database accepts them. */
+  function noteAcceptedCodes(saved: object[]) {
+    const codes = saved.flatMap((fields) => ('code' in fields ? [String(fields.code)] : []));
+    if (codes.length === 0) return;
+    codes.forEach((code) => acceptedCodes.add(code));
+    onCodeAccepted.forEach((report) => report());
+  }
+
   function watchGroupRecord(
     groupId: string,
     onData: (group: GroupRecord) => void,
@@ -82,20 +95,34 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     onError: (error: Error) => void,
   ): Unsubscribe {
     let current: InviteRecord | undefined;
-    return onSnapshot(
+    let latest: QuerySnapshot | undefined;
+    const report = () => {
+      if (!latest) return;
+      // Friends would be refused until the database accepts a new code. Until
+      // then, the one before it still works. The watch alone can't be relied on
+      // to say so: sometimes it never confirms an invite this phone just made.
+      const accepted = latest.docs.find(
+        (d) => !d.metadata.hasPendingWrites || acceptedCodes.has(d.data().code),
+      );
+      if (accepted) current = accepted.data() as InviteRecord;
+      onData(current);
+    };
+    onCodeAccepted.add(report);
+    const stop = onSnapshot(
       // Watched as a collection, though it holds one invite: the emulator can
       // miss a document that is created just after a watch on it alone starts.
       collection(firestore, 'groups', groupId, 'invites'),
       { includeMetadataChanges: true },
       (snapshot) => {
-        // Friends would be refused until the database accepts a new code. Until
-        // then, the one before it still works.
-        const accepted = snapshot.docs.find((d) => !d.metadata.hasPendingWrites);
-        if (accepted) current = accepted.data() as InviteRecord;
-        onData(current);
+        latest = snapshot;
+        report();
       },
       onError,
     );
+    return () => {
+      onCodeAccepted.delete(report);
+      stop();
+    };
   }
 
   return {
@@ -111,10 +138,12 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         batch.set(doc(firestore, pathOf(record)), record);
       }
       await batch.commit();
+      noteAcceptedCodes(records);
     },
 
     async update(record, changes) {
       await updateDoc(doc(firestore, pathOf(record)), changes as DocumentData);
+      noteAcceptedCodes([changes]);
     },
 
     async updateTogether(updates) {
@@ -123,6 +152,7 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         batch.update(doc(firestore, pathOf(record)), changes as DocumentData);
       }
       await batch.commit();
+      noteAcceptedCodes(updates.map(({ changes }) => changes));
     },
 
     watchMemberships(userId, onData, onError) {
