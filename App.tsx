@@ -1,0 +1,36 @@
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useSyncExternalStore } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { openGroupSession } from './src/openGroupSession';
+import { CreateGroupScreen } from './src/screens/CreateGroupScreen';
+import { GroupScreen } from './src/screens/GroupScreen';
+import { LoadingScreen } from './src/screens/LoadingScreen';
+import { colors, shared } from './src/screens/style';
+
+const session = openGroupSession();
+
+export default function App() {
+  useEffect(() => session.start(), []);
+  const state = useSyncExternalStore(session.subscribe, session.getState);
+
+  return (
+    <View style={styles.app}>
+      <StatusBar style="dark" />
+      {state.status === 'loading' && <LoadingScreen />}
+      {state.status === 'failed' && (
+        <View style={shared.screen}>
+          <Text role="alert" style={shared.problem}>
+            Your group couldn’t be opened. Check your connection, then reload the page.
+          </Text>
+        </View>
+      )}
+      {state.status === 'no-group' && <CreateGroupScreen session={session} />}
+      {state.status === 'group' && <GroupScreen group={state.group} />}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  app: { flex: 1, backgroundColor: colors.background },
+});

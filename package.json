@@ -1,0 +1,30 @@
+{
+  "name": "braket",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "expo": "~58.1.5",
+    "expo-status-bar": "~58.0.6",
+    "firebase": "^13.5.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-web": "^0.21.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "web": "expo start --web",
+    "emulators": "firebase emulators:start --only auth,firestore",
+    "test": "vitest run",
+    "test:emulator": "firebase emulators:exec --only auth,firestore \"vitest run --config vitest.emulator.config.mts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "expo export --platform web --clear",
+    "deploy": "npm run build && firebase deploy --only firestore,hosting"
+  },
+  "private": true
+}

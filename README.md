@@ -1,0 +1,56 @@
+# Braket
+
+A phone-first website for tracking casual games between friends. What it does and why is in [docs/specs/version-1.md](docs/specs/version-1.md).
+
+Live site: https://sybowl-650fe.web.app
+
+## Set up
+
+You need Node 22 or newer, JDK 25 or newer (for the Firebase emulators) and the Firebase tool:
+
+```
+npm install -g firebase-tools
+npm install
+```
+
+## Run the app
+
+In one terminal, start the local database and sign-in service:
+
+```
+npm run emulators
+```
+
+In another, start the app, then open http://localhost:8081:
+
+```
+npm run web
+```
+
+This uses only the local emulators, so nothing reaches the live site. Local data is lost when the emulators stop.
+
+## Test
+
+| Command | What it checks |
+|---|---|
+| `npm test` | The group session, with in-memory storage |
+| `npm run test:emulator` | Firebase storage and the access rules, against the emulators. It starts and stops them itself, so stop `npm run emulators` first. |
+| `npm run typecheck` | Types |
+
+## Publish
+
+Sign in once with `firebase login`, using an account that can access the `sybowl-650fe` project. Then:
+
+```
+npm run deploy
+```
+
+This builds the site into `dist/` and publishes it with the access rules and database indexes. Run the tests first; the command doesn't.
+
+## How it fits together
+
+- `src/screens/`: what people see. Screens act only through the group session.
+- `src/session/`: the group session, the single entry point for screens. Storage, the current date, ID creation and randomness are passed in.
+- `src/storage/`: the storage interface, with a Firebase version and an in-memory version for tests.
+- `src/openGroupSession.ts`: connects the real app to Firebase.
+- `firestore.rules`: who can read and write.

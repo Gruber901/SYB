@@ -1,0 +1,84 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function groupPath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId);
+    }
+
+    function memberPath(groupId, userId) {
+      return /databases/$(database)/documents/groups/$(groupId)/members/$(userId);
+    }
+
+    function playerPath(groupId, playerId) {
+      return /databases/$(database)/documents/groups/$(groupId)/players/$(playerId);
+    }
+
+    function isMember(groupId) {
+      return signedIn()
+        && exists(memberPath(groupId, request.auth.uid))
+        && get(memberPath(groupId, request.auth.uid)).data.deleted == false;
+    }
+
+    // True only while the signed-in person is creating this group, for the
+    // records written together with it.
+    function isCreatingGroup(groupId) {
+      return signedIn()
+        && !exists(groupPath(groupId))
+        && existsAfter(groupPath(groupId))
+        && getAfter(groupPath(groupId)).data.creatorId == request.auth.uid;
+    }
+
+    function isNewRecord(kind, id, ownFields) {
+      let record = request.resource.data;
+      return record.keys().hasOnly(
+          ['kind', 'id', 'createdAt', 'updatedAt', 'updatedBy', 'deleted'].concat(ownFields))
+        && record.kind == kind
+        && record.id == id
+        && record.createdAt is number
+        && record.updatedAt == record.createdAt
+        && record.updatedBy == request.auth.uid
+        && record.deleted == false;
+    }
+
+    // Keep the length in step with MAX_NAME_LENGTH in groupSession.ts.
+    function hasValidName() {
+      let name = request.resource.data.name;
+      return name is string && name.size() > 0 && name.size() <= 40;
+    }
+
+    match /groups/{groupId} {
+      allow read: if isMember(groupId);
+      allow create: if isCreatingGroup(groupId)
+        && isNewRecord('group', groupId, ['name', 'creatorId'])
+        && hasValidName()
+        && existsAfter(memberPath(groupId, request.auth.uid));
+
+      match /players/{playerId} {
+        allow read: if isMember(groupId);
+        allow create: if isCreatingGroup(groupId)
+          && isNewRecord('player', playerId, ['groupId', 'name'])
+          && request.resource.data.groupId == groupId
+          && hasValidName();
+      }
+
+      match /members/{userId} {
+        allow read: if isMember(groupId);
+        allow create: if isCreatingGroup(groupId)
+          && isNewRecord('member', userId, ['groupId', 'playerId'])
+          && userId == request.auth.uid
+          && request.resource.data.groupId == groupId
+          && existsAfter(playerPath(groupId, request.resource.data.playerId));
+      }
+    }
+
+    // Lets people find the groups they belong to, and nobody else's memberships.
+    match /{path=**}/members/{userId} {
+      allow list: if signedIn() && resource.data.id == request.auth.uid;
+    }
+  }
+}
