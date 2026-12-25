@@ -42,3 +42,7 @@
 **2026-12-25: round delete button, built, not published**
 
 - The owner swiped a game open on an iPhone, and asked for a red circle with a white trash can and a gap before it, in place of the red "Delete" block. Checked in a desktop browser at phone size.
+
+**2026-12-25: round delete button published**
+
+- Live at https://sybowl-650fe.web.app. Only that the site serves the new build was checked there; the button itself was tried locally.
