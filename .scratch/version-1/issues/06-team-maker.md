@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Manage players and groups)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Spec:** `docs/specs/version-1.md`, user stories 27, 28, 29, 30, 31, 32, 33, 34
 
@@ -35,3 +35,7 @@
 - Asked for by the owner after publishing. − and + on the Teams page split the same people again into fewer or more teams, which discards moves made by hand, like reshuffling. The sizes are shown between them.
 - "Start over" opens "Who showed up?" with nobody ticked. The current teams stay until new ones are made. "Who's here" still starts with the people on the current teams ticked.
 - Live at https://sybowl-650fe.web.app. Fewer and more teams, "Start over" and going back to the kept teams were checked there from one sign-in, and the test group was deleted.
+
+**2026-12-25: resolved**
+
+- Approved by the owner after it was published. No result from a real phone was recorded, so ticket 23 should cover it.
