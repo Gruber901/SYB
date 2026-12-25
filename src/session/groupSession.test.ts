@@ -145,6 +145,7 @@ test('a created group opens with its creator as a player', async () => {
       ],
       hiddenPlayers: [],
       games: [],
+      deletedGames: [],
       canDelete: true,
     },
     groups: [{ id: expect.any(String), name: 'Sunday Football' }],
@@ -1066,28 +1067,132 @@ test('a player with games can only be hidden, and their games stay', async () =>
   ]);
 });
 
-// Written straight to storage until games can be deleted through the session.
-test('a player with only a deleted game cannot be deleted, as it could be restored', async () => {
-  const database = createInMemoryDatabase();
-  const { session, sam, alex } = await openAppWithFourPlayers(database);
-  await database.connect('phone-1').write([
-    {
-      kind: 'game',
-      id: 'game-1',
-      groupId: groupIn(session).id,
-      date: '2026-12-25',
-      sides: { a: [sam], b: [alex] },
-      result: 'a',
-      score: null,
-      createdAt: 1,
-      updatedAt: 1,
-      updatedBy: 'phone-1',
-      deleted: true,
-    },
-  ]);
+/** Records a game that Sam wins against Alex, and returns it. */
+async function recordGameIn(
+  session: ReturnType<typeof openApp>,
+  { sam, alex }: { sam: string; alex: string },
+  date = '2026-12-25',
+) {
+  await session.recordGame({ date, sides: { a: [sam], b: [alex] }, outcome: { a: 7, b: 3 } });
+  return groupIn(session).games.find((game) => game.date === date)!;
+}
 
+const datesOf = (games: { date: string }[]) => games.map(({ date }) => date);
+
+test('a deleted game leaves History and is listed as deleted', async () => {
+  const { session, ...ids } = await openAppWithFourPlayers();
+  const game = await recordGameIn(session, ids);
+  await recordGameIn(session, ids, '2026-12-24');
+  expect(groupIn(session).deletedGames).toEqual([]);
+
+  await session.deleteGame(game.id);
+
+  expect(datesOf(groupIn(session).games)).toEqual(['2026-12-24']);
+  expect(groupIn(session).deletedGames).toEqual([game]);
+});
+
+test('the last game deleted is listed first, whenever it was played', async () => {
+  let time = 0;
+  const session = openApp(undefined, undefined, undefined, undefined, {
+    now: () => new Date(++time),
+  });
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  const ids = { sam: playerNamed(session, 'Sam').id, alex: await session.addPlayer('Alex') };
+  const older = await recordGameIn(session, ids, '2026-12-20');
+  const newest = await recordGameIn(session, ids, '2026-12-25');
+  const middle = await recordGameIn(session, ids, '2026-12-22');
+
+  await session.deleteGame(newest.id);
+  await session.deleteGame(older.id);
+  await session.deleteGame(middle.id);
+
+  expect(datesOf(groupIn(session).deletedGames)).toEqual([
+    '2026-12-22',
+    '2026-12-20',
+    '2026-12-25',
+  ]);
+});
+
+test('any member can restore a deleted game, with its date, sides and result unchanged', async () => {
+  const { session, friend, sam, alex } = await openTwoPhones();
+  const game = await recordGameIn(session, { sam, alex }, '2026-12-20');
+  await recordGameIn(session, { sam, alex }, '2026-12-24');
+  await session.deleteGame(game.id);
+  expect(groupIn(friend).deletedGames).toMatchObject([{ lastChangedBy: { name: 'Sam' } }]);
+
+  await friend.restoreGame(game.id);
+
+  expect(datesOf(groupIn(session).games)).toEqual(['2026-12-24', '2026-12-20']);
+  expect(groupIn(session).games[1]).toEqual({
+    ...game,
+    lastChangedBy: playerNamed(session, 'Alex'),
+  });
+  expect(groupIn(session).deletedGames).toEqual([]);
+});
+
+test('a deleted game is not edited or deleted, and only a deleted one is restored', async () => {
+  const { session, ...ids } = await openAppWithFourPlayers();
+  const { id } = await recordGameIn(session, ids);
+  await expect(session.restoreGame(id)).rejects.toThrow();
+  await session.deleteGame(id);
+
+  await expect(session.editGame(id, { date: '2026-12-24' })).rejects.toThrow();
+  await expect(session.deleteGame(id)).rejects.toThrow();
+  await expect(session.restoreGame('nothing')).rejects.toThrow();
+
+  expect(groupIn(session)).toMatchObject({
+    games: [],
+    deletedGames: [{ id, date: '2026-12-25' }],
+  });
+});
+
+test('a player whose only game is deleted cannot be deleted, so it can be restored', async () => {
+  const { session, ...ids } = await openAppWithFourPlayers();
+  const { id } = await recordGameIn(session, ids);
+  await session.deleteGame(id);
+
+  expect(playerNamed(session, 'Alex').canDelete).toBe(false);
+  await expect(session.deletePlayer(ids.alex)).rejects.toThrow();
+  await session.hidePlayer(ids.alex);
+
+  await session.restoreGame(id);
+  expect(groupIn(session).games).toMatchObject([
+    { sides: { a: [{ name: 'Sam' }], b: [{ name: 'Alex' }] } },
+  ]);
+});
+
+test('a game can be deleted and restored without signal', async () => {
+  const { phone, session, friend, sam, alex } = await openTwoPhones();
+  const { id } = await recordGameIn(session, { sam, alex });
+  phone.loseSignal();
+
+  await session.deleteGame(id);
   expect(groupIn(session).games).toEqual([]);
-  await expect(session.deletePlayer(alex)).rejects.toThrow();
+  expect(groupIn(friend).games).toHaveLength(1);
+  phone.regainSignal();
+  expect(groupIn(friend).games).toEqual([]);
+
+  phone.loseSignal();
+  await session.restoreGame(id);
+  expect(groupIn(session).games).toHaveLength(1);
+  phone.regainSignal();
+  expect(groupIn(friend).games).toHaveLength(1);
+});
+
+test('two people deleting the same game is not a refused change', async () => {
+  const { phone, session, friend, sam, alex } = await openTwoPhones();
+  const { id } = await recordGameIn(session, { sam, alex });
+  phone.loseSignal();
+  await session.deleteGame(id);
+  await friend.deleteGame(id);
+
+  phone.regainSignal();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(groupStateOf(session).wasChangeRefused).toBe(false);
+  expect(groupIn(friend).deletedGames).toMatchObject([{ id }]);
 });
 
 test('two phones see each other’s games, and who last changed them', async () => {

@@ -86,9 +86,13 @@ service cloud.firestore {
 
     // This can't bring back a deleted record.
     function isChangeTo(ownFields) {
+      return resource.data.deleted == false && changesOnly(ownFields);
+    }
+
+    // This can, so what it is used for decides whether that is allowed.
+    function changesOnly(ownFields) {
       let record = request.resource.data;
-      return resource.data.deleted == false
-        && record.diff(resource.data).affectedKeys().hasOnly(
+      return record.diff(resource.data).affectedKeys().hasOnly(
           ['updatedAt', 'updatedBy', 'deleted'].concat(ownFields))
         && record.updatedAt is number
         && record.updatedBy == request.auth.uid
@@ -138,10 +142,13 @@ service cloud.firestore {
           && isNewRecord('game', gameId, ['groupId', 'date', 'sides', 'result', 'score'])
           && request.resource.data.groupId == groupId
           && isValidGame();
+        // A game is deleted or restored by itself, never while it is edited. One
+        // that is deleted already can be again, by a phone that didn't know.
         allow update: if canChangeGroup(groupId)
-          && isChangeTo(['date', 'sides', 'result', 'score'])
-          && request.resource.data.deleted == false
-          && isValidGame();
+          && (changesOnly([])
+            || (isChangeTo(['date', 'sides', 'result', 'score'])
+              && request.resource.data.deleted == false
+              && isValidGame()));
 
         function isValidGame() {
           let game = request.resource.data;

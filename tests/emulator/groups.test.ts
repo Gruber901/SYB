@@ -712,6 +712,65 @@ test.concurrent('members record and edit games, and each sees the other’s live
   await untilGroup(creator, ({ group }) => group.games[0].result === 'b');
 });
 
+test.concurrent('one member deletes a game and another restores it unchanged', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId, players } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const alex = await member.addPlayer('Alex');
+  await untilGroup(member, ({ group }) => group.players.some(({ id }) => id === alex));
+  await member.recordGame({
+    date: '2026-12-20',
+    sides: { a: [players[0].id], b: [alex] },
+    outcome: { a: 7, b: 3 },
+  });
+  const { games } = await untilGroup(creator, ({ group }) => group.games.length === 1);
+
+  await creator.deleteGame(games[0].id);
+  const deleted = await untilGroup(member, ({ group }) => group.deletedGames.length === 1);
+  expect(deleted.games).toEqual([]);
+
+  await member.restoreGame(games[0].id);
+  const restored = await untilGroup(creator, ({ group }) => group.games.length === 1);
+  expect(restored).toMatchObject({
+    games: [
+      {
+        date: '2026-12-20',
+        sides: { a: [{ id: players[0].id }], b: [{ id: alex }] },
+        result: 'a',
+        score: { a: 7, b: 3 },
+      },
+    ],
+    deletedGames: [],
+  });
+});
+
+test.concurrent('a deleted game can only be restored, or deleted again', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const game = gameIn(groupId, await storage.signIn());
+  const refused = { code: 'permission-denied' };
+  await expect(storage.write([{ ...game, deleted: true }])).rejects.toMatchObject(refused);
+  await storage.write([game]);
+  await storage.update(game, { deleted: true });
+
+  await expect(storage.update(game, { date: '2026-12-24' })).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(game, { deleted: false, date: '2026-12-24' }),
+  ).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(game, { deleted: false, updatedBy: 'someone-else' }),
+  ).rejects.toMatchObject(refused);
+  const { storage: outsider } = connectPhone();
+  const updatedBy = await outsider.signIn();
+  await expect(
+    outsider.update(game, { deleted: false, updatedBy }),
+  ).rejects.toMatchObject(refused);
+
+  await storage.update(game, { deleted: true });
+  await storage.update(game, { deleted: false });
+});
+
 test.concurrent('someone outside the group cannot see or record its games', async () => {
   const { storage: creator } = connectPhone();
   const { id: groupId } = await createGroup(creator);
@@ -749,7 +808,8 @@ test.concurrent('the access rules refuse games that would break the group', asyn
     { result: 'a' as const, score: { a: 0, b: -1 } },
     { result: 'a' as const, score: { a: 1.5, b: 1 } },
     { score: { a: 2 } },
-    { deleted: true },
+    { deleted: 'yes' },
+    { deleted: true, date: '2026-12-24' },
     { groupId: 'another' },
     { updatedBy: 'someone-else' },
   ] as Partial<GameRecord>[];

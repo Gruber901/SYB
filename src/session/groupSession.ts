@@ -110,6 +110,8 @@ export type GroupView = {
   currentTeams?: CurrentTeamsView;
   /** Newest first. */
   games: GameView[];
+  /** Games that can be restored, the last one deleted first. */
+  deletedGames: GameView[];
   /** Whether this person may delete the group. */
   canDelete: boolean;
   /** Missing until `createInvite` has been called once for the group. */
@@ -187,9 +189,9 @@ export type GroupSession = {
   /** Stops saying that a change was refused. */
   dismissRefusedChange(): void;
 
-  // These act on the open group. All but deleting and what concerns invites and
-  // access work without signal: they finish once this phone shows the change,
-  // which is shared when there is signal.
+  // These act on the open group. All but deleting a player or the group, and what
+  // concerns invites and access, work without signal: they finish once this phone
+  // shows the change, which is shared when there is signal.
   renameGroup(name: string): Promise<void>;
   /** Refused unless the group's `canDelete` is true. */
   deleteGroup(): Promise<void>;
@@ -229,6 +231,10 @@ export type GroupSession = {
    * already in the game can stay in it.
    */
   editGame(gameId: string, changes: GameChanges): Promise<void>;
+  /** Moves a game to the deleted games, so that it stops counting. */
+  deleteGame(gameId: string): Promise<void>;
+  /** Returns a deleted game to the games, with everything as it was. */
+  restoreGame(gameId: string): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
   createInvite(): Promise<void>;
   /** Replaces the invite link, so the old one stops working. Members stay in. */
@@ -350,6 +356,15 @@ export function createGroupSession({
     const player = requireOpenGroup().players.find((p) => p.id === playerId && !p.deleted);
     if (!player) throw new Error(`There is no player ${playerId}`);
     return player;
+  }
+
+  /** Finds a game among those that aren't deleted, or among those that are. */
+  function requireGame(gameId: string, { deleted } = { deleted: false }): GameRecord {
+    const game = requireOpenGroup().games.find(
+      (g) => g.id === gameId && g.deleted === deleted,
+    );
+    if (!game) throw new Error(`There is no ${deleted ? 'deleted ' : ''}game ${gameId}`);
+    return game;
   }
 
   function requireCurrentTeams(): CurrentTeamsRecord {
@@ -812,14 +827,20 @@ export function createGroupSession({
     },
 
     async editGame(gameId, { date, sides, outcome }) {
-      const data = requireOpenGroup();
-      const game = data.games.find(({ id, deleted }) => id === gameId && !deleted);
-      if (!game) throw new Error(`There is no game ${gameId}`);
-      const allowedIds = [...listPlayerIds(data), ...bothSides(game.sides)];
+      const game = requireGame(gameId);
+      const allowedIds = [...listPlayerIds(requireOpenGroup()), ...bothSides(game.sides)];
       await change(game, {
         ...(date !== undefined && { date: checkDate(date) }),
         ...(sides && { sides: checkSides(sides, allowedIds), ...readOutcome(outcome) }),
       });
+    },
+
+    async deleteGame(gameId) {
+      await change(requireGame(gameId), { deleted: true });
+    },
+
+    async restoreGame(gameId) {
+      await change(requireGame(gameId, { deleted: true }), { deleted: false });
     },
 
     async createInvite() {
@@ -1009,6 +1030,11 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     games: games
       .filter((game) => !game.deleted)
       .sort(byNewest)
+      .map(viewGame),
+    deletedGames: games
+      .filter((game) => game.deleted)
+      // Deleting was the last change, since a deleted game can't be edited.
+      .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(viewGame),
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),

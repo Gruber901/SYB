@@ -98,7 +98,7 @@ export function PlayerScreen({ session, player, isHidden, onDone }: PlayerScreen
           />
         ) : (
           <Text style={shared.body}>
-            Players with games or a phone linked can’t be deleted.
+            Players with a phone linked or games, even deleted ones, can’t be deleted.
           </Text>
         )}
       </ScrollView>

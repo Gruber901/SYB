@@ -16,6 +16,7 @@ import {
 } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
+import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
 import { SavingProblem } from './SavingProblem';
@@ -29,13 +30,14 @@ type GameScreenProps = {
   game?: GameView;
   /** The current teams that played, to fill in the sides of a new game. */
   teams?: Sides<TeamView>;
-  onSaved: () => void;
+  /** Called once the game is saved or deleted. */
+  onDone: () => void;
   onBack: () => void;
 };
 
 /** Records a game, or edits one that is saved. */
 export function GameScreen(props: GameScreenProps) {
-  const { session, group, game, teams, onSaved, onBack } = props;
+  const { session, group, game, teams, onDone, onBack } = props;
   // What was there on opening. Only what differs from it is saved, so that
   // changes made meanwhile on another phone aren't undone.
   const [opened] = useState(() => readGame(game, teams, session.today()));
@@ -105,7 +107,11 @@ export function GameScreen(props: GameScreenProps) {
         ? session.editGame(game.id, changes)
         : session.recordGame({ date, sides, outcome }),
     );
-    if (isSaved) onSaved();
+    if (isSaved) onDone();
+  }
+
+  async function deleteGame({ id }: GameView) {
+    if (await saving.save(() => session.deleteGame(id))) onDone();
   }
 
   const winnerChoice = (value: GameResult, label: string) => (
@@ -183,6 +189,15 @@ export function GameScreen(props: GameScreenProps) {
           </View>
         </View>
         <DateField label="Date" value={date} onChange={setDate} />
+        {game && (
+          <ButtonWithWarning
+            label="Delete game"
+            warning="Delete this game? It stops counting for everyone. You can restore it from “Recently deleted” in History."
+            confirmLabel="Yes, delete"
+            disabled={saving.isSaving}
+            onConfirm={() => deleteGame(game)}
+          />
+        )}
       </ScrollView>
       <View style={styles.list}>
         <Text style={shared.heading}>
@@ -197,7 +212,10 @@ export function GameScreen(props: GameScreenProps) {
       <Text role="status" style={[shared.body, styles.missing]}>
         {missing}
       </Text>
-      <SavingProblem saving={saving} failure="The game wasn’t saved." />
+      <SavingProblem
+        saving={saving}
+        failure={game ? 'The change wasn’t saved.' : 'The game wasn’t saved.'}
+      />
       <ButtonPair
         left={<Button label="Back" look="plain" onPress={onBack} />}
         right={

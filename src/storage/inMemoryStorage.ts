@@ -71,7 +71,10 @@ export function createInMemoryDatabase() {
     }
   }
 
-  /** Changes all of the records, or none if one is missing or was deleted. */
+  /**
+   * Changes all of the records, or none if one is missing or was deleted. A deleted
+   * game can still be restored, or deleted again by a phone that didn't know.
+   */
   function changeAll(
     records: Records,
     updates: { record: StoredRecord; changes: object }[],
@@ -79,7 +82,10 @@ export function createInMemoryDatabase() {
     const changed = updates.map(({ record, changes }) => {
       const saved = records.get(keyOfRecord(record));
       if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
-      if (saved.deleted) throw refusal(`${record.kind} ${record.id} was deleted`);
+      const isDeletingOrRestoring = saved.kind === 'game' && 'deleted' in changes;
+      if (saved.deleted && !isDeletingOrRestoring) {
+        throw refusal(`${record.kind} ${record.id} was deleted`);
+      }
       return { ...saved, ...changes } as StoredRecord;
     });
     for (const record of changed) records.set(keyOfRecord(record), record);

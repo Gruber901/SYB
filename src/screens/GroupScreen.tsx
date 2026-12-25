@@ -21,6 +21,7 @@ import { InviteScreen } from './InviteScreen';
 import { ListRow } from './ListRow';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
+import { RecentlyDeletedScreen } from './RecentlyDeletedScreen';
 import { shared } from './style';
 import { TeamsScreen } from './TeamsScreen';
 
@@ -39,7 +40,8 @@ type SimplePlace =
   | 'create-group'
   | 'teams'
   | 'pick-teams'
-  | 'history';
+  | 'history'
+  | 'recently-deleted';
 
 type Place =
   /** `isGameSaved` is for the teams, on coming back from recording their game. */
@@ -120,7 +122,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         group={group}
         teams={teams}
         // Back to the teams, so that a rematch takes few taps.
-        onSaved={
+        onDone={
           teams ? () => setPlace({ name: 'teams', isGameSaved: true }) : goToHistory
         }
         onBack={() => setPlace({ name: place.cameFrom })}
@@ -135,17 +137,33 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         session={session}
         group={group}
         game={openGame}
-        onSaved={goToHistory}
+        onDone={goToHistory}
         onBack={goToHistory}
       />
     );
   }
-  // Also shown in place of a game that is no longer there.
-  if (place.name === 'history' || place.name === 'game') {
+  // The game was deleted, perhaps on another phone. Leaving it here keeps it from
+  // opening again by itself if someone restores it.
+  if (place.name === 'game') {
+    goToHistory();
+    return null;
+  }
+  if (place.name === 'recently-deleted') {
+    return (
+      <RecentlyDeletedScreen
+        session={session}
+        games={group.deletedGames}
+        onBack={goToHistory}
+      />
+    );
+  }
+  if (place.name === 'history') {
     return (
       <HistoryScreen
         games={group.games}
+        hasDeleted={group.deletedGames.length > 0}
         onOpen={(gameId) => setPlace({ name: 'game', gameId })}
+        onOpenDeleted={() => setPlace({ name: 'recently-deleted' })}
         onRecord={() => setPlace({ name: 'new-game', cameFrom: 'history' })}
         onBack={goToPlayers}
       />

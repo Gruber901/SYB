@@ -4,12 +4,23 @@
 
 **Blocked by:** 07 (Record and edit a game)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Spec:** `docs/specs/version-1.md`, user stories 43, 44, 99
 
-- [ ] A game can be deleted and leaves History
-- [ ] Recently deleted lists deleted games, and any member can restore one
-- [ ] A restored game returns to History with its date, sides and result unchanged
-- [ ] A player whose only games are deleted still can't be deleted outright, so a restore never points to a missing player
-- [ ] Group session tests cover deleting and restoring
+- [x] A game can be deleted and leaves History
+- [x] Recently deleted lists deleted games, and any member can restore one
+- [x] A restored game returns to History with its date, sides and result unchanged
+- [x] A player whose only games are deleted still can't be deleted outright, so a restore never points to a missing player
+- [x] Group session tests cover deleting and restoring
+
+## Comments
+
+**2026-12-25: built, not published**
+
+- Checked with both kinds of test, and in a desktop browser at phone size against the local emulators. Nothing has been tried on a real phone.
+- "Delete game" is at the end of the Edit game page, and asks once more before deleting. "Recently deleted" is a button in History, shown only when there is something in it. It also says who deleted each game.
+- Deleting and restoring work without signal. If two phones delete the same game, neither is told that something went wrong.
+- An edit made without signal is refused if the game was deleted before the edit arrived, and that person is told. Restoring the game brings it back without that edit.
+- If another phone deletes a game while it is being edited, the edit closes and History is shown, without saying why.
+- The access rules changed, so publishing must include them. `npm run deploy` does.
