@@ -1,10 +1,10 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
-import { colors, shared } from './style';
+import { colors } from './style';
 
 type SwipeToDeleteProps = {
-  /** Read aloud for the delete button, which only says "Delete". */
+  /** Read aloud for the delete button, which only shows a trash can. */
   deleteLabel: string;
   disabled: boolean;
   onPress: () => void;
@@ -63,10 +63,28 @@ export function SwipeToDelete(props: SwipeToDeleteProps) {
           onPress={onDelete}
           style={styles.delete}
         >
-          <Text style={shared.buttonText}>Delete</Text>
+          <TrashCan />
         </Pressable>
       </div>
     </div>
+  );
+}
+
+function TrashCan() {
+  return (
+    <svg
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={colors.actionText}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+    </svg>
   );
 }
 
@@ -89,14 +107,18 @@ const rowStyle: CSSProperties = {
 const contentStyle: CSSProperties = { flex: '0 0 100%', scrollSnapAlign: 'start' };
 const deleteStyle: CSSProperties = {
   display: 'flex',
-  flex: '0 0 88px',
+  alignItems: 'center',
+  // Space between the game and the button.
+  paddingLeft: 16,
   scrollSnapAlign: 'end',
 };
 
 const styles = StyleSheet.create({
   content: { width: '100%', minHeight: 48, paddingVertical: 8, gap: 2 },
   delete: {
-    flex: 1,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.problem,

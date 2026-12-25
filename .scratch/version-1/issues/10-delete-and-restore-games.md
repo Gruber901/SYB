@@ -38,3 +38,7 @@
 **2026-12-25: swipe to delete and slimmer screens published**
 
 - Live at https://sybowl-650fe.web.app. Uncovering "Delete" and deleting a game were checked there in a desktop browser at phone size, and the test group was deleted. A finger swipe on a real phone still hasn't been tried.
+
+**2026-12-25: round delete button, built, not published**
+
+- The owner swiped a game open on an iPhone, and asked for a red circle with a white trash can and a gap before it, in place of the red "Delete" block. Checked in a desktop browser at phone size.
