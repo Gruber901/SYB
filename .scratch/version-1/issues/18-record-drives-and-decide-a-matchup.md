@@ -34,3 +34,7 @@
 - Closes the gap in ticket 17: the access rules refuse new sides, or a swap, once there is a drive. They also refuse a drive if the one before it is missing, and a catch by someone who isn't on offense.
 - The order of a bowl now locks at the first drive rather than the first result. The spec says so.
 - The access rules allow 4 drives for each matchup, so ticket 19 must raise that for overtime.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app together with ticket 19, with the new access rules. The published build was checked to be the one built here, and its first page opens, but no bowl was played there. Nothing has been tried on a real phone.

@@ -26,3 +26,7 @@
 - The score of a matchup won in overtime includes its overtime touchdowns.
 - If two phones without signal disagree and a drive turns out to settle the matchup, any tries recorded after it no longer count. They are cleared when the result is deleted.
 - The access rules no longer limit how many drives a matchup has. They still make drives alternate, with none missing.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app together with ticket 18, with the new access rules. The published build was checked to be the one built here, and its first page opens, but no bowl was played there. Nothing has been tried on a real phone.
