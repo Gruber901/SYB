@@ -410,7 +410,11 @@ service cloud.firestore {
           && (changesOnly([])
             || (isNewDrive()
               && (resource.data.deleted == true
-                || request.resource.data.quarterbackId == resource.data.quarterbackId)));
+                || request.resource.data.quarterbackId == resource.data.quarterbackId))
+            // A correction, which can't bring back a drive that was deleted meanwhile.
+            || (isChangeTo(['isTouchdown', 'caughtBy'])
+              && request.resource.data.deleted == false
+              && hasValidOutcome()));
 
         // The ID follows from the matchup and the order, so that a drive has one record.
         // There is no last order, since overtime goes on until it is decided. That it
@@ -423,14 +427,15 @@ service cloud.firestore {
             && drive.order is int
             && drive.order >= 0
             && driveId == drive.matchupId + '-' + string(drive.order)
-            && drive.isTouchdown is bool
-            && fitsMatchup(get(/databases/$(database)/documents/groups/$(groupId)/matchups/$(drive.matchupId)).data)
+            && hasValidOutcome()
             && (drive.order == 0 || followsPrevious());
         }
 
-        function fitsMatchup(matchup) {
+        function hasValidOutcome() {
           let drive = request.resource.data;
-          return drive.quarterbackId in matchup.quarterbackIds
+          let matchup = get(/databases/$(database)/documents/groups/$(groupId)/matchups/$(drive.matchupId)).data;
+          return drive.isTouchdown is bool
+            && drive.quarterbackId in matchup.quarterbackIds
             && (drive.caughtBy == null
               || (drive.isTouchdown && drive.caughtBy in matchup.sides.offense));
         }

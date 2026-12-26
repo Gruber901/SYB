@@ -17,8 +17,9 @@ import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { DateField } from './DateField';
-import { describeDeletingResult } from './describeClearing';
+import { describeDeletingResult, describeDriveChange } from './describeClearing';
 import { DriveForm } from './DriveForm';
+import { ListRow } from './ListRow';
 import { nameMatch } from './matchNames';
 import { MatchupSides } from './MatchupSides';
 import { SavingProblem } from './SavingProblem';
@@ -43,6 +44,9 @@ export function MatchupScreen(props: MatchupScreenProps) {
   const { session, bowl, position, quarterbacks, matchup, game, forfeitWinner, onBack } = props;
   const { sides, drives, next, winnerIfEnded, canSwapFirst } = matchup;
   const saving = useSaving();
+  /** The order of the drive being corrected. */
+  const [correcting, setCorrecting] = useState<number>();
+  const corrected = correcting === undefined ? undefined : drives[correcting];
   // A result from before the app had drives has none to count.
   const touchdowns = game && drives.length === 0 ? game.score : matchup.touchdowns;
   const winner = game && game.result !== 'tie' ? quarterbacks[game.result] : undefined;
@@ -68,12 +72,13 @@ export function MatchupScreen(props: MatchupScreenProps) {
         {drives.length > 0 && (
           <View>
             <Text style={shared.heading}>Drives</Text>
+            <Text style={shared.body}>Tap one to correct it.</Text>
             {drives.map((drive, order) => (
-              <DriveRow
+              <ListRow
                 key={order}
-                drive={drive}
-                order={order}
-                quarterback={quarterbacks[drive.side].name}
+                name={`${nameTurn(drive, order)} ${quarterbacks[drive.side].name}`}
+                note={describeOutcome(drive)}
+                onPress={() => setCorrecting(order)}
               />
             ))}
           </View>
@@ -88,87 +93,96 @@ export function MatchupScreen(props: MatchupScreenProps) {
           />
         )}
       </ScrollView>
-      {winner && (
-        <Text role="status" style={shared.heading}>
-          {winner.name} {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'won and goes on'}
-        </Text>
-      )}
-      {forfeitWinner && (
-        <Text role="status" style={shared.heading}>
-          {quarterbacks[otherSide(forfeitWinner)].name} left, so{' '}
-          {quarterbacks[forfeitWinner].name}{' '}
-          {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'goes on'}
-        </Text>
-      )}
-      {next && sides && (
+      {corrected && correcting !== undefined && sides ? (
         <DriveForm
-          // Starts over once this drive is recorded, here or on another phone.
-          key={`${next.order} ${next.side}`}
-          quarterback={quarterbacks[next.side].name}
-          order={next.order}
-          overtimeRound={next.overtimeRound}
+          // Starts over for another drive, or if this one changes on another phone.
+          key={`${correcting} ${corrected.isTouchdown} ${corrected.caughtBy?.id}`}
+          quarterback={quarterbacks[corrected.side].name}
+          order={correcting}
+          overtimeRound={corrected.overtimeRound}
           offense={sides.offense}
           disabled={saving.isSaving}
-          onSave={(result) => session.recordDrive(bowl.id, position, next.order, result)}
-        />
-      )}
-      <SavingProblem saving={saving} failure="The matchup wasn’t changed." />
-      {winnerIfEnded && (
-        <Button
-          label={`End matchup: ${quarterbacks[winnerIfEnded].name} wins`}
-          look={next ? 'plain' : 'main'}
-          disabled={saving.isSaving}
-          onPress={() => saving.save(() => session.endMatchup(bowl.id, position))}
-        />
-      )}
-      {canSwapFirst && next ? (
-        <ButtonPair
-          left={<Button label="Back" look="plain" onPress={onBack} />}
-          right={
-            <Button
-              label={`${quarterbacks[otherSide(next.side)].name} first`}
-              accessibleLabel={`Let ${quarterbacks[otherSide(next.side)].name} drive first`}
-              look="plain"
-              disabled={saving.isSaving}
-              onPress={() =>
-                saving.save(() =>
-                  session.setFirstDrive(bowl.id, position, otherSide(next.side)),
-                )
-              }
-            />
-          }
+          correction={{
+            drive: corrected,
+            check: (result) => session.checkDriveChange(bowl.id, position, correcting, result),
+            describe: (change) => describeDriveChange(bowl, quarterbacks, change),
+            onCancel: () => setCorrecting(undefined),
+          }}
+          onSave={async (result, agreed) => {
+            await session.changeDrive(bowl.id, position, correcting, result, agreed);
+            setCorrecting(undefined);
+          }}
         />
       ) : (
-        <Button label="Back" look="plain" onPress={onBack} />
+        <>
+          {winner && (
+            <Text role="status" style={shared.heading}>
+              {winner.name} {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'won and goes on'}
+            </Text>
+          )}
+          {forfeitWinner && (
+            <Text role="status" style={shared.heading}>
+              {quarterbacks[otherSide(forfeitWinner)].name} left, so{' '}
+              {quarterbacks[forfeitWinner].name}{' '}
+              {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'goes on'}
+            </Text>
+          )}
+          {next && sides && (
+            <DriveForm
+              // Starts over once this drive is recorded, here or on another phone.
+              key={`${next.order} ${next.side}`}
+              quarterback={quarterbacks[next.side].name}
+              order={next.order}
+              overtimeRound={next.overtimeRound}
+              offense={sides.offense}
+              disabled={saving.isSaving}
+              onSave={(result) => session.recordDrive(bowl.id, position, next.order, result)}
+            />
+          )}
+          <SavingProblem saving={saving} failure="The matchup wasn’t changed." />
+          {winnerIfEnded && (
+            <Button
+              label={`End matchup: ${quarterbacks[winnerIfEnded].name} wins`}
+              look={next ? 'plain' : 'main'}
+              disabled={saving.isSaving}
+              onPress={() => saving.save(() => session.endMatchup(bowl.id, position))}
+            />
+          )}
+          {canSwapFirst && next ? (
+            <ButtonPair
+              left={<Button label="Back" look="plain" onPress={onBack} />}
+              right={
+                <Button
+                  label={`${quarterbacks[otherSide(next.side)].name} first`}
+                  accessibleLabel={`Let ${quarterbacks[otherSide(next.side)].name} drive first`}
+                  look="plain"
+                  disabled={saving.isSaving}
+                  onPress={() =>
+                    saving.save(() =>
+                      session.setFirstDrive(bowl.id, position, otherSide(next.side)),
+                    )
+                  }
+                />
+              }
+            />
+          ) : (
+            <Button label="Back" look="plain" onPress={onBack} />
+          )}
+        </>
       )}
     </View>
   );
 }
 
-type DriveRowProps = {
-  drive: DriveView;
-  /** Counts from 0. */
-  order: number;
-  /** The name of whoever had the drive. */
-  quarterback: string;
-};
+/** Which drive or overtime try it is. `order` counts from 0. */
+function nameTurn({ overtimeRound }: DriveView, order: number): string {
+  return overtimeRound === undefined ? `${order + 1}.` : `Overtime ${overtimeRound}:`;
+}
 
-/** How one drive or overtime try ended. */
-function DriveRow({ drive, order, quarterback }: DriveRowProps) {
-  const { isTouchdown, caughtBy, overtimeRound } = drive;
-  const turn = overtimeRound === undefined ? `${order + 1}.` : `Overtime ${overtimeRound}:`;
-  return (
-    <View style={styles.drive}>
-      <Text style={[shared.body, styles.driver]}>
-        {turn} {quarterback}
-      </Text>
-      <Text style={[shared.body, styles.outcome]}>
-        {isTouchdown
-          ? `Touchdown, ${caughtBy ? `caught by ${caughtBy.name}` : 'no catch'}`
-          : 'No touchdown'}
-      </Text>
-    </View>
-  );
+/** How a drive or overtime try ended. */
+function describeOutcome({ isTouchdown, caughtBy }: DriveView): string {
+  if (!isTouchdown) return 'No touchdown';
+  return `Touchdown, ${caughtBy ? `caught by ${caughtBy.name}` : 'no catch'}`;
 }
 
 type ResultProps = {
@@ -214,14 +228,4 @@ function Result({ session, bowl, game }: ResultProps) {
 
 const styles = StyleSheet.create({
   score: { fontSize: 24, fontWeight: '800', color: colors.text },
-  drive: {
-    paddingVertical: 8,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 16,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-  },
-  driver: { flexShrink: 1, fontWeight: '700' },
-  outcome: { flexShrink: 1, textAlign: 'right' },
 });

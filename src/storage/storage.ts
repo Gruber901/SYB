@@ -240,8 +240,11 @@ export interface Storage {
    */
   update<T extends StoredRecord>(record: T, changes: RecordChanges<T>): Promise<void>;
 
-  /** Like `update`, for several records: either all of them change or none do. */
-  updateTogether(updates: RecordUpdate[]): Promise<void>;
+  /**
+   * Like `update`, for several records, and saves any `created` ones as `write` does:
+   * either all of it happens or none does.
+   */
+  updateTogether(updates: RecordUpdate[], created?: StoredRecord[]): Promise<void>;
 
   /** Like `write`, but only if the database can be reached, as in `updateNow`. */
   writeNow(records: StoredRecord[]): Promise<void>;

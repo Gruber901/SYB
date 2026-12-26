@@ -244,6 +244,16 @@ export type DriveResult =
       caughtBy?: string;
     };
 
+/** What correcting a drive would do besides changing the score. */
+export type DriveChange = {
+  /** Who goes on from the matchup after it. Missing if the matchup is then open. */
+  advancing?: SideKey;
+  /** How many overtime tries it removes, since the matchup is decided before them. */
+  removedTries: number;
+  /** The later matches it clears because someone else goes on, or nobody yet. */
+  matchesToClear: MatchPosition[];
+};
+
 export type BracketView = {
   id: string;
   name: string;
@@ -520,6 +530,27 @@ export type GroupSession = {
     order: number,
     result: DriveResult,
   ): Promise<void>;
+  /**
+   * Corrects a drive that was recorded, given its `order`. The score, and who won, follow,
+   * and a matchup left level goes on to overtime. Refused unless the catcher is on offense.
+   *
+   * Refused too if it removes more tries or clears other matches than in `agreed`, which
+   * is what `checkDriveChange` returned and the person agreed to.
+   */
+  changeDrive(
+    bracketId: string,
+    position: MatchPosition,
+    order: number,
+    result: DriveResult,
+    agreed?: DriveChange,
+  ): Promise<void>;
+  /** Says what `changeDrive` would do, without doing it. */
+  checkDriveChange(
+    bracketId: string,
+    position: MatchPosition,
+    order: number,
+    result: DriveResult,
+  ): DriveChange;
   /** Ends a matchup with a drive left. Refused unless it has a `winnerIfEnded`. */
   endMatchup(bracketId: string, position: MatchPosition): Promise<void>;
   /**
@@ -757,6 +788,45 @@ export function createGroupSession({
     return progress;
   }
 
+  /** Works out everything that follows from correcting a drive. */
+  function planDriveChange(
+    bracketId: string,
+    position: MatchPosition,
+    order: number,
+    result: DriveResult,
+  ) {
+    const data = requireOpenGroup();
+    const bracket = requireBracket(bracketId);
+    const { quarterbacks, record, drives, game } = requireMatchup(bracketId, position);
+    const drive = drives[order];
+    if (!record || !drive) throw new Error(`There is no drive ${order} to correct`);
+    const outcome = readDriveResult(result, record);
+    const corrected = drives.map((each) => (each === drive ? { ...each, ...outcome } : each));
+    const kept = dropAfterDecided(corrected);
+    // One that was ended early stays over while the other still can't draw level.
+    const winner = game || isDecided(kept) ? winnerAfter(kept) : undefined;
+    const forfeitWinner = findForfeitWinner(bracket, {
+      a: [quarterbacks.a],
+      b: [quarterbacks.b],
+    });
+    const advancing = winner ?? forfeitWinner;
+    const rounds = arrangeBracket(bracket, data.games);
+    return {
+      drive,
+      outcome,
+      kept,
+      winner,
+      advancing,
+      quarterbacks,
+      game,
+      removedTries: drives.length - kept.length,
+      toClear:
+        advancing === (game?.result ?? forfeitWinner)
+          ? []
+          : listPlayedFrom(position, rounds, bracket, data),
+    };
+  }
+
   /** A new game that says who won a match between the two sides. */
   function newMatchGame(
     userId: string,
@@ -793,6 +863,8 @@ export function createGroupSession({
     match: MatchPosition & { bracketId: string },
     { a, b }: Sides<string>,
     drives: Drive[],
+    /** Today, unless given. */
+    date?: string,
   ): GameRecord {
     const winner = winnerAfter(drives);
     if (!winner) throw new Error('Nobody has won the matchup yet');
@@ -800,6 +872,7 @@ export function createGroupSession({
       sides: { a: [a], b: [b] },
       result: winner,
       score: countTouchdowns(drives),
+      ...(date !== undefined && { date }),
     });
   }
 
@@ -866,7 +939,7 @@ export function createGroupSession({
   }
 
   /** Like `change`, for several records: either all of them change or none do. */
-  async function changeTogether(updates: GameOrDriveUpdate[]) {
+  async function changeTogether(updates: GameOrDriveUpdate[], created: GameRecord[] = []) {
     const changed = changedBy(await storage.signIn());
     await untilShown(
       storage.updateTogether(
@@ -874,6 +947,7 @@ export function createGroupSession({
           ({ record, changes }) =>
             ({ record, changes: { ...changes, ...changed } }) as RecordUpdate,
         ),
+        created,
       ),
     );
   }
@@ -1310,15 +1384,7 @@ export function createGroupSession({
       const rounds = arrangeBracket(bracket, data.games);
       const later = listPlayedAfter(game, rounds, bracket, data);
       checkClearing(later, matchesToClear);
-      const games = [game, ...later.flatMap((match) => match.game ?? [])];
-      const drives = [
-        ...games.flatMap((each) => listDrivesOf(each, data).filter((d) => !d.deleted)),
-        ...later.filter((match) => !match.game).flatMap((match) => match.drives),
-      ];
-      await changeTogether([
-        ...games.map(deletionOf),
-        ...drives.map((record) => ({ record, changes: { deleted: true } })),
-      ]);
+      await changeTogether(clearingOf([{ game, drives: [] }, ...later], data));
     },
 
     async restoreGame(gameId) {
@@ -1415,23 +1481,18 @@ export function createGroupSession({
       if (!record) throw new Error('A matchup needs its sides before its drives');
       if (!next) throw new Error('The matchup is over');
       if (order !== next.order) throw new Error(`Drive ${order} isn’t the next one`);
-      const { isTouchdown } = result;
-      const caughtBy = (result.isTouchdown && result.caughtBy) || null;
-      if (caughtBy !== null && !record.sides.offense.includes(caughtBy)) {
-        throw new Error('Only someone on offense can catch a touchdown');
-      }
+      const outcome = readDriveResult(result, record);
       const userId = await storage.signIn();
       const drive = newDrive(userId, record, {
         order,
         quarterbackId: quarterbacks[next.side],
-        isTouchdown,
-        caughtBy,
+        ...outcome,
       });
       // Left by a phone that didn't know the matchup was deleted, to be played again.
       const leftovers = allDrives
         .filter((d) => d.matchupId === record.id && !d.deleted && d.order > order)
         .map((d) => ({ ...d, deleted: true, ...changedBy(userId) }));
-      const all = [...drives, { side: next.side, isTouchdown }];
+      const all = [...drives, { side: next.side, isTouchdown: outcome.isTouchdown }];
       const match = { bracketId, ...position };
       await untilShown(
         storage.write([
@@ -1440,6 +1501,51 @@ export function createGroupSession({
           ...(isDecided(all) ? [newMatchupGame(userId, match, quarterbacks, all)] : []),
         ]),
       );
+    },
+
+    async changeDrive(bracketId, position, order, result, agreed) {
+      const data = requireOpenGroup();
+      const plan = planDriveChange(bracketId, position, order, result);
+      const { drive, outcome, kept, winner, quarterbacks, game, toClear } = plan;
+      if (outcome.isTouchdown === drive.isTouchdown) return change(drive, outcome);
+      if (plan.removedTries > (agreed?.removedTries ?? 0)) {
+        throw new Error('Overtime tries would be removed');
+      }
+      checkClearing(toClear, agreed?.matchesToClear ?? []);
+      // With any that didn't count, left by a phone without signal.
+      const removed = data.drives.filter(
+        (d) => d.matchupId === drive.matchupId && !d.deleted && d.order >= kept.length,
+      );
+      const updates: GameOrDriveUpdate[] = [
+        { record: drive, changes: outcome },
+        ...removed.map((record) => ({ record, changes: { deleted: true } })),
+        ...clearingOf(toClear, data),
+      ];
+      if (game && winner) {
+        const { sides } = game;
+        const changes = { sides, result: winner, score: countTouchdowns(kept) };
+        return changeTogether([...updates, { record: game, changes }]);
+      }
+      if (game) return changeTogether([...updates, deletionOf(game)]);
+      const userId = await storage.signIn();
+      const match = { bracketId, ...position };
+      // The correction may be made on a later day than the matchup was played.
+      const playedAt = Math.max(...kept.map(({ createdAt }) => createdAt));
+      const date = toCalendarDate(new Date(playedAt));
+      await changeTogether(
+        updates,
+        winner ? [newMatchupGame(userId, match, quarterbacks, kept, date)] : [],
+      );
+    },
+
+    checkDriveChange(bracketId, position, order, result) {
+      const { advancing, removedTries, toClear } = planDriveChange(
+        bracketId,
+        position,
+        order,
+        result,
+      );
+      return { advancing, removedTries, matchesToClear: toClear.map((later) => later.position) };
     },
 
     async endMatchup(bracketId, position) {
@@ -1609,6 +1715,18 @@ function readOutcome(outcome: GameResult | Score): Pick<GameRecord, 'result' | '
   if (typeof outcome === 'string') return { result: outcome, score: null };
   if (!isValidScore(outcome)) throw new Error('A score must be whole numbers from 0 up');
   return { result: resultOfScore(outcome), score: { a: outcome.a, b: outcome.b } };
+}
+
+/** Refuses a catch by anyone who isn't on offense in the matchup. */
+function readDriveResult(
+  result: DriveResult,
+  { sides }: MatchupRecord,
+): Pick<DriveRecord, 'isTouchdown' | 'caughtBy'> {
+  const caughtBy = (result.isTouchdown && result.caughtBy) || null;
+  if (caughtBy !== null && !sides.offense.includes(caughtBy)) {
+    throw new Error('Only someone on offense can catch a touchdown');
+  }
+  return { isTouchdown: result.isTouchdown, caughtBy };
 }
 
 /** Like `readOutcome`, for a bracket match, which someone always wins. */
@@ -1821,6 +1939,20 @@ function deletionOf(record: GameRecord) {
   return { record, changes: { deleted: true, sides: record.sides } };
 }
 
+/** The changes that delete matches' games and drives. Without a game, only `drives`. */
+function clearingOf(
+  matches: { game?: GameRecord; drives: DriveRecord[] }[],
+  data: Pick<GroupData, 'drives'>,
+): GameOrDriveUpdate[] {
+  const drives = matches.flatMap((match) =>
+    match.game ? listDrivesOf(match.game, data).filter((d) => !d.deleted) : match.drives,
+  );
+  return [
+    ...matches.flatMap(({ game }) => (game ? deletionOf(game) : [])),
+    ...drives.map((record) => ({ record, changes: { deleted: true } })),
+  ];
+}
+
 /** Every drive between a game's two quarterbacks, deleted ones included. */
 function listDrivesOf(
   { bracketMatch, sides }: GameRecord,
@@ -1866,11 +1998,14 @@ function findRestoreProblem(
   const quarterbacks = { a: sides.a[0], b: sides.b[0] };
   const id = matchupId(bracket.id, quarterbacks);
   const offense = matchups.find((matchup) => matchup.id === id)?.sides.offense ?? [];
-  const fitsOffense = listDrivesDeletedWith(game, data).every(
+  const ownDrives = listDrivesDeletedWith(game, data);
+  // A correction deleted only the game, and its drives were changed or cleared since.
+  const lostDrives = ownDrives.length === 0 && listDrivesOf(game, data).length > 0;
+  const fitsOffense = ownDrives.every(
     ({ caughtBy }) => caughtBy === null || offense.includes(caughtBy),
   );
   const hasNewDrives = listDrives(bracket.id, quarterbacks, drives).length > 0;
-  if (hasNewDrives || !fitsOffense) return 'matchup-changed';
+  if (hasNewDrives || lostDrives || !fitsOffense) return 'matchup-changed';
   const changesWinner = match.forfeitWinner !== game.result;
   const isLaterPlayed = listPlayedFrom(bracketMatch, rounds, bracket, data).length > 0;
   return changesWinner && isLaterPlayed ? 'later-match-played' : undefined;

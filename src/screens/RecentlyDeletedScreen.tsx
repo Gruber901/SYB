@@ -29,7 +29,7 @@ const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
   'later-match-played':
     'Can’t be restored: a quarterback left the bowl, and a later match was already played.',
   'matchup-changed':
-    'Can’t be restored for now: its matchup has new drives, or its sides were picked again.',
+    'Can’t be restored for now: its matchup went on or was played again, or its sides were picked again.',
   'sides-changed':
     'Can’t be restored for now: an earlier result or the order of the bracket changed, so it no longer fits its match.',
 };

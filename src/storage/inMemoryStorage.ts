@@ -160,8 +160,11 @@ export function createInMemoryDatabase() {
       update(record, changes) {
         return save((records) => changeAll(records, [{ record, changes }]));
       },
-      updateTogether(updates) {
-        return save((records) => changeAll(records, updates));
+      updateTogether(updates, created = []) {
+        return save((records) => {
+          changeAll(records, updates);
+          for (const record of created) records.set(keyOfRecord(record), record);
+        });
       },
       async updateNow(record, changes) {
         if (copy) throw new Error('There is no signal');

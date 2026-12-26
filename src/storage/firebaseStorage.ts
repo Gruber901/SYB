@@ -197,13 +197,14 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       noteAcceptedCodes([changes]);
     },
 
-    async updateTogether(updates) {
+    async updateTogether(updates, created = []) {
       const batch = writeBatch(firestore);
       for (const { record, changes } of updates) {
         batch.update(doc(firestore, pathOf(record)), changes as DocumentData);
       }
+      for (const record of created) batch.set(doc(firestore, pathOf(record)), record);
       await trackSaving(batch.commit());
-      noteAcceptedCodes(updates.map(({ changes }) => changes));
+      noteAcceptedCodes([...updates.map(({ changes }) => changes), ...created]);
     },
 
     async writeNow(records) {

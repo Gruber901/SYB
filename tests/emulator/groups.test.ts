@@ -855,11 +855,23 @@ test.concurrent('sides picked on one phone reach the other, which can change the
   const after = await untilGroup(member, ({ group }) => group.games.length === 1);
   expect(after.games[0].result).toBe(first);
   await untilGroup(creator, ({ group }) => group.games.length === 1);
+  // Correcting regulation settles it before overtime, and undoing that reopens it.
+  const settled = member.checkDriveChange(id, position, 1, { isTouchdown: true });
+  expect(settled.removedTries).toBe(4);
+  await member.changeDrive(id, position, 1, { isTouchdown: true }, settled);
+  await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 4);
+  expect(groupIn(creator).games[0].result).toBe(captain);
+  await creator.changeDrive(id, position, 1, { isTouchdown: false });
+  await untilGroup(member, ({ group }) => nextOf(group)?.order === 4);
+  expect(groupIn(member).games).toEqual([]);
+  // Settled again, its result is recorded over the deleted one.
+  await member.changeDrive(id, position, 0, { isTouchdown: true, caughtBy: available[1].id });
+  await untilGroup(creator, ({ group }) => group.games[0]?.result === first);
   // Deleted and restored, the drives go with the result.
   await member.deleteGame(after.games[0].id);
   await untilGroup(creator, ({ group }) => nextOf(group)?.order === 0);
   await member.restoreGame(after.games[0].id);
-  await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 8);
+  await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 4);
   await untilGroup(creator, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   expect(member.getState()).toMatchObject({ wasChangeRefused: false });
@@ -987,6 +999,20 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
   }
   for (const order of [4, 5, 6, 7]) await storage.write([drive(order)]);
 
+  // Correcting one changes only how it ended.
+  for (const changes of [
+    { caughtBy: four },
+    { isTouchdown: false },
+    { isTouchdown: 'yes' },
+    { quarterbackId: one },
+  ] as Partial<DriveRecord>[]) {
+    await expect(storage.update(drive(2), changes)).rejects.toMatchObject(refused);
+  }
+  await expect(
+    outsider.update(drive(2), { caughtBy: null, ...byOutsider }),
+  ).rejects.toMatchObject(refused);
+  await storage.update(drive(2), { isTouchdown: false, caughtBy: null });
+
   // Once the drives are deleted, it can be played again from the start.
   await storage.updateTogether(
     [0, 1, 2, 3, 4, 5, 6, 7].map((order) => ({
@@ -995,6 +1021,9 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
     })),
   );
   await storage.write([matchup]);
+  await expect(
+    storage.update(drive(0), { isTouchdown: true, caughtBy: three }),
+  ).rejects.toMatchObject(refused);
   await expect(
     storage.write([drive(1, { isTouchdown: false, caughtBy: null })]),
   ).rejects.toMatchObject(refused);

@@ -3351,7 +3351,8 @@ test('a deleted result isn’t restored over a matchup that is being played agai
   expect(matchupIn(session, id, FIRST).drives).toHaveLength(1);
 });
 
-test('restoring a result brings back only the drives that went with it', async () => {
+/** Opens a group with a bowl of 4, on a phone whose clock moves on with every change. */
+async function openAppWithBowlOverTime() {
   let time = Date.parse('2026-12-25T12:00:00Z');
   const session = openApp(undefined, undefined, undefined, undefined, {
     now: () => new Date((time += 1000)),
@@ -3364,6 +3365,14 @@ test('restoring a result brings back only the drives that went with it', async (
     name: 'Christmas Bowl',
     playerIds: idsOf(groupIn(session).players),
   });
+  const skipDay = () => {
+    time += 24 * 60 * 60 * 1000;
+  };
+  return { session, id, skipDay };
+}
+
+test('restoring a result brings back only the drives that went with it', async () => {
+  const { session, id } = await openAppWithBowlOverTime();
   await pickSides(session, id, FIRST);
   await recordDrives(session, id, FIRST, [true, false, false, false]);
   await session.deleteGame(matchIn(session, id, FIRST).game!.id);
@@ -3698,4 +3707,234 @@ test('a result is deleted and restored alone if the same quarterback goes on by 
 
   expect(matchIn(session, id, FIRST).game?.id).toBe(gameId);
   expect(matchIn(session, id, FINAL)).toEqual(before);
+});
+
+test('any drive can be corrected, including who caught it', async () => {
+  const { session, id, receiver, captain } = await openAppWithMatchup();
+  const { defense } = matchupIn(session, id, FIRST).sides!;
+  await recordDrives(session, id, FIRST, [false, false]);
+
+  await session.changeDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    drives: [{ isTouchdown: true, caughtBy: { name: receiver.name } }, { isTouchdown: false }],
+    touchdowns: { [captain]: 1 },
+    next: { order: 2 },
+  });
+  await session.changeDrive(id, FIRST, 0, TOUCHDOWN);
+  expect(matchupIn(session, id, FIRST).drives[0].caughtBy).toBeUndefined();
+
+  await expect(
+    session.changeDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: defense[0].id }),
+  ).rejects.toThrow(/offense/);
+  await expect(session.changeDrive(id, FIRST, 2, TOUCHDOWN)).rejects.toThrow(/no drive/);
+});
+
+test('correcting a drive can change who won, and the bracket and leaderboard follow', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, false, false, true]);
+  await recordDrives(session, id, FIRST, [true, false]);
+  expect(matchIn(session, id, FIRST).game?.result).toBe(captain);
+
+  // The second overtime try was a touchdown, and the first wasn't.
+  await session.changeDrive(id, FIRST, 5, TOUCHDOWN);
+  await session.changeDrive(id, FIRST, 4, NO_TOUCHDOWN);
+
+  const { game, sides, matchup } = matchIn(session, id, FIRST);
+  expect(game).toMatchObject({ result: other, score: { [captain]: 1, [other]: 2 } });
+  expect(matchup!.drives).toHaveLength(6);
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(sides[other]);
+  expect(groupIn(session).games).toHaveLength(1);
+  expect(leaderboardIn(session)[0]).toMatchObject({
+    name: sides[other]!.players[0].name,
+    wins: 1,
+  });
+});
+
+test('a correction that makes a matchup level reopens it for overtime', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, false, false, false]);
+
+  await session.changeDrive(id, FIRST, 0, NO_TOUCHDOWN);
+
+  expect(matchIn(session, id, FIRST)).toMatchObject({
+    game: undefined,
+    matchup: { next: { side: captain, order: 4, overtimeRound: 1 } },
+  });
+  expect(matchIn(session, id, FINAL).sides.a).toBeUndefined();
+  expect(leaderboardIn(session)).toEqual([]);
+  // The old result can't come back over it.
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBe('matchup-changed');
+
+  await recordDrives(session, id, FIRST, [false, true]);
+  expect(matchIn(session, id, FIRST).game).toMatchObject({ result: other });
+  expect(groupIn(session).deletedGames).toEqual([]);
+});
+
+test('a matchup that was ended early goes on if a correction lets the other draw level', async () => {
+  const { session, id, receiver, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  await session.endMatchup(id, FIRST);
+
+  // Only who caught it changes, so it stays over.
+  await session.changeDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+  expect(matchIn(session, id, FIRST).game).toMatchObject({ result: captain });
+
+  await session.changeDrive(id, FIRST, 1, TOUCHDOWN);
+  expect(matchIn(session, id, FIRST)).toMatchObject({
+    game: undefined,
+    matchup: { next: { side: other, order: 3 } },
+  });
+});
+
+test('correcting regulation so that it settles the matchup removes overtime once agreed', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [false, false, false, false, true]);
+  const before = matchIn(session, id, FIRST);
+  const agreed = session.checkDriveChange(id, FIRST, 1, TOUCHDOWN);
+  expect(agreed).toEqual({ advancing: other, removedTries: 1, matchesToClear: [] });
+
+  await expect(session.changeDrive(id, FIRST, 1, TOUCHDOWN)).rejects.toThrow(/removed/);
+  expect(matchIn(session, id, FIRST)).toEqual(before);
+  // Another try that was recorded meanwhile wasn't agreed to.
+  await recordDrives(session, id, FIRST, [false]);
+  expect(matchIn(session, id, FIRST).game?.result).toBe(captain);
+  await expect(session.changeDrive(id, FIRST, 1, TOUCHDOWN, agreed)).rejects.toThrow(/removed/);
+
+  await session.changeDrive(
+    id,
+    FIRST,
+    1,
+    TOUCHDOWN,
+    session.checkDriveChange(id, FIRST, 1, TOUCHDOWN),
+  );
+  expect(matchIn(session, id, FIRST)).toMatchObject({
+    game: { result: other, score: { [captain]: 0, [other]: 1 } },
+    matchup: { next: undefined },
+  });
+  expect(matchupIn(session, id, FIRST).drives).toHaveLength(4);
+
+  // Level again, overtime starts over.
+  await session.changeDrive(id, FIRST, 1, NO_TOUCHDOWN);
+  expect(matchupIn(session, id, FIRST)).toMatchObject({ next: { order: 4 } });
+});
+
+test('a correction that settles an open matchup records its result', async () => {
+  const { session, id, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [false, false, false, false]);
+
+  await session.changeDrive(id, FIRST, 3, TOUCHDOWN);
+
+  expect(matchIn(session, id, FIRST).game).toMatchObject({
+    result: other,
+    date: session.today(),
+  });
+  expect(groupIn(session).games).toHaveLength(1);
+});
+
+test('correcting a drive clears later matchups only if who advanced changes, once agreed', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await playMatchup(session, id, position, 'a');
+  }
+  const final = matchIn(session, id, FINAL);
+  const scored = matchupIn(session, id, FIRST).drives.findIndex((drive) => drive.isTouchdown);
+
+  // One more touchdown for the winner changes the score, but nothing later.
+  expect(session.checkDriveChange(id, FIRST, scored + 2, TOUCHDOWN)).toEqual({
+    advancing: 'a',
+    removedTries: 0,
+    matchesToClear: [],
+  });
+  await session.changeDrive(id, FIRST, scored + 2, TOUCHDOWN);
+  expect(matchIn(session, id, FIRST).game?.score).toEqual({ a: 2, b: 0 });
+  expect(matchIn(session, id, FINAL)).toEqual(final);
+  await session.changeDrive(id, FIRST, scored + 2, NO_TOUCHDOWN);
+
+  const before = groupIn(session);
+  const agreed = session.checkDriveChange(id, FIRST, scored, NO_TOUCHDOWN);
+  expect(agreed).toEqual({ advancing: undefined, removedTries: 0, matchesToClear: [FINAL] });
+  await expect(session.changeDrive(id, FIRST, scored, NO_TOUCHDOWN)).rejects.toThrow(/cleared/);
+  expect(groupIn(session)).toEqual(before);
+
+  await session.changeDrive(id, FIRST, scored, NO_TOUCHDOWN, agreed);
+  expect(groupIn(session).games.map(({ bracketMatch }) => bracketMatch)).toMatchObject([SECOND]);
+  await recordDrives(session, id, FIRST, [scored === 0, scored === 1]);
+  // The same two are in the final again, and it starts over.
+  expect(matchupIn(session, id, FINAL)).toMatchObject({ drives: [], next: { order: 0 } });
+});
+
+test('a correction can settle a matchup that was forfeited, and clears what followed', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [false, false, false, false]);
+  await session.leaveBowl(id, quarterbackAt(session, id, FIRST, captain).id);
+  await playMatchup(session, id, SECOND, 'a');
+  await pickSides(session, id, FINAL);
+  await recordDrives(session, id, FINAL, [true]);
+
+  // Who stayed won after all, so they still go on.
+  expect(session.checkDriveChange(id, FIRST, 1, TOUCHDOWN)).toMatchObject({
+    advancing: other,
+    matchesToClear: [],
+  });
+  const agreed = session.checkDriveChange(id, FIRST, 0, TOUCHDOWN);
+  expect(agreed).toMatchObject({ advancing: captain, matchesToClear: [FINAL] });
+  await session.changeDrive(id, FIRST, 0, TOUCHDOWN, agreed);
+
+  expect(matchIn(session, id, FIRST)).toMatchObject({
+    game: { result: captain },
+    forfeitWinner: undefined,
+  });
+  expect(matchIn(session, id, FINAL)).toMatchObject({ forfeitWinner: 'b' });
+});
+
+test('a drive corrected without signal is refused if its matchup was deleted meanwhile', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id, captain } = await openAppWithMatchup(database);
+  await recordDrives(session, id, FIRST, [true, false, false, false]);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+
+  phone.loseSignal();
+  await friend.changeDrive(id, FIRST, 2, TOUCHDOWN);
+  expect(matchIn(friend, id, FIRST).game?.score).toMatchObject({ [captain]: 2 });
+  await session.deleteGame(matchIn(session, id, FIRST).game!.id);
+  phone.regainSignal();
+
+  await until(friend, 'group', ({ wasChangeRefused }) => wasChangeRefused);
+  expect(matchupIn(friend, id, FIRST).drives).toEqual([]);
+});
+
+test('a result that was corrected away isn’t restored once its drives are cleared', async () => {
+  const { session, id } = await openAppWithBowlOverTime();
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await playMatchup(session, id, position, 'a');
+  }
+  const correct = (position: typeof FIRST, isTouchdown: boolean) => {
+    const order = matchupIn(session, id, position).drives.findIndex(({ side }) => side === 'a');
+    const agreed = session.checkDriveChange(id, position, order, { isTouchdown });
+    return session.changeDrive(id, position, order, { isTouchdown }, agreed);
+  };
+  await correct(FINAL, false);
+  // Clears the drives of the final, and then the same two are in it again.
+  await correct(FIRST, false);
+  await correct(FIRST, true);
+  expect(matchupIn(session, id, FINAL).drives).toEqual([]);
+
+  const old = deletedGameAt(session, FINAL);
+  expect(old.restoreProblem).toBe('matchup-changed');
+  await expect(session.restoreGame(old.id)).rejects.toThrow();
+});
+
+test('a result that a correction brings about is dated when the matchup was played', async () => {
+  const { session, id, skipDay } = await openAppWithBowlOverTime();
+  await playMatchup(session, id, FIRST, 'a');
+  const { drives } = matchupIn(session, id, FIRST);
+  const scored = drives.findIndex(({ isTouchdown }) => isTouchdown);
+
+  skipDay();
+  await session.changeDrive(id, FIRST, scored, NO_TOUCHDOWN);
+  await session.changeDrive(id, FIRST, scored, TOUCHDOWN);
+
+  expect(session.today()).toBe('2026-12-26');
+  expect(matchIn(session, id, FIRST).game).toMatchObject({ result: 'a', date: '2026-12-25' });
 });
