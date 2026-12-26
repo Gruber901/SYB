@@ -43,3 +43,6 @@ yarn-error.*
 # Firebase
 .firebase/
 *-debug.log
+
+# Knowledge graph (graphify), rebuilt locally
+graphify-out/
