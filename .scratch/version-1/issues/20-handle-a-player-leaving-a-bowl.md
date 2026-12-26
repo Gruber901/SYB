@@ -28,3 +28,8 @@
 - With few people left, defense or both sides can be empty. The access rules allow that now.
 - A deleted result can't be restored if the loser went on by forfeit since and played a later match.
 - If two phones without signal mark different people as having left, the second to arrive is refused and its phone says so. That person has to be marked again. Until then their matchup is open, and drives recorded in later ones because of it don't show.
+
+**2026-12-26: published**
+
+- Live at https://sybowl-650fe.web.app, with the new access rules. The published build was checked to be the one built here, and its first page opens, but no bowl was played there. Nothing has been tried on a real phone.
+- The service worker didn't register in the desktop app's built-in browser. Its file is served correctly and hasn't changed since ticket 08, so this is probably that browser. Check in ticket 23 that the site still opens without signal.
