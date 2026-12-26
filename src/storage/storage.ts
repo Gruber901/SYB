@@ -92,7 +92,8 @@ export type BracketTeam = { id: string; name: string; playerIds: string[] };
 /**
  * Who plays on offense and defense while two quarterbacks meet in a bowl. The `id`
  * follows from the bowl and the two, so that they have one however many phones pick, and
- * keep it wherever they meet. Who won is a game, as in any bracket.
+ * keep it wherever they meet. What happened is in its drives, and who won is a game, as in
+ * any bracket.
  */
 export type MatchupRecord = RecordFields & {
   kind: 'matchup';
@@ -102,6 +103,24 @@ export type MatchupRecord = RecordFields & {
   quarterbackIds: string[];
   /** IDs of the players. Kept as one field, so that both change together. */
   sides: OffenseAndDefense<string>;
+  /** Who has the first drive. Missing if that was never swapped, so it is the captain. */
+  firstQuarterbackId?: string;
+};
+
+/**
+ * One quarterback's turn on offense in a matchup. The `id` follows from the matchup and
+ * the order, so that a drive has one record however many phones record it.
+ */
+export type DriveRecord = RecordFields & {
+  kind: 'drive';
+  groupId: string;
+  matchupId: string;
+  /** Counts from 0. */
+  order: number;
+  quarterbackId: string;
+  isTouchdown: boolean;
+  /** ID of the player. Null without a touchdown or a catch. */
+  caughtBy: string | null;
 };
 
 /** A group has one invite, whose `id` is the group's. Resetting it changes the code. */
@@ -130,6 +149,7 @@ export type StoredRecord =
   | CurrentTeamsRecord
   | BracketRecord
   | MatchupRecord
+  | DriveRecord
   | InviteRecord
   | GuestRecord;
 
@@ -153,6 +173,7 @@ export type GroupData = {
   games: GameRecord[];
   brackets: BracketRecord[];
   matchups: MatchupRecord[];
+  drives: DriveRecord[];
   /** Missing until someone first makes teams. */
   currentTeams?: CurrentTeamsRecord;
   /** Missing until someone first invites a friend. */

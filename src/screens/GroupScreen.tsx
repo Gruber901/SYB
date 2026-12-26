@@ -25,6 +25,7 @@ import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen, type Period } from './LeaderboardScreen';
 import { ListRow } from './ListRow';
 import { MatchScreen } from './MatchScreen';
+import { MatchupScreen } from './MatchupScreen';
 import { NewBowlScreen } from './NewBowlScreen';
 import { NewBracketScreen } from './NewBracketScreen';
 import { PickSidesScreen } from './PickSidesScreen';
@@ -283,7 +284,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     if (bracket && match?.sides.a && match.sides.b) {
       const teams = { a: match.sides.a, b: match.sides.b };
       if (place.name === 'pick-sides') {
-        if (match.matchup && !match.game) {
+        if (match.matchup?.canPickSides) {
           return (
             <PickSidesScreen
               // Starts over if a correction on another phone changes who plays.
@@ -298,9 +299,23 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             />
           );
         }
-        // Another phone recorded the result, so the sides can't change.
+        // Another phone recorded a drive, so the sides can't change.
         goBack();
         return null;
+      }
+      if (match.matchup) {
+        return (
+          <MatchupScreen
+            key={`${teams.a.id} ${teams.b.id}`}
+            session={session}
+            bowl={bracket}
+            position={position}
+            quarterbacks={teams}
+            matchup={match.matchup}
+            game={match.game}
+            onBack={goBack}
+          />
+        );
       }
       return (
         <MatchScreen

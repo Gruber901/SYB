@@ -320,16 +320,36 @@ service cloud.firestore {
       }
 
       // Who is on offense and defense while two quarterbacks meet in a bowl. Picking
-      // again replaces the record. That everyone listed is in the bowl, and that the two
-      // have no result yet, is checked in the group session.
+      // again replaces the record, until the first drive. That everyone listed is in the
+      // bowl is checked in the group session.
       match /matchups/{matchupId} {
         allow read: if isMember(groupId);
         allow create, update: if canChangeGroup(groupId)
-          && isNewRecord('matchup', matchupId, 
-              ['groupId', 'bracketId', 'quarterbackIds', 'sides'])
-          && request.resource.data.groupId == groupId
-          && hasValidQuarterbacks()
-          && hasValidPlayers();
+          && (isNewMatchup()
+            || (isChangeTo(['firstQuarterbackId']) && request.resource.data.deleted == false))
+          && hasValidFirstQuarterback()
+          && !hasDrives();
+
+        function isNewMatchup() {
+          return isNewRecord('matchup', matchupId,
+              ['groupId', 'bracketId', 'quarterbackIds', 'sides', 'firstQuarterbackId'])
+            && request.resource.data.groupId == groupId
+            && hasValidQuarterbacks()
+            && hasValidPlayers();
+        }
+
+        // Left out until it is swapped.
+        function hasValidFirstQuarterback() {
+          let matchup = request.resource.data;
+          return !('firstQuarterbackId' in matchup)
+            || matchup.firstQuarterbackId in matchup.quarterbackIds;
+        }
+
+        // A phone without signal may not know of them yet.
+        function hasDrives() {
+          let first = /databases/$(database)/documents/groups/$(groupId)/drives/$(matchupId + '-0');
+          return exists(first) && get(first).data.deleted == false;
+        }
 
         // The ID follows from the bowl and the two, so that they have only one.
         function hasValidQuarterbacks() {
@@ -352,6 +372,49 @@ service cloud.firestore {
             && sides.offense.size() <= sides.defense.size() + 1
             && sides.offense.concat(sides.defense).concat(request.resource.data.quarterbackIds).toSet().size()
               == sides.offense.size() + sides.defense.size() + 2;
+        }
+      }
+
+      // One quarterback's turn on offense in a matchup. Recording it again replaces it.
+      match /drives/{driveId} {
+        allow read: if isMember(groupId);
+        allow create: if canChangeGroup(groupId) && isNewDrive();
+        // A drive is deleted or restored by itself, along with the matchup's game.
+        // Replacing one can't change whose it was, since the ones after it alternate.
+        allow update: if canChangeGroup(groupId)
+          && (changesOnly([])
+            || (isNewDrive()
+              && (resource.data.deleted == true
+                || request.resource.data.quarterbackId == resource.data.quarterbackId)));
+
+        // The ID follows from the matchup and the order, so that a drive has one record.
+        // Keep the number of drives in step with DRIVES_EACH in bowl.ts.
+        function isNewDrive() {
+          let drive = request.resource.data;
+          return isNewRecord('drive', driveId, ['groupId', 'matchupId', 'order',
+              'quarterbackId', 'isTouchdown', 'caughtBy'])
+            && drive.groupId == groupId
+            && drive.order is int
+            && drive.order >= 0
+            && drive.order < 4
+            && driveId == drive.matchupId + '-' + string(drive.order)
+            && drive.isTouchdown is bool
+            && fitsMatchup(get(/databases/$(database)/documents/groups/$(groupId)/matchups/$(drive.matchupId)).data)
+            && (drive.order == 0 || followsPrevious());
+        }
+
+        function fitsMatchup(matchup) {
+          let drive = request.resource.data;
+          return drive.quarterbackId in matchup.quarterbackIds
+            && (drive.caughtBy == null
+              || (drive.isTouchdown && drive.caughtBy in matchup.sides.offense));
+        }
+
+        // Drives alternate. If the database refused one, it refuses those after it too.
+        function followsPrevious() {
+          let drive = request.resource.data;
+          let previous = getAfter(/databases/$(database)/documents/groups/$(groupId)/drives/$(drive.matchupId + '-' + string(drive.order - 1))).data;
+          return previous.deleted == false && previous.quarterbackId != drive.quarterbackId;
         }
       }
 

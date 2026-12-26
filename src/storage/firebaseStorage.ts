@@ -21,6 +21,7 @@ import { NO_STARTING_TOTALS } from '../rules/leaderboard';
 import type {
   BracketRecord,
   CurrentTeamsRecord,
+  DriveRecord,
   GameRecord,
   GroupData,
   GroupRecord,
@@ -96,7 +97,14 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
 
   function watchCollection<T>(
     groupId: string,
-    name: 'players' | 'members' | 'games' | 'brackets' | 'matchups' | 'currentTeams',
+    name:
+      | 'players'
+      | 'members'
+      | 'games'
+      | 'brackets'
+      | 'matchups'
+      | 'drives'
+      | 'currentTeams',
     onData: (records: T[]) => void,
     onError: (error: Error) => void,
   ): Unsubscribe {
@@ -262,10 +270,10 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       const load = (part: Partial<GroupData>) => {
         Object.assign(loaded, part);
         const { group, players, members, games, brackets, matchups } = loaded;
-        const { currentTeams, invite } = loaded;
+        const { drives, currentTeams, invite } = loaded;
         const hasOptionalParts = 'currentTeams' in loaded && 'invite' in loaded;
         if (!group || !players || !members || !games || !brackets || !matchups) return;
-        if (!hasOptionalParts) return;
+        if (!drives || !hasOptionalParts) return;
         // Someone who lost signal just after joining has only parts of the group.
         // The creator is always a member, so without them the rest is missing.
         if (members.some(({ id }) => id === group.creatorId)) {
@@ -276,6 +284,7 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
             games,
             brackets,
             matchups,
+            drives,
             currentTeams,
             invite,
           });
@@ -301,6 +310,12 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
           groupId,
           'matchups',
           (matchups) => load({ matchups }),
+          onError,
+        ),
+        watchCollection<DriveRecord>(
+          groupId,
+          'drives',
+          (drives) => load({ drives }),
           onError,
         ),
         // Watched as a collection for the same reason as the invite.
@@ -345,6 +360,8 @@ function pathOf(record: StoredRecord): string {
       return `groups/${record.groupId}/brackets/${record.id}`;
     case 'matchup':
       return `groups/${record.groupId}/matchups/${record.id}`;
+    case 'drive':
+      return `groups/${record.groupId}/drives/${record.id}`;
     case 'current-teams':
       return `groups/${record.groupId}/currentTeams/${record.id}`;
     case 'invite':

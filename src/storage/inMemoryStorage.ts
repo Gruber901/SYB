@@ -35,6 +35,7 @@ export function createInMemoryDatabase() {
       games: all.filter((r) => r.kind === 'game' && r.groupId === groupId),
       brackets: all.filter((r) => r.kind === 'bracket' && r.groupId === groupId),
       matchups: all.filter((r) => r.kind === 'matchup' && r.groupId === groupId),
+      drives: all.filter((r) => r.kind === 'drive' && r.groupId === groupId),
       currentTeams: records.get(keyOf('current-teams', groupId, groupId)),
       invite: records.get(keyOf('invite', groupId, groupId)),
     } as GroupData;
@@ -75,7 +76,8 @@ export function createInMemoryDatabase() {
 
   /**
    * Changes all of the records, or none if one is missing or was deleted. A deleted
-   * game or bracket can still be restored, or deleted again by a phone that didn't know.
+   * game, drive or bracket can still be restored, or deleted again by a phone that didn't
+   * know.
    */
   function changeAll(
     records: Records,
@@ -84,7 +86,7 @@ export function createInMemoryDatabase() {
     const changed = updates.map(({ record, changes }) => {
       const saved = records.get(keyOfRecord(record));
       if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
-      const canRestore = saved.kind === 'game' || saved.kind === 'bracket';
+      const canRestore = ['game', 'drive', 'bracket'].includes(saved.kind);
       const isDeletingOrRestoring = canRestore && 'deleted' in changes;
       if (saved.deleted && !isDeletingOrRestoring) {
         throw refusal(`${record.kind} ${record.id} was deleted`);

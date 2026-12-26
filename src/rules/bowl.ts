@@ -1,4 +1,5 @@
 import { MAX_BRACKET_TEAMS } from './bracket';
+import { resultOfScore, type Score, type SideKey } from './games';
 
 /** The players in a Steve Young Bowl, each of whom is a quarterback. */
 export const MIN_BOWL_PLAYERS = 4;
@@ -53,4 +54,45 @@ export function drawCaptains(
         .map((other) => [pairKey(one, other), random() < 0.5 ? one : other]),
     ),
   );
+}
+
+/** Drives that each quarterback has in a matchup. `firestore.rules` limits them too. */
+const DRIVES_EACH = 2;
+
+/** A quarterback's turn on offense. The drives of a matchup are always listed in order. */
+export type Drive = { side: SideKey; isTouchdown: boolean };
+
+export function otherSide(side: SideKey): SideKey {
+  return side === 'a' ? 'b' : 'a';
+}
+
+/** Whose drive comes after `driveCount` others, or nobody's once each has had theirs. */
+export function nextDriver(first: SideKey, driveCount: number): SideKey | undefined {
+  if (hasAllDrives(driveCount)) return undefined;
+  return driveCount % 2 === 0 ? first : otherSide(first);
+}
+
+export function hasAllDrives(driveCount: number): boolean {
+  return driveCount >= DRIVES_EACH * 2;
+}
+
+/** The touchdowns of each quarterback. */
+export function countTouchdowns(drives: Drive[]): Score {
+  const count = (side: SideKey) =>
+    drives.filter((drive) => drive.side === side && drive.isTouchdown).length;
+  return { a: count('a'), b: count('b') };
+}
+
+/**
+ * Who wins a matchup if it ends after these drives. Nobody does while it is level, or
+ * while drives are left, unless the quarterback with one left can't draw level.
+ */
+export function winnerAfter(drives: Drive[]): SideKey | undefined {
+  const score = countTouchdowns(drives);
+  const leader = resultOfScore(score);
+  if (leader === 'tie') return undefined;
+  if (hasAllDrives(drives.length)) return leader;
+  const behind = otherSide(leader);
+  const left = DRIVES_EACH - drives.filter(({ side }) => side === behind).length;
+  return left > 0 && score[behind] + left < score[leader] ? leader : undefined;
 }

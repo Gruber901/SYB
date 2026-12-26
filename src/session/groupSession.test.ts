@@ -2762,16 +2762,20 @@ test('a match between teams has no sides to pick', async () => {
   await expect(session.pickOffense(id, FIRST, [players[0].id])).rejects.toThrow();
 });
 
-test('the offense can be picked again until the matchup has a result', async () => {
+test('the offense can be picked again until the first drive', async () => {
   const { session, id } = await openAppWithBowl(4);
   const { available } = matchupIn(session, id, FIRST);
-  await expect(session.recordMatch(id, FIRST, { winner: 'a' })).rejects.toThrow(/sides/);
-  await session.pickOffense(id, FIRST, [available[0].id]);
+  const pickFirst = () => session.pickOffense(id, FIRST, [available[0].id]);
+  await pickFirst();
 
   await session.pickOffense(id, FIRST, [available[1].id]);
-  await session.recordMatch(id, FIRST, { winner: 'a' });
+  expect(matchupIn(session, id, FIRST).canPickSides).toBe(true);
+  await recordDrives(session, id, FIRST, [true]);
 
-  await expect(session.pickOffense(id, FIRST, [available[0].id])).rejects.toThrow();
+  expect(matchupIn(session, id, FIRST).canPickSides).toBe(false);
+  await expect(pickFirst()).rejects.toThrow(/first drive/);
+  await recordDrives(session, id, FIRST, [false, false, false]);
+  await expect(pickFirst()).rejects.toThrow(/first drive/);
   expect(matchupIn(session, id, FIRST).sides).toEqual({
     offense: [available[1]],
     defense: [available[0]],
@@ -2782,14 +2786,12 @@ test('players knocked out as quarterbacks can still be picked', async () => {
   const { session, id } = await openAppWithBowl(4);
   const loserOf = (position: typeof FIRST) => matchIn(session, id, position).sides.b!.name;
   for (const position of [FIRST, SECOND]) {
-    await pickSides(session, id, position);
-    await session.recordMatch(id, position, { winner: 'a' });
+    await playMatchup(session, id, position, 'a');
   }
   const knockedOut = [loserOf(FIRST), loserOf(SECOND)].sort();
 
   expect(namesOf(matchupIn(session, id, FINAL).available)).toEqual(knockedOut);
-  await pickSides(session, id, FINAL);
-  await session.recordMatch(id, FINAL, { winner: 'b' });
+  await playMatchup(session, id, FINAL, 'b');
 
   const champion = matchIn(session, id, FINAL).sides.b;
   expect(bracketIn(session, id).champion).toEqual(champion);
@@ -2861,17 +2863,446 @@ test('two quarterbacks who swap places keep their captain and sides', async () =
 test('a restored result still has its sides after others were picked for its match', async () => {
   const { session, id } = await openAppWithBowl(4);
   for (const position of [FIRST, SECOND, FINAL]) {
-    await pickSides(session, id, position);
-    await session.recordMatch(id, position, { winner: 'a' });
+    await playMatchup(session, id, position, 'a');
   }
   const { sides } = matchupIn(session, id, FINAL);
   // Someone else reaches the final, and has sides picked too.
-  await session.recordMatch(id, FIRST, { winner: 'b' }, [FINAL]);
+  await session.deleteGame(matchIn(session, id, FIRST).game!.id, [FINAL]);
+  await playMatchup(session, id, FIRST, 'b');
   await pickSides(session, id, FINAL);
-  await session.recordMatch(id, FIRST, { winner: 'a' });
+  await session.deleteGame(matchIn(session, id, FIRST).game!.id);
+  await playMatchup(session, id, FIRST, 'a');
 
-  await session.restoreGame(groupIn(session).deletedGames[0].id);
+  await session.restoreGame(deletedGameAt(session, FINAL).id);
 
   expect(matchIn(session, id, FINAL).game).toBeDefined();
   expect(matchupIn(session, id, FINAL).sides).toEqual(sides);
+});
+
+const TOUCHDOWN = { isTouchdown: true };
+const NO_TOUCHDOWN = { isTouchdown: false };
+
+/** Records the next drives of a matchup, in order, by whether each is a touchdown. */
+async function recordDrives(
+  session: ReturnType<typeof openApp>,
+  bracketId: string,
+  position: { round: number; slot: number },
+  touchdowns: boolean[],
+) {
+  for (const isTouchdown of touchdowns) {
+    const { order } = matchupIn(session, bracketId, position).next!;
+    await session.recordDrive(bracketId, position, order, { isTouchdown });
+  }
+}
+
+/** Picks a matchup's sides and records all its drives, with one touchdown for the winner. */
+async function playMatchup(
+  session: ReturnType<typeof openApp>,
+  bracketId: string,
+  position: { round: number; slot: number },
+  winner: 'a' | 'b',
+) {
+  await pickSides(session, bracketId, position);
+  for (let drive = 0; drive < 4; drive++) {
+    const { side } = matchupIn(session, bracketId, position).next!;
+    await recordDrives(session, bracketId, position, [drive < 2 && side === winner]);
+  }
+}
+
+/** Opens a group with a bowl of 4, and picks the sides of its first matchup. */
+async function openAppWithMatchup(database: Connects = createInMemoryDatabase()) {
+  const { session, id } = await openAppWithBowl(4, database);
+  const [receiver] = await pickSides(session, id, FIRST);
+  const { captain } = matchupIn(session, id, FIRST);
+  const other: 'a' | 'b' = captain === 'a' ? 'b' : 'a';
+  return { session, id, receiver, captain, other };
+}
+
+test('the captain drives first, and drives alternate with two each', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+  const order = [];
+
+  while (matchupIn(session, id, FIRST).next) {
+    order.push(matchupIn(session, id, FIRST).next!.side);
+    await recordDrives(session, id, FIRST, [false]);
+  }
+
+  expect(order).toEqual([captain, other, captain, other]);
+  expect(matchupIn(session, id, FIRST).drives.map(({ side }) => side)).toEqual(order);
+});
+
+test('nobody drives until the sides are picked', async () => {
+  const { session, id } = await openAppWithBowl(4);
+
+  expect(matchupIn(session, id, FIRST).next).toBeUndefined();
+  await expect(session.recordDrive(id, FIRST, 0, NO_TOUCHDOWN)).rejects.toThrow(/sides/);
+  await expect(session.setFirstDrive(id, FIRST, 'b')).rejects.toThrow(/sides/);
+});
+
+test('who drives first can be swapped until the first drive, and new sides keep it', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+
+  await session.setFirstDrive(id, FIRST, other);
+  expect(matchupIn(session, id, FIRST)).toMatchObject({ captain, next: { side: other } });
+  await pickSides(session, id, FIRST);
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    canSwapFirst: true,
+    next: { side: other },
+  });
+  await recordDrives(session, id, FIRST, [false]);
+
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    canSwapFirst: false,
+    next: { side: captain },
+  });
+  await expect(session.setFirstDrive(id, FIRST, captain)).rejects.toThrow(/first drive/);
+});
+
+test.each([
+  { captain: [true, true], other: [true, false], winner: 'captain', score: [2, 1] },
+  { captain: [false, true], other: [false, false], winner: 'captain', score: [1, 0] },
+  { captain: [true, false], other: [true, true], winner: 'other', score: [1, 2] },
+  { captain: [false, false], other: [false, true], winner: 'other', score: [0, 1] },
+])(
+  'after two drives each, $score puts the $winner through',
+  async ({ captain: captains, other: others, winner, score: [captainScore, otherScore] }) => {
+    const { session, id, captain, other } = await openAppWithMatchup();
+    const winningSide = winner === 'captain' ? captain : other;
+    const { sides } = matchIn(session, id, FIRST);
+
+    await recordDrives(session, id, FIRST, [captains[0], others[0], captains[1]]);
+    // Until it is over, it counts for nobody.
+    expect(matchIn(session, id, FIRST).game).toBeUndefined();
+    expect(leaderboardIn(session)).toEqual([]);
+    await recordDrives(session, id, FIRST, [others[1]]);
+
+    const { game, matchup } = matchIn(session, id, FIRST);
+    expect(game).toMatchObject({
+      result: winningSide,
+      score: { [captain]: captainScore, [other]: otherScore },
+      date: session.today(),
+    });
+    expect(matchup!.next).toBeUndefined();
+    expect(matchIn(session, id, FINAL).sides.a).toEqual(sides[winningSide]);
+    const losingSide = winningSide === 'a' ? 'b' : 'a';
+    // Receivers and defenders aren't listed, since they have no game.
+    expect(leaderboardIn(session)).toMatchObject([
+      { name: sides[winningSide]!.name, wins: 1, losses: 0, gamesPlayed: 1 },
+      { name: sides[losingSide]!.name, wins: 0, losses: 1, gamesPlayed: 1 },
+    ]);
+  },
+);
+
+test.each([
+  ['without a touchdown', false],
+  ['with a touchdown on every drive', true],
+])('a matchup level after two drives each %s stays open', async (_, isTouchdown) => {
+  const { session, id } = await openAppWithMatchup();
+
+  await recordDrives(session, id, FIRST, Array(4).fill(isTouchdown));
+
+  expect(matchIn(session, id, FIRST).game).toBeUndefined();
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    isLevel: true,
+    next: undefined,
+    winnerIfEnded: undefined,
+  });
+  await expect(session.endMatchup(id, FIRST)).rejects.toThrow();
+  await expect(session.recordDrive(id, FIRST, 4, TOUCHDOWN)).rejects.toThrow();
+  expect(leaderboardIn(session)).toEqual([]);
+});
+
+test('a touchdown says who on offense caught it, or that nobody did', async () => {
+  const { session, id, receiver } = await openAppWithMatchup();
+  const { defense } = matchupIn(session, id, FIRST).sides!;
+  const quarterback = matchIn(session, id, FIRST).sides.a!.players[0];
+  const catchBy = (order: number, playerId: string) =>
+    session.recordDrive(id, FIRST, order, { isTouchdown: true, caughtBy: playerId });
+
+  for (const playerId of [defense[0].id, quarterback.id, 'stranger']) {
+    await expect(catchBy(0, playerId)).rejects.toThrow(/offense/);
+  }
+  await catchBy(0, receiver.id);
+  await session.recordDrive(id, FIRST, 1, TOUCHDOWN);
+  await session.recordDrive(id, FIRST, 2, NO_TOUCHDOWN);
+
+  expect(matchupIn(session, id, FIRST).drives).toMatchObject([
+    { isTouchdown: true, caughtBy: receiver },
+    { isTouchdown: true, caughtBy: undefined },
+    { isTouchdown: false, caughtBy: undefined },
+  ]);
+});
+
+test('a matchup can end early once the quarterback with a drive left can’t draw level', async () => {
+  const { session, id, captain } = await openAppWithMatchup();
+  const winnerNow = () => matchupIn(session, id, FIRST).winnerIfEnded;
+  for (const isTouchdown of [true, false]) {
+    await recordDrives(session, id, FIRST, [isTouchdown]);
+    expect(winnerNow()).toBeUndefined();
+    await expect(session.endMatchup(id, FIRST)).rejects.toThrow();
+  }
+  await recordDrives(session, id, FIRST, [true]);
+
+  // It is only offered, so the last drive can still be played.
+  expect(winnerNow()).toBe(captain);
+  expect(matchupIn(session, id, FIRST).next).toBeDefined();
+  expect(matchIn(session, id, FIRST).game).toBeUndefined();
+  await session.endMatchup(id, FIRST);
+
+  const { sides, game } = matchIn(session, id, FIRST);
+  expect(game).toMatchObject({ result: captain, score: { [captain]: 2 } });
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(sides[captain]);
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    next: undefined,
+    winnerIfEnded: undefined,
+  });
+  await expect(session.endMatchup(id, FIRST)).rejects.toThrow();
+  await expect(session.recordDrive(id, FIRST, 3, TOUCHDOWN)).rejects.toThrow();
+});
+
+test.each([
+  ['one behind', [true, false, false]],
+  ['level', [true, true, false]],
+  ['ahead', [false, true, false]],
+])('a matchup can’t end early while the quarterback with a drive left is %s', async (_, drives) => {
+  const { session, id } = await openAppWithMatchup();
+
+  await recordDrives(session, id, FIRST, drives);
+
+  expect(matchupIn(session, id, FIRST).winnerIfEnded).toBeUndefined();
+  await expect(session.endMatchup(id, FIRST)).rejects.toThrow();
+});
+
+test('a match in a bowl is won only by its drives, and one between teams has none', async () => {
+  const { session, id } = await openAppWithMatchup();
+  await expect(session.recordMatch(id, FIRST, { winner: 'a' })).rejects.toThrow(/drives/);
+
+  const teams = onePlayerTeams(session);
+  const bracketId = await session.createBracket({ name: 'Christmas Cup', teams });
+  await expect(session.recordDrive(bracketId, FIRST, 0, TOUCHDOWN)).rejects.toThrow();
+  await expect(session.endMatchup(bracketId, FIRST)).rejects.toThrow();
+});
+
+test('the order of a bowl locks at the first drive', async () => {
+  const { session, id } = await openAppWithMatchup();
+  expect(bracketIn(session, id).canReorder).toBe(true);
+
+  await recordDrives(session, id, FIRST, [false]);
+
+  expect(bracketIn(session, id).canReorder).toBe(false);
+  await expect(session.redrawBracket(id)).rejects.toThrow();
+});
+
+test('a finished bowl is in history with its champion and every result', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await playMatchup(session, id, FIRST, 'a');
+  await playMatchup(session, id, SECOND, 'b');
+  expect(groupIn(session).finishedBrackets).toEqual([]);
+  await playMatchup(session, id, FINAL, 'b');
+
+  const [bowl] = groupIn(session).finishedBrackets;
+  expect(bowl).toMatchObject({ id, isBowl: true, finishedOn: session.today() });
+  expect(bowl.champion).toEqual(bowl.rounds[0][1].sides.b);
+  expect(bowl.rounds.flat().map(({ game }) => game?.score)).toEqual([
+    { a: 1, b: 0 },
+    { a: 0, b: 1 },
+    { a: 0, b: 1 },
+  ]);
+  expect(groupIn(session).games).toHaveLength(3);
+});
+
+test('two phones recording the same drive leave one, and the last to arrive wins', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id, receiver } = await openAppWithMatchup(database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+
+  phone.loseSignal();
+  await friend.recordDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+  await session.recordDrive(id, FIRST, 0, NO_TOUCHDOWN);
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  for (const each of [session, friend]) {
+    expect(matchupIn(each, id, FIRST)).toMatchObject({
+      drives: [{ isTouchdown: true, caughtBy: { name: receiver.name } }],
+      next: { order: 1 },
+    });
+  }
+
+  // With signal, the second one sees that it was recorded, and can't record the next one
+  // by mistake.
+  await session.recordDrive(id, FIRST, 1, TOUCHDOWN);
+  await expect(friend.recordDrive(id, FIRST, 1, TOUCHDOWN)).rejects.toThrow(/next/);
+  expect(matchupIn(friend, id, FIRST).drives).toHaveLength(2);
+});
+
+test('a result follows the drives when two phones disagree about the last one', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id, captain } = await openAppWithMatchup(database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  await recordDrives(session, id, FIRST, [true, false, false]);
+
+  // Here the captain wins, and on the other phone it is level.
+  phone.loseSignal();
+  await friend.recordDrive(id, FIRST, 3, TOUCHDOWN);
+  await session.recordDrive(id, FIRST, 3, NO_TOUCHDOWN);
+  expect(matchIn(session, id, FIRST).game?.result).toBe(captain);
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  for (const each of [session, friend]) {
+    expect(matchIn(each, id, FIRST).game).toBeUndefined();
+    expect(matchIn(each, id, FINAL).sides.a).toBeUndefined();
+    expect(matchupIn(each, id, FIRST).isLevel).toBe(true);
+    expect(leaderboardIn(each)).toEqual([]);
+  }
+});
+
+test('drives can be recorded without signal, and are shared on reconnecting', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect('phone-1');
+  const { session, id, captain } = await openAppWithMatchup({ connect: () => phone });
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  phone.loseSignal();
+
+  await recordDrives(session, id, FIRST, [true, false, false, false]);
+  expect(matchIn(session, id, FIRST).game?.result).toBe(captain);
+  expect(matchIn(friend, id, FIRST).game).toBeUndefined();
+  phone.regainSignal();
+  await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(matchIn(friend, id, FIRST).game?.result).toBe(captain);
+  expect(matchupIn(friend, id, FIRST).drives).toHaveLength(4);
+});
+
+test('deleting a matchup’s result clears its drives, and restoring it brings them back', async () => {
+  const { session, id, captain } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  await session.endMatchup(id, FIRST);
+  const before = matchIn(session, id, FIRST);
+  const { id: gameId } = before.game!;
+
+  await session.deleteGame(gameId);
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    drives: [],
+    canPickSides: true,
+    next: { side: captain, order: 0 },
+  });
+  await session.restoreGame(gameId);
+
+  expect(matchIn(session, id, FIRST)).toEqual(before);
+});
+
+test('later matchups that are cleared lose their drives too', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await playMatchup(session, id, position, 'a');
+  }
+  const { game } = matchIn(session, id, FIRST);
+  await session.deleteGame(game!.id, game!.laterMatches);
+
+  // The same two reach the final again.
+  await playMatchup(session, id, FIRST, 'a');
+
+  expect(matchupIn(session, id, FINAL).drives).toEqual([]);
+});
+
+test('a deleted result isn’t restored over a matchup that is being played again', async () => {
+  const { session, id } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, false, false, false]);
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId);
+
+  await recordDrives(session, id, FIRST, [false]);
+
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBe('matchup-changed');
+  await expect(session.restoreGame(gameId)).rejects.toThrow();
+  expect(matchupIn(session, id, FIRST).drives).toHaveLength(1);
+});
+
+test('restoring a result brings back only the drives that went with it', async () => {
+  let time = Date.parse('2026-12-25T12:00:00Z');
+  const session = openApp(undefined, undefined, undefined, undefined, {
+    now: () => new Date((time += 1000)),
+  });
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  for (const name of ['Alex', 'Kim', 'Pat']) await session.addPlayer(name);
+  const id = await session.createBowl({
+    name: 'Christmas Bowl',
+    playerIds: idsOf(groupIn(session).players),
+  });
+  await pickSides(session, id, FIRST);
+  await recordDrives(session, id, FIRST, [true, false, false, false]);
+  await session.deleteGame(matchIn(session, id, FIRST).game!.id);
+  // Played again, it ends a drive earlier.
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  await session.endMatchup(id, FIRST);
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId);
+
+  await session.restoreGame(gameId);
+
+  expect(matchupIn(session, id, FIRST).drives).toHaveLength(3);
+});
+
+test('deleting a result lists and clears a later matchup that is underway', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await playMatchup(session, id, FIRST, 'a');
+  await playMatchup(session, id, SECOND, 'a');
+  await pickSides(session, id, FINAL);
+  await recordDrives(session, id, FINAL, [true, false]);
+  const { game } = matchIn(session, id, FIRST);
+  expect(game!.laterMatches).toEqual([FINAL]);
+
+  await expect(session.deleteGame(game!.id)).rejects.toThrow(/cleared/);
+  await session.deleteGame(game!.id, game!.laterMatches);
+  await playMatchup(session, id, FIRST, 'a');
+  // The same two are in the final again, and it starts over.
+  expect(matchupIn(session, id, FINAL)).toMatchObject({ drives: [], next: { order: 0 } });
+
+  await session.deleteGame(matchIn(session, id, FIRST).game!.id);
+  await session.deleteGame(matchIn(session, id, SECOND).game!.id);
+  expect(bracketIn(session, id).canReorder).toBe(true);
+});
+
+test('a result isn’t restored while someone who caught a touchdown is on defense', async () => {
+  const { session, id, receiver } = await openAppWithMatchup();
+  const { sides } = matchupIn(session, id, FIRST);
+  await session.recordDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+  await recordDrives(session, id, FIRST, [false, false, false]);
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId);
+
+  await session.pickOffense(id, FIRST, idsOf(sides!.defense));
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBe('matchup-changed');
+  await expect(session.restoreGame(gameId)).rejects.toThrow();
+
+  await session.pickOffense(id, FIRST, [receiver.id]);
+  await session.restoreGame(gameId);
+  expect(matchupIn(session, id, FIRST).drives[0].caughtBy).toEqual(receiver);
+});
+
+test('a drive that arrives after its matchup was deleted isn’t part of playing it again', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect('phone-1');
+  const { session, id } = await openAppWithMatchup({ connect: () => phone });
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  // Without knowing of each other, one ends and deletes it, and the other plays on.
+  phone.loseSignal();
+  await session.endMatchup(id, FIRST);
+  await session.deleteGame(matchIn(session, id, FIRST).game!.id);
+  await recordDrives(friend, id, FIRST, [true]);
+  phone.regainSignal();
+  await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBeUndefined();
+
+  await recordDrives(session, id, FIRST, [false, false, false]);
+
+  expect(matchupIn(session, id, FIRST)).toMatchObject({ next: { order: 3 } });
+  expect(matchupIn(session, id, FIRST).drives).toHaveLength(3);
 });

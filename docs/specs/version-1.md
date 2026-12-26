@@ -177,8 +177,8 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Invite:** group, current secret code. Resetting replaces the code.
 - **Current teams:** one per group, holding who showed up and the team assignments.
 - **Game:** group, calendar date, state (in progress, finished or forfeit), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
-- **Matchup:** bracket, the two quarterbacks, and who is on offense and defense. Kept apart from the game, which exists only once there is a result.
-- **Drive:** game, order, quarterback, overtime or not, touchdown or not, who caught it.
+- **Matchup:** bracket, the two quarterbacks, who is on offense and defense, and who drives first if that was swapped. Kept apart from the game, which exists only once there is a result.
+- **Drive:** matchup, order, quarterback, overtime or not, touchdown or not, who caught it. Deleted and restored with the matchup's game.
 - **Bracket:** group, name, type (team or Steve Young Bowl), the captain for every two quarterbacks who could meet (bowl only), state (setup, in progress or finished), finish date.
 - **Bracket team:** bracket, name, position, players. In a bowl, each has exactly one player, the quarterback.
 - Every record has a unique ID, created and updated times, who last changed it, and a deleted marker.
@@ -187,6 +187,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 ### One source of truth
 - A bracket result is a game. Bracket progress and the leaderboard are calculated from games and never stored separately.
 - A bracket game counts for progress only if its two sides are the teams that earlier results put in that match.
+- A bowl matchup's game follows its drives. If two phones without signal recorded them differently and they leave the matchup open, its game doesn't count.
 - A bowl matchup is a game with one quarterback on each side, so the leaderboard needs no special case for receivers and defenders.
 
 ### Leaderboard
@@ -204,7 +205,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Team brackets take 3 to 16 teams. Bowls take 4 to 16 players, each as a quarterback.
 - The bracket is sized to the next power of two. The number of byes is that size minus the number of teams, and byes go to the top positions.
 - Positions are arranged so that the top two can only meet in the final. **(default)**
-- Order, teams and players lock at the first result.
+- Order, teams and players lock at the first result, or in a bowl at the first drive.
 - Changing a result without changing who advances leaves later matches alone. Changing who advances lists the affected later matches and clears them on confirmation.
 - Deleting a bracket deletes its games. Restoring it restores the games deleted with it. **(default)**
 - A deleted bracket game can be restored only if its match is still unplayed and has the same two sides. **(default)**

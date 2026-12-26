@@ -17,6 +17,7 @@ import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
+import { describeClearing, describeDeletingResult } from './describeClearing';
 import { nameMatch } from './matchNames';
 import { NumberInput } from './NumberInput';
 import { readPoints, readScore } from './points';
@@ -36,10 +37,7 @@ type MatchScreenProps = {
   onBack: () => void;
 };
 
-/**
- * Records a bracket match with a score, or corrects one that was played. A bowl has
- * drives rather than scores.
- */
+/** Records a match between teams with a score, or corrects one that was played. */
 export function MatchScreen(props: MatchScreenProps) {
   const { session, bracket, position, match, teams, onDone, onBack } = props;
   const { game } = match;
@@ -106,29 +104,6 @@ export function MatchScreen(props: MatchScreenProps) {
     if (isSaved) onDone();
   }
 
-  function describeClearing(intro: string, cleared: MatchPosition[]): string {
-    const matches = cleared.map((later) => {
-      const { sides } = bracket.rounds[later.round][later.slot];
-      const name = nameMatch(later, bracket.rounds.length);
-      return `• ${name}: ${sides.a!.name} against ${sides.b!.name}`;
-    });
-    return [
-      intro,
-      ...matches,
-      'They stop counting for everyone, and the matches can be played again.',
-    ].join('\n');
-  }
-
-  function describeDeleting(): string {
-    if (laterMatches.length === 0) {
-      return 'Delete this result? It stops counting for everyone, and the match can be played again.';
-    }
-    return describeClearing(
-      'Delete this result? These later results will be cleared with it:',
-      laterMatches,
-    );
-  }
-
   async function deleteResult({ id }: GameView) {
     if (await saving.save(() => session.deleteGame(id, laterMatches))) onDone();
   }
@@ -167,36 +142,26 @@ export function MatchScreen(props: MatchScreenProps) {
         </Text>
         <View>
           <Text style={shared.heading}>{bracket.name}</Text>
-          {bracket.isBowl ? (
-            <Text style={shared.body}>
-              {teams.a.name} against {teams.b.name}
-            </Text>
-          ) : (
-            <>
-              {listPlayers(teams.a)}
-              {listPlayers(teams.b)}
-            </>
-          )}
+          {listPlayers(teams.a)}
+          {listPlayers(teams.b)}
         </View>
         {game?.lastChangedBy && (
           <Text style={shared.body}>
             Last changed by {game.lastChangedBy.isYou ? 'you' : game.lastChangedBy.name}
           </Text>
         )}
-        {!bracket.isBowl && (
-          <View style={styles.list}>
-            <Text style={shared.heading}>Score (optional)</Text>
-            <View style={styles.row}>
-              {pointsField('a')}
-              {pointsField('b')}
-            </View>
+        <View style={styles.list}>
+          <Text style={shared.heading}>Score (optional)</Text>
+          <View style={styles.row}>
+            {pointsField('a')}
+            {pointsField('b')}
           </View>
-        )}
+        </View>
         <DateField label="Date" value={date} onChange={setDate} />
         {game && (
           <ButtonWithWarning
             label="Delete result"
-            warning={describeDeleting()}
+            warning={describeDeletingResult(bracket, laterMatches)}
             confirmLabel="Yes, delete"
             disabled={saving.isSaving}
             onConfirm={() => deleteResult(game)}
@@ -219,6 +184,7 @@ export function MatchScreen(props: MatchScreenProps) {
       {isAsking && needsWarning ? (
         <Warning
           warning={describeClearing(
+            bracket,
             `${teams[winner].name} will go on instead, so these results will be cleared:`,
             matchesToClear,
           )}

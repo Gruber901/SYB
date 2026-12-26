@@ -24,6 +24,7 @@ import { createFirebaseStorage } from '../../src/storage/firebaseStorage';
 import type {
   BracketRecord,
   CurrentTeamsRecord,
+  DriveRecord,
   GameRecord,
   GroupData,
   MatchupRecord,
@@ -836,9 +837,29 @@ test.concurrent('sides picked on one phone reach the other, which can change the
   await untilGroup(creator, ({ group }) => offenseOf(group) === available[0].id);
   await creator.pickOffense(id, position, [available[1].id]);
   await untilGroup(member, ({ group }) => offenseOf(group) === available[1].id);
-  await member.recordMatch(id, position, { winner: 'a' });
+  const first = captain === 'a' ? 'b' : 'a';
+  await member.setFirstDrive(id, position, first);
+  const nextOf = (group: GroupView) => matchupOf(group)?.next;
+  await untilGroup(creator, ({ group }) => nextOf(group)?.side === first);
+  // The last one ends the matchup, with its game.
+  for (const [order, isTouchdown] of [true, false, false, false].entries()) {
+    const recorder = order % 2 === 0 ? member : creator;
+    await untilGroup(recorder, ({ group }) => nextOf(group)?.order === order);
+    await recorder.recordDrive(id, position, order, {
+      isTouchdown,
+      ...(isTouchdown && { caughtBy: available[1].id }),
+    });
+  }
 
+  const after = await untilGroup(member, ({ group }) => group.games.length === 1);
+  expect(after.games[0].result).toBe(first);
   await untilGroup(creator, ({ group }) => group.games.length === 1);
+  // Deleted and restored, the drives go with the result.
+  await member.deleteGame(after.games[0].id);
+  await untilGroup(creator, ({ group }) => nextOf(group)?.order === 0);
+  await member.restoreGame(after.games[0].id);
+  await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 4);
+  await untilGroup(creator, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   expect(member.getState()).toMatchObject({ wasChangeRefused: false });
 });
@@ -907,6 +928,67 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
   await storage.write([
     { ...matchup, sides: { offense: [three, 'five'], defense: [four] } },
   ]);
+
+  await expect(
+    storage.update(matchup, { firstQuarterbackId: three }),
+  ).rejects.toMatchObject(refused);
+  await storage.update(matchup, { firstQuarterbackId: two });
+
+  const drive = (order: number, changes: Partial<DriveRecord> = {}): DriveRecord => ({
+    ...newFields(matchup.updatedBy),
+    kind: 'drive',
+    id: `${matchup.id}-${order}`,
+    groupId,
+    matchupId: matchup.id,
+    order,
+    quarterbackId: order % 2 === 0 ? two : one,
+    isTouchdown: true,
+    caughtBy: three,
+    ...changes,
+  });
+  for (const spoiled of [
+    drive(0, { id: `${matchup.id}-1` }),
+    drive(0, { groupId: 'another-group-id' }),
+    drive(0, { quarterbackId: three }),
+    // On defense, and without a touchdown.
+    drive(0, { caughtBy: four }),
+    drive(0, { isTouchdown: false }),
+    drive(0, { id: 'no-matchup-0', matchupId: 'no-matchup' }),
+    // The one before it isn't recorded.
+    drive(1),
+  ]) {
+    await expect(storage.write([spoiled])).rejects.toMatchObject(refused);
+  }
+  await expect(outsider.write([drive(0, byOutsider)])).rejects.toMatchObject(refused);
+  await storage.write([drive(0)]);
+  await storage.write([drive(0, { isTouchdown: false, caughtBy: null })]);
+
+  // From here the sides and who goes first are settled, and drives alternate.
+  for (const refusedWrite of [
+    () => storage.write([matchup]),
+    () => storage.update(matchup, { firstQuarterbackId: one }),
+    () => storage.write([drive(0, { quarterbackId: one })]),
+    () => storage.write([drive(1, { quarterbackId: two })]),
+  ]) {
+    await expect(refusedWrite()).rejects.toMatchObject(refused);
+  }
+  await storage.write([drive(1), drive(2), drive(3, { caughtBy: null })]);
+  await expect(storage.write([drive(4)])).rejects.toMatchObject(refused);
+
+  // Once the drives are deleted, it can be played again from the start.
+  await storage.updateTogether(
+    [0, 1, 2, 3].map((order) => ({ record: drive(order), changes: { deleted: true } })),
+  );
+  await storage.write([matchup]);
+  await expect(
+    storage.write([drive(1, { isTouchdown: false, caughtBy: null })]),
+  ).rejects.toMatchObject(refused);
+  // A phone that didn't know ends it with the drive it saw last.
+  const later = matchup.createdAt + 1;
+  await expect(
+    storage.write([drive(2, { createdAt: later, updatedAt: later })]),
+  ).rejects.toMatchObject(refused);
+  await storage.write([drive(0, { quarterbackId: one })]);
 });
 
 test.concurrent('two phones recording the same match end with one game', async () => {

@@ -8,7 +8,6 @@ import {
   type GroupSession,
   type MatchPosition,
   type MatchupView,
-  type PlayerView,
   previousPosition,
   type SideKey,
 } from '../session/groupSession';
@@ -18,6 +17,7 @@ import { ButtonWithWarning } from './ButtonWithWarning';
 import { describeDate } from './calendarDate';
 import { count } from './count';
 import { nameMatch, nameRound } from './matchNames';
+import { MatchupSides } from './MatchupSides';
 import { SavingProblem } from './SavingProblem';
 import { Stepper } from './Stepper';
 import { colors, shared } from './style';
@@ -28,7 +28,7 @@ type BracketScreenProps = {
   bracket: BracketView;
   /** The round to show first. Unless given, the one being played. */
   startRound?: number;
-  /** Opens a match to give it a score, or to correct it. */
+  /** Opens a match to give it a score or correct it, or in a bowl to record its drives. */
   onOpenMatch: (position: MatchPosition) => void;
   /** Opens a match in a bowl to pick its sides. */
   onPickSides: (position: MatchPosition) => void;
@@ -38,8 +38,8 @@ type BracketScreenProps = {
 };
 
 /**
- * Shows a bracket one round at a time. Tapping a team records that it won its match,
- * which in a bowl needs its sides first.
+ * Shows a bracket one round at a time. Tapping a team records that it won its match. In
+ * a bowl, the drives of a matchup decide that.
  * While the order is being changed, tapping two teams in the first round swaps them.
  */
 export function BracketScreen(props: BracketScreenProps) {
@@ -99,9 +99,7 @@ export function BracketScreen(props: BracketScreenProps) {
         ? `Now tap the ${teamWord} to swap with ${moving.name}.`
         : `To swap two ${teamWord}s, tap one and then the other.`;
     }
-    if (rounds[round].some(isPlayable)) {
-      return isBowl ? 'Tap the quarterback who won.' : 'Tap the team that won.';
-    }
+    if (rounds[round].some(isPlayable)) return 'Tap the team that won.';
     return rounds[round].some(needsSides)
       ? 'Pick the sides of a matchup to play it.'
       : undefined;
@@ -203,12 +201,14 @@ export function BracketScreen(props: BracketScreenProps) {
                 <Matchup
                   matchup={match.matchup}
                   name={name}
-                  canPick={!match.game}
+                  quarterbacks={match.sides}
+                  isOver={match.game !== undefined}
                   disabled={saving.isSaving}
                   onPick={() => onPickSides(position)}
+                  onOpen={() => onOpenMatch(position)}
                 />
               )}
-              {!isReordering && (match.game || (isPlayable(match) && !isBowl)) && (
+              {!isReordering && !isBowl && (match.game || isPlayable(match)) && (
                 <View style={styles.action}>
                   <Button
                     label={match.game ? 'Change result' : 'Add a score'}
@@ -280,46 +280,51 @@ export function BracketScreen(props: BracketScreenProps) {
 
 type MatchupProps = {
   matchup: MatchupView;
-  /** The match's name, read aloud with the button. */
+  quarterbacks: BracketMatchView['sides'];
+  /** The match's name, read aloud with the buttons. */
   name: string;
-  canPick: boolean;
+  isOver: boolean;
   disabled: boolean;
   onPick: () => void;
+  onOpen: () => void;
 };
 
-/** Who is on offense and defense in a match of a bowl, and a button to pick them. */
-function Matchup({ matchup, name, canPick, disabled, onPick }: MatchupProps) {
-  const { sides, hasExtraReceiver } = matchup;
-  const list = (players: PlayerView[]) => players.map((player) => player.name).join(', ');
-  const label = sides ? 'Change sides' : 'Pick sides';
+/** Who is on offense and defense in a match of a bowl, and how far it is. */
+function Matchup(props: MatchupProps) {
+  const { matchup, quarterbacks, name, isOver, disabled, onPick, onOpen } = props;
+  const { sides, canPickSides, drives, touchdowns, next } = matchup;
+  const button = (label: string, look: 'main' | 'plain', onPress: () => void) => (
+    <Button
+      label={label}
+      accessibleLabel={`${label}: ${name}`}
+      look={look}
+      disabled={disabled}
+      onPress={onPress}
+    />
+  );
   return (
     <View style={styles.action}>
-      {sides && (
-        <>
-          <Text style={shared.body}>Offense: {list(sides.offense)}</Text>
-          <Text style={shared.body}>Defense: {list(sides.defense)}</Text>
-          {canPick && hasExtraReceiver && (
-            <Text style={shared.body}>A receiver sits out each play.</Text>
-          )}
-        </>
+      <MatchupSides matchup={matchup} isOver={isOver} />
+      {!isOver && drives.length > 0 && (
+        <Text style={shared.body}>
+          Touchdowns: {quarterbacks.a?.name} {touchdowns.a}, {quarterbacks.b?.name}{' '}
+          {touchdowns.b}
+        </Text>
       )}
-      {canPick && (
-        <Button
-          label={label}
-          accessibleLabel={`${label}: ${name}`}
-          look={sides ? 'plain' : 'main'}
-          disabled={disabled}
-          onPress={onPick}
-        />
+      {next && (
+        <Text style={shared.body}>Next drive: {quarterbacks[next.side]?.name}</Text>
       )}
+      {next && button('Record drives', 'main', onOpen)}
+      {!next && sides && button('See drives', 'plain', onOpen)}
+      {canPickSides &&
+        button(sides ? 'Change sides' : 'Pick sides', sides ? 'plain' : 'main', onPick)}
     </View>
   );
 }
 
-/** Whether both teams are known and haven't played yet, and a bowl's sides are picked. */
-function isPlayable(match: BracketMatchView): boolean {
-  const { sides, game } = match;
-  return sides.a !== undefined && sides.b !== undefined && !game && !needsSides(match);
+/** Whether tapping a team can say that it won, which it can't in a bowl. */
+function isPlayable({ sides, game, matchup }: BracketMatchView): boolean {
+  return sides.a !== undefined && sides.b !== undefined && !game && !matchup;
 }
 
 /** Whether it is a match in a bowl that is ready for its sides to be picked. */
