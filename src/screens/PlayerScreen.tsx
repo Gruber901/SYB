@@ -32,6 +32,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
   const [name, setName] = useState(player.name);
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
+  const touchdowns = session.touchdownTotals(player.id);
   const hasTotals = hasStartingTotals(player.startingTotals);
   const canRename =
     !saving.isSaving && name.trim() !== '' && name.trim() !== player.name;
@@ -82,6 +83,11 @@ export function PlayerScreen(props: PlayerScreenProps) {
               Includes starting totals: {describeResults(player.startingTotals)}
             </Text>
           )}
+        </View>
+        <View>
+          <Text style={shared.heading}>Bowl touchdowns</Text>
+          <Text style={shared.body}>{touchdowns.asQuarterback} as quarterback</Text>
+          <Text style={shared.body}>{touchdowns.caught} caught</Text>
         </View>
         <Button
           label={hasTotals ? 'Change starting totals' : 'Add starting totals'}

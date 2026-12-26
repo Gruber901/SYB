@@ -3938,3 +3938,115 @@ test('a result that a correction brings about is dated when the matchup was play
   expect(session.today()).toBe('2026-12-26');
   expect(matchIn(session, id, FIRST).game).toMatchObject({ result: 'a', date: '2026-12-25' });
 });
+
+test('a touchdown counts for the quarterback and for whoever caught it, if anyone did', async () => {
+  const { session, id, receiver, captain, other } = await openAppWithMatchup();
+  const { defense } = matchupIn(session, id, FIRST).sides!;
+  await session.recordDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+  await session.recordDrive(id, FIRST, 1, { isTouchdown: true, caughtBy: receiver.id });
+  await session.recordDrive(id, FIRST, 2, TOUCHDOWN);
+  await session.recordDrive(id, FIRST, 3, NO_TOUCHDOWN);
+
+  const totalsAt = (side: 'a' | 'b') =>
+    session.touchdownTotals(quarterbackAt(session, id, FIRST, side).id);
+  expect(totalsAt(captain)).toEqual({ asQuarterback: 2, caught: 0 });
+  expect(totalsAt(other)).toEqual({ asQuarterback: 1, caught: 0 });
+  expect(session.touchdownTotals(receiver.id)).toEqual({ asQuarterback: 0, caught: 2 });
+  expect(session.touchdownTotals(defense[0].id)).toEqual({ asQuarterback: 0, caught: 0 });
+});
+
+test('overtime touchdowns count in the totals, but not tries after the matchup was decided', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id, receiver, captain, other } = await openAppWithMatchup(database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  const first = quarterbackAt(session, id, FIRST, captain).id;
+  const second = quarterbackAt(session, id, FIRST, other).id;
+  await recordDrives(session, id, FIRST, [false, false, false]);
+
+  // Here it goes to overtime, and on the other phone it is decided without it.
+  phone.loseSignal();
+  await friend.recordDrive(id, FIRST, 3, TOUCHDOWN);
+  await recordDrives(session, id, FIRST, [false]);
+  await session.recordDrive(id, FIRST, 4, { isTouchdown: true, caughtBy: receiver.id });
+  await recordDrives(session, id, FIRST, [false]);
+  expect(session.touchdownTotals(first)).toEqual({ asQuarterback: 1, caught: 0 });
+  expect(session.touchdownTotals(receiver.id)).toEqual({ asQuarterback: 0, caught: 1 });
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  for (const each of [session, friend]) {
+    expect(each.touchdownTotals(first)).toEqual({ asQuarterback: 0, caught: 0 });
+    expect(each.touchdownTotals(second)).toEqual({ asQuarterback: 1, caught: 0 });
+    expect(each.touchdownTotals(receiver.id)).toEqual({ asQuarterback: 0, caught: 0 });
+  }
+});
+
+test('touchdown totals add up every bowl, without deleted matchups and bowls', async () => {
+  const { session, id, receiver, captain } = await openAppWithMatchup();
+  const caught = () => session.touchdownTotals(receiver.id).caught;
+  await session.recordDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+  await recordDrives(session, id, FIRST, [false, false, false]);
+  const another = await session.createBowl({
+    name: 'Another Bowl',
+    playerIds: idsOf(groupIn(session).players),
+  });
+  const position = [FIRST, SECOND].find((each) =>
+    matchupIn(session, another, each).available.some((player) => player.id === receiver.id),
+  )!;
+  await session.pickOffense(another, position, [receiver.id]);
+  await session.recordDrive(another, position, 0, { isTouchdown: true, caughtBy: receiver.id });
+  expect(caught()).toBe(2);
+
+  const quarterback = quarterbackAt(session, id, FIRST, captain).id;
+  const before = session.touchdownTotals(quarterback).asQuarterback;
+  const gameId = matchIn(session, id, FIRST).game!.id;
+  await session.deleteGame(gameId);
+  expect(caught()).toBe(1);
+  expect(session.touchdownTotals(quarterback).asQuarterback).toBe(before - 1);
+  await session.restoreGame(gameId);
+  expect(caught()).toBe(2);
+
+  await session.deleteBracket(another);
+  expect(caught()).toBe(1);
+  await session.restoreBracket(another);
+  expect(caught()).toBe(2);
+});
+
+test('touchdowns from before a matchup was forfeited still count', async () => {
+  const { session, id, receiver, captain } = await openAppWithMatchup();
+  const quarterback = quarterbackAt(session, id, FIRST, captain).id;
+  await session.recordDrive(id, FIRST, 0, { isTouchdown: true, caughtBy: receiver.id });
+
+  await session.leaveBowl(id, quarterback);
+
+  expect(session.touchdownTotals(quarterback)).toEqual({ asQuarterback: 1, caught: 0 });
+  expect(session.touchdownTotals(receiver.id)).toEqual({ asQuarterback: 0, caught: 1 });
+});
+
+test('touchdowns don’t count once another phone’s drive puts someone else in the matchup', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id, captain, other } = await openAppWithMatchup(database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  await playMatchup(session, id, SECOND, 'a');
+  await recordDrives(session, id, FIRST, [true, true, false]);
+  const finalist = quarterbackAt(session, id, FIRST, other).id;
+
+  // Here the other quarterback wins, and on the other phone it is level.
+  phone.loseSignal();
+  await friend.recordDrive(id, FIRST, 3, NO_TOUCHDOWN);
+  await recordDrives(friend, id, FIRST, [true, false]);
+  await recordDrives(session, id, FIRST, [true]);
+  await pickSides(session, id, FINAL);
+  await recordDrives(session, id, FINAL, [true, true]);
+  expect(session.touchdownTotals(finalist)).toEqual({ asQuarterback: 3, caught: 0 });
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  for (const each of [session, friend]) {
+    expect(matchIn(each, id, FIRST).game?.result).toBe(captain);
+    expect(matchupIn(each, id, FINAL).drives).toEqual([]);
+    expect(each.touchdownTotals(finalist)).toEqual({ asQuarterback: 1, caught: 0 });
+  }
+});

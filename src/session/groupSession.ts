@@ -313,6 +313,9 @@ export type BowlDetails = {
 
 export type LeaderboardRow = Standing<PlayerView>;
 
+/** A player's touchdowns in every bowl. */
+export type TouchdownTotals = { asQuarterback: number; caught: number };
+
 /** What someone enters about a game. */
 export type GameDetails = {
   /** A calendar date, such as "2026-12-25". */
@@ -466,6 +469,8 @@ export type GroupSession = {
    * with one. It is worked out when called, so call it again when the state changes.
    */
   leaderboardBetween(range: DateRange): LeaderboardRow[];
+  /** Worked out when called, so call it again when the state changes. */
+  touchdownTotals(playerId: string): TouchdownTotals;
   /**
    * Saves a finished game. Hidden players can be in it, but not deleted ones.
    * Refused for a date or score that isn't one, and unless each side has a player
@@ -1348,6 +1353,16 @@ export function createGroupSession({
       return viewLeaderboard(data, signedInUserId, range);
     },
 
+    touchdownTotals(playerId) {
+      const touchdowns = listCountedDrives(requireOpenGroup()).filter(
+        ({ isTouchdown }) => isTouchdown,
+      );
+      return {
+        asQuarterback: touchdowns.filter((d) => d.quarterbackId === playerId).length,
+        caught: touchdowns.filter(({ caughtBy }) => caughtBy === playerId).length,
+      };
+    },
+
     async recordGame({ date, sides, outcome }) {
       const data = requireOpenGroup();
       const groupId = data.group.id;
@@ -2079,6 +2094,20 @@ function listDrives(
       side: drive.quarterbackId === quarterbacks.a ? 'a' : 'b',
     }));
   return dropAfterDecided(recorded);
+}
+
+/**
+ * The drives of every bowl that isn't deleted, even in matchups underway or forfeited.
+ * Leaves out matchups that aren't in the bowl since an earlier result changed.
+ */
+function listCountedDrives(data: GroupData): DriveRecord[] {
+  return data.brackets
+    .filter((bracket) => !bracket.deleted)
+    .flatMap((bracket) =>
+      arrangeBracket(bracket, data.games)
+        .flat()
+        .flatMap((match) => readMatchup(bracket, match, data)?.drives ?? []),
+    );
 }
 
 /**

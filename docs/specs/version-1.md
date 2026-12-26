@@ -219,6 +219,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Overtime is played in rounds of one try each. It ends after a complete round in which exactly one quarterback scores. Tries keep alternating, so whoever had the first drive goes first in each round. **(default)**
 - A defensive touchdown is recorded as "No touchdown" for the drive.
 - Overtime touchdowns count in player touchdown totals.
+- Touchdowns count in player totals as soon as they are recorded, and still do if the matchup is then forfeited. **(default)**
 - If correcting a regulation drive settles the matchup, its overtime tries are removed after a warning. The same goes for later tries if correcting one settles an earlier round. If it makes the matchup level, or lets the other quarterback draw level after an early finish, the matchup reopens and its result moves to the deleted games. **(default)**
 - A forfeit advances the remaining quarterback and gives neither a win nor a loss. It isn't stored: it follows from who left the bowl.
 - If both quarterbacks in a match have left, whoever left last goes on, since the other had already forfeited to them. So there is always a champion. **(default)**
