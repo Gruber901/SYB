@@ -26,3 +26,7 @@
 - A match has one game, so playing it again replaces the deleted one. That one then leaves Recently deleted, rather than staying there with a reason.
 - If two teams in the same match swap places after its game is deleted, the game can't be restored until they swap back.
 - Known gap, as in ticket 15: what is changed without signal isn't checked again on syncing. A game restored on one phone while another changes an earlier result, or a later match recorded while the earlier one is deleted, can count on the leaderboard but not in the bracket until it is deleted or played again.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app, with the new access rules. The published build was checked to be the one built here, but no bracket was deleted or restored there. Nothing has been tried on a real phone.
