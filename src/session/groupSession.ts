@@ -1,4 +1,15 @@
 import {
+  canStartBowl,
+  countOffense,
+  drawCaptains,
+  hasExtraReceiver,
+  isValidOffense,
+  MAX_BOWL_PLAYERS,
+  MIN_BOWL_PLAYERS,
+  type OffenseAndDefense,
+  pairKey,
+} from '../rules/bowl';
+import {
   advancingFrom,
   arrangeRounds,
   type BracketMatch,
@@ -46,6 +57,7 @@ import {
   isOutOfReach,
   isRefusal,
   isSignInLimit,
+  type MatchupRecord,
   type MemberRecord,
   type PlayerRecord,
   type RecordChanges,
@@ -57,8 +69,11 @@ import {
 
 export {
   canMakeBracket,
+  canStartBowl,
   type MatchPosition,
+  MAX_BOWL_PLAYERS,
   MAX_BRACKET_TEAMS,
+  MIN_BOWL_PLAYERS,
   MIN_BRACKET_TEAMS,
   MIN_TEAMS,
   previousPosition,
@@ -140,16 +155,39 @@ export type RestoreProblem = 'bracket-deleted' | 'sides-changed';
 
 export type BracketTeamView = {
   id: string;
+  /** In a bowl, the quarterback's name. */
   name: string;
   /** By name. Includes players who have since been hidden. */
   players: PlayerView[];
 };
 
-export type BracketMatchView = BracketMatch<BracketTeamView, GameView>;
+export type BracketMatchView = BracketMatch<BracketTeamView, GameView> & {
+  /** Only in a bowl, once both quarterbacks are known. */
+  matchup?: MatchupView;
+};
+
+/** What a match in a bowl has besides its two quarterbacks. */
+export type MatchupView = {
+  /** Which side's quarterback picks the offense. */
+  captain: SideKey;
+  /**
+   * Everyone in the bowl but the two quarterbacks, by name. That includes those already
+   * knocked out as quarterbacks.
+   */
+  available: PlayerView[];
+  /** How many of those go on offense. The rest go on defense. */
+  offenseSize: number;
+  /** Whether offense has one more than defense, so that a receiver sits out each play. */
+  hasExtraReceiver: boolean;
+  /** Who plays with and against both quarterbacks, by name. Missing until picked. */
+  sides?: OffenseAndDefense<PlayerView>;
+};
 
 export type BracketView = {
   id: string;
   name: string;
+  /** Whether it is a Steve Young Bowl, where each team is one quarterback. */
+  isBowl: boolean;
   /** With the top position first. */
   teams: BracketTeamView[];
   /**
@@ -190,6 +228,13 @@ export type BracketDetails = {
   name: string;
   /** In any order, since the bracket's order is drawn at random. */
   teams: { name: string; playerIds: string[] }[];
+};
+
+/** What someone enters about a new bowl. */
+export type BowlDetails = {
+  name: string;
+  /** Everyone who showed up, in any order. Each is entered as a quarterback. */
+  playerIds: string[];
 };
 
 export type LeaderboardRow = Standing<PlayerView>;
@@ -377,10 +422,26 @@ export type GroupSession = {
    * player, and nobody is on two. Hidden players can be on them, but not deleted ones.
    */
   createBracket(details: BracketDetails): Promise<string>;
+  /**
+   * Starts a Steve Young Bowl, a bracket where each player is a team, and returns its
+   * ID. Refused unless there are `MIN_BOWL_PLAYERS` to `MAX_BOWL_PLAYERS`, and nobody
+   * is listed twice. Hidden players can be in it, but not deleted ones.
+   */
+  createBowl(details: BowlDetails): Promise<string>;
   /** Puts a bracket's teams in a new random order. Refused unless `canReorder` is true. */
   redrawBracket(bracketId: string): Promise<void>;
   /** Swaps the positions of two teams in a bracket. Refused unless `canReorder` is true. */
   swapBracketTeams(bracketId: string, teamId: string, otherTeamId: string): Promise<void>;
+  /**
+   * Puts players on offense for a whole matchup in a bowl, and everyone else who is
+   * `available` on defense. Replaces an earlier pick. Refused unless there are
+   * `offenseSize` of them, all available, and once the matchup has a result.
+   */
+  pickOffense(
+    bracketId: string,
+    position: MatchPosition,
+    playerIds: string[],
+  ): Promise<void>;
   /** Moves a bracket to the deleted brackets. Its games go with it, and stop counting. */
   deleteBracket(bracketId: string): Promise<void>;
   /** Returns a deleted bracket and its games, except games deleted before it was. */
@@ -388,7 +449,7 @@ export type GroupSession = {
   /**
    * Saves who won a bracket match as a game, and the winner advances. For a match
    * already played, corrects its game. Refused for a bye, until both teams are known,
-   * and if the score says otherwise.
+   * in a bowl until its sides are picked, and if the score says otherwise.
    *
    * Correcting who won also deletes the games of the game's `laterMatches`. Refused
    * unless all of those are in `matchesToClear`, the ones the person agreed to, since
@@ -562,6 +623,39 @@ export function createGroupSession({
       throw new Error('The order can’t change after the first result');
     }
     return bracket;
+  }
+
+  /** Saves a new bracket with its teams in random order, and returns its ID. */
+  async function saveBracket(
+    name: string,
+    teams: BracketDetails['teams'],
+    ownFields: Pick<BracketRecord, 'bowl'> = {},
+  ): Promise<string> {
+    const data = requireOpenGroup();
+    const cleaned = cleanName(name);
+    checkBracketTeams(teams, listPlayerIds(data));
+    const entered = teams.map(
+      (team): BracketTeam => ({
+        id: createId(),
+        name: cleanName(team.name),
+        playerIds: team.playerIds,
+      }),
+    );
+    const userId = await storage.signIn();
+    const bracketId = createId();
+    await untilShown(
+      storage.write([
+        {
+          ...newRecord(bracketId, userId),
+          kind: 'bracket',
+          groupId: data.group.id,
+          name: cleaned,
+          teams: shuffle(entered, random),
+          ...ownFields,
+        },
+      ]),
+    );
+    return bracketId;
   }
 
   function requireCurrentTeams(): CurrentTeamsRecord {
@@ -1083,31 +1177,21 @@ export function createGroupSession({
     },
 
     async createBracket({ name, teams }) {
-      const data = requireOpenGroup();
-      const groupId = data.group.id;
-      const cleaned = cleanName(name);
-      checkBracketTeams(teams, listPlayerIds(data));
-      const entered = teams.map(
-        (team): BracketTeam => ({
-          id: createId(),
-          name: cleanName(team.name),
-          playerIds: team.playerIds,
-        }),
-      );
-      const userId = await storage.signIn();
-      const bracketId = createId();
-      await untilShown(
-        storage.write([
-          {
-            ...newRecord(bracketId, userId),
-            kind: 'bracket',
-            groupId,
-            name: cleaned,
-            teams: shuffle(entered, random),
-          },
-        ]),
-      );
-      return bracketId;
+      return saveBracket(name, teams);
+    },
+
+    async createBowl({ name, playerIds }) {
+      if (!canStartBowl(playerIds.length)) {
+        throw new Error(`A bowl needs ${MIN_BOWL_PLAYERS} to ${MAX_BOWL_PLAYERS} players`);
+      }
+      const { players } = requireOpenGroup();
+      const teams = playerIds.map((id) => ({
+        name: players.find((player) => player.id === id)?.name ?? id,
+        playerIds: [id],
+      }));
+      return saveBracket(name, teams, {
+        bowl: { captains: drawCaptains(playerIds, random) },
+      });
     },
 
     async redrawBracket(bracketId) {
@@ -1128,6 +1212,39 @@ export function createGroupSession({
       });
     },
 
+    async pickOffense(bracketId, { round, slot }, playerIds) {
+      const { group, games } = requireOpenGroup();
+      const bracket = requireBracket(bracketId);
+      const match = arrangeBracket(bracket, games)[round]?.[slot];
+      const quarterbacks = match && quarterbacksOf(bracket, match.sides);
+      if (!quarterbacks) throw new Error('There is no matchup to pick sides for');
+      if (match.game) throw new Error('The sides can’t change after the result');
+      const available = listAvailable(bracket, quarterbacks);
+      if (!isValidOffense(playerIds, available)) {
+        throw new Error(
+          `The offense needs ${countOffense(available.length)} players who aren’t quarterbacks`,
+        );
+      }
+      const userId = await storage.signIn();
+      // Replaces the whole record, so that it works whether or not another phone has
+      // just picked too.
+      await untilShown(
+        storage.write([
+          {
+            ...newRecord(matchupId(bracketId, quarterbacks), userId),
+            kind: 'matchup',
+            groupId: group.id,
+            bracketId,
+            quarterbackIds: [quarterbacks.a, quarterbacks.b].sort(),
+            sides: {
+              offense: playerIds,
+              defense: available.filter((id) => !playerIds.includes(id)),
+            },
+          },
+        ]),
+      );
+    },
+
     async deleteBracket(bracketId) {
       // Its games are left as they are, since they count only while it isn't deleted.
       // So restoring it can't bring back a game that was deleted earlier.
@@ -1139,8 +1256,9 @@ export function createGroupSession({
     },
 
     async recordMatch(bracketId, { round, slot }, { date, ...result }, matchesToClear = []) {
-      const { group, games } = requireOpenGroup();
-      const rounds = arrangeBracket(requireBracket(bracketId), games);
+      const { group, games, matchups } = requireOpenGroup();
+      const bracket = requireBracket(bracketId);
+      const rounds = arrangeBracket(bracket, games);
       const match = rounds[round]?.[slot];
       if (!match) throw new Error('There is no such match in the bracket');
       const { a, b } = match.sides;
@@ -1160,6 +1278,10 @@ export function createGroupSession({
           { record: game, changes: { ...fields, sides } },
           ...toClear.map(deletionOf),
         ]);
+      }
+      const quarterbacks = quarterbacksOf(bracket, match.sides);
+      if (quarterbacks && !findMatchup(matchups, bracketId, quarterbacks)) {
+        throw new Error('A matchup needs its sides before it is played');
       }
       const userId = await storage.signIn();
       await untilShown(
@@ -1486,12 +1608,38 @@ function positionOf({ bracketMatch }: GameRecord): MatchPosition {
   return { round: bracketMatch.round, slot: bracketMatch.slot };
 }
 
+/** The IDs of the two who meet in a match of a bowl, once both are known. */
+function quarterbacksOf(
+  { bowl }: BracketRecord,
+  { a, b }: Partial<Sides<BracketTeam>>,
+): Sides<string> | undefined {
+  return bowl && a && b ? { a: a.playerIds[0], b: b.playerIds[0] } : undefined;
+}
+
+/** The IDs of everyone in a bowl who isn't a quarterback in the matchup. */
+function listAvailable({ teams }: BracketRecord, { a, b }: Sides<string>): string[] {
+  return teams.flatMap(({ playerIds }) => playerIds).filter((id) => id !== a && id !== b);
+}
+
+function matchupId(bracketId: string, { a, b }: Sides<string>): string {
+  return `${bracketId}-${pairKey(a, b)}`;
+}
+
+/** The sides picked for when these two quarterbacks meet. */
+function findMatchup(
+  matchups: MatchupRecord[],
+  bracketId: string,
+  quarterbacks: Sides<string>,
+): MatchupRecord | undefined {
+  return matchups.find(({ id }) => id === matchupId(bracketId, quarterbacks));
+}
+
 function canReorder(bracket: BracketRecord, games: GameRecord[]): boolean {
   return listBracketGames(bracket, games).length === 0;
 }
 
 function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
-  const { group, players, games, brackets, currentTeams, invite } = data;
+  const { group, players, games, brackets, matchups, currentTeams, invite } = data;
   const view = (player: PlayerRecord) => viewPlayer(player, data, userId);
   const teams = currentTeams && listTeams(currentTeams, data);
   const teamViews = teams?.map(
@@ -1527,19 +1675,40 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
         : [],
     };
   };
-  const viewTeam = ({ id, name, playerIds }: BracketTeam): BracketTeamView => ({
-    id,
-    name,
-    players: viewPlayers(playerIds),
-  });
+  const viewTeam = ({ id, name, playerIds }: BracketTeam, isBowl: boolean) => {
+    const players = viewPlayers(playerIds);
+    return { id, name: isBowl ? (players[0]?.name ?? name) : name, players };
+  };
+  const viewMatchup = (
+    bracket: BracketRecord,
+    teams: Partial<Sides<BracketTeam>>,
+  ): MatchupView | undefined => {
+    const quarterbacks = quarterbacksOf(bracket, teams);
+    if (!bracket.bowl || !quarterbacks) return undefined;
+    const available = listAvailable(bracket, quarterbacks);
+    const sides = findMatchup(matchups, bracket.id, quarterbacks)?.sides;
+    const captainId = bracket.bowl.captains[pairKey(quarterbacks.a, quarterbacks.b)];
+    return {
+      captain: captainId === quarterbacks.a ? 'a' : 'b',
+      available: viewPlayers(available),
+      offenseSize: countOffense(available.length),
+      hasExtraReceiver: hasExtraReceiver(available.length),
+      sides: sides && {
+        offense: viewPlayers(sides.offense),
+        defense: viewPlayers(sides.defense),
+      },
+    };
+  };
   const current = arranged.filter(({ bracket }) => !bracket.deleted);
   const bracketViews = current.map(({ bracket, rounds: matchesByRound }): BracketView => {
+    const isBowl = bracket.bowl !== undefined;
     const rounds = matchesByRound.map((matches) =>
       matches.map(
         ({ sides: { a, b }, isBye, game }): BracketMatchView => ({
-          sides: { a: a && viewTeam(a), b: b && viewTeam(b) },
+          sides: { a: a && viewTeam(a, isBowl), b: b && viewTeam(b, isBowl) },
           isBye,
           game: game && viewGame(game),
+          matchup: viewMatchup(bracket, { a, b }),
         }),
       ),
     );
@@ -1548,7 +1717,8 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     return {
       id: bracket.id,
       name: bracket.name,
-      teams: bracket.teams.map(viewTeam),
+      isBowl,
+      teams: bracket.teams.map((team) => viewTeam(team, isBowl)),
       rounds,
       champion,
       finishedOn: champion && final.game?.date,

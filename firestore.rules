@@ -284,14 +284,15 @@ service cloud.firestore {
 
       // That everyone listed is a player, on one team only, and that a change only
       // reorders the teams, is checked in the group session, because rules can't go
-      // through a list.
+      // through a list. So is that each team in a bowl is one player.
       match /brackets/{bracketId} {
         allow read: if isMember(groupId);
         allow create: if canChangeGroup(groupId)
-          && isNewRecord('bracket', bracketId, ['groupId', 'name', 'teams'])
+          && isNewRecord('bracket', bracketId, ['groupId', 'name', 'teams', 'bowl'])
           && request.resource.data.groupId == groupId
           && hasValidName()
-          && hasValidTeams();
+          && hasValidTeams()
+          && (!('bowl' in request.resource.data) || isValidBowl());
         // A bracket is deleted or restored by itself, never while it is reordered. One
         // that is deleted already can be again, by a phone that didn't know. Its games
         // aren't changed along with it: the group session leaves them out meanwhile.
@@ -307,6 +308,50 @@ service cloud.firestore {
         function hasValidTeams() {
           let teams = request.resource.data.teams;
           return teams is list && teams.size() >= 3 && teams.size() <= 16;
+        }
+
+        // Keep the size in step with MIN_BOWL_PLAYERS in bowl.ts.
+        function isValidBowl() {
+          let bowl = request.resource.data.bowl;
+          return bowl.keys().hasOnly(['captains'])
+            && bowl.captains is map
+            && request.resource.data.teams.size() >= 4;
+        }
+      }
+
+      // Who is on offense and defense while two quarterbacks meet in a bowl. Picking
+      // again replaces the record. That everyone listed is in the bowl, and that the two
+      // have no result yet, is checked in the group session.
+      match /matchups/{matchupId} {
+        allow read: if isMember(groupId);
+        allow create, update: if canChangeGroup(groupId)
+          && isNewRecord('matchup', matchupId, 
+              ['groupId', 'bracketId', 'quarterbackIds', 'sides'])
+          && request.resource.data.groupId == groupId
+          && hasValidQuarterbacks()
+          && hasValidPlayers();
+
+        // The ID follows from the bowl and the two, so that they have only one.
+        function hasValidQuarterbacks() {
+          let matchup = request.resource.data;
+          return matchup.quarterbackIds is list
+            && matchup.quarterbackIds.size() == 2
+            && matchup.quarterbackIds[0] < matchup.quarterbackIds[1]
+            && matchupId == matchup.bracketId + '-' + matchup.quarterbackIds.join('-')
+            && 'bowl' in get(/databases/$(database)/documents/groups/$(groupId)/brackets/$(matchup.bracketId)).data;
+        }
+
+        // Nobody is listed twice, and offense has as many as defense or one more.
+        function hasValidPlayers() {
+          let sides = request.resource.data.sides;
+          return sides.keys().hasOnly(['offense', 'defense'])
+            && sides.offense is list
+            && sides.defense is list
+            && sides.defense.size() > 0
+            && sides.offense.size() >= sides.defense.size()
+            && sides.offense.size() <= sides.defense.size() + 1
+            && sides.offense.concat(sides.defense).concat(request.resource.data.quarterbackIds).toSet().size()
+              == sides.offense.size() + sides.defense.size() + 2;
         }
       }
 

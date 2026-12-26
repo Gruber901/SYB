@@ -28,7 +28,7 @@ export function Choice(props: ChoiceProps) {
         disabled && !isChosen && shared.buttonDisabled,
       ]}
     >
-      <Text style={[shared.buttonText, !isChosen && styles.text]}>{label}</Text>
+      <Text style={[shared.buttonText, styles.label, !isChosen && styles.text]}>{label}</Text>
     </Pressable>
   );
 }
@@ -41,5 +41,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   chosen: { borderColor: colors.action, backgroundColor: colors.action },
+  // Long labels wrap.
+  label: { textAlign: 'center' },
   text: { color: colors.text },
 });

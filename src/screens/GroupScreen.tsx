@@ -25,7 +25,9 @@ import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen, type Period } from './LeaderboardScreen';
 import { ListRow } from './ListRow';
 import { MatchScreen } from './MatchScreen';
+import { NewBowlScreen } from './NewBowlScreen';
 import { NewBracketScreen } from './NewBracketScreen';
+import { PickSidesScreen } from './PickSidesScreen';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
 import { RecentlyDeletedScreen } from './RecentlyDeletedScreen';
@@ -51,6 +53,7 @@ type SimplePlace =
   | 'leaderboard'
   | 'brackets'
   | 'new-bracket'
+  | 'new-bowl'
   | 'history'
   | 'recently-deleted';
 
@@ -61,7 +64,12 @@ type Place =
   | { name: 'new-game'; cameFrom: 'teams' | 'pick-teams'; teams: Sides<TeamView> }
   | { name: 'game'; gameId: string }
   | BracketPlace
-  | { name: 'match'; bracketId: string; position: MatchPosition; back: Place }
+  | {
+      name: 'match' | 'pick-sides';
+      bracketId: string;
+      position: MatchPosition;
+      back: Place;
+    }
   | { name: 'attendance'; startsOver: boolean }
   | {
       name: 'player' | 'starting-totals';
@@ -87,6 +95,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const goToHistory = () => setPlace({ name: 'history' });
   const goToBrackets = () => setPlace({ name: 'brackets' });
   const goToGroups = () => setPlace({ name: 'groups' });
+
+  const openNewBracket = (bracketId: string) =>
+    setPlace({ name: 'bracket', bracketId, cameFrom: 'brackets' });
 
   function openFromHistory({ id, bracketMatch }: GameView) {
     if (!bracketMatch) return setPlace({ name: 'game', gameId: id });
@@ -219,9 +230,19 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       <NewBracketScreen
         session={session}
         group={group}
-        onCreated={(bracketId) =>
-          setPlace({ name: 'bracket', bracketId, cameFrom: 'brackets' })
-        }
+        onChooseBowl={() => setPlace({ name: 'new-bowl' })}
+        onCreated={openNewBracket}
+        onBack={goToBrackets}
+      />
+    );
+  }
+  if (place.name === 'new-bowl') {
+    return (
+      <NewBowlScreen
+        session={session}
+        group={group}
+        onChooseTeams={() => setPlace({ name: 'new-bracket' })}
+        onCreated={openNewBracket}
         onBack={goToBrackets}
       />
     );
@@ -230,19 +251,20 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     const goBack = () => setPlace({ name: place.cameFrom });
     const bracket = group.brackets.find(({ id }) => id === place.bracketId);
     if (bracket) {
+      const openMatch = (name: 'match' | 'pick-sides', position: MatchPosition) =>
+        setPlace({
+          name,
+          bracketId: bracket.id,
+          position,
+          back: { ...place, startRound: position.round },
+        });
       return (
         <BracketScreen
           session={session}
           bracket={bracket}
           startRound={place.startRound}
-          onOpenMatch={(position) =>
-            setPlace({
-              name: 'match',
-              bracketId: bracket.id,
-              position,
-              back: { ...place, startRound: position.round },
-            })
-          }
+          onOpenMatch={(position) => openMatch('match', position)}
+          onPickSides={(position) => openMatch('pick-sides', position)}
           onDeleted={goBack}
           onBack={goBack}
         />
@@ -253,13 +275,33 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     goBack();
     return null;
   }
-  if (place.name === 'match') {
+  if (place.name === 'match' || place.name === 'pick-sides') {
     const { position, back } = place;
     const goBack = () => setPlace(back);
     const bracket = group.brackets.find(({ id }) => id === place.bracketId);
     const match = bracket?.rounds[position.round][position.slot];
     if (bracket && match?.sides.a && match.sides.b) {
       const teams = { a: match.sides.a, b: match.sides.b };
+      if (place.name === 'pick-sides') {
+        if (match.matchup && !match.game) {
+          return (
+            <PickSidesScreen
+              // Starts over if a correction on another phone changes who plays.
+              key={`${teams.a.id} ${teams.b.id}`}
+              session={session}
+              bowl={bracket}
+              position={position}
+              quarterbacks={teams}
+              matchup={match.matchup}
+              onDone={goBack}
+              onBack={goBack}
+            />
+          );
+        }
+        // Another phone recorded the result, so the sides can't change.
+        goBack();
+        return null;
+      }
       return (
         <MatchScreen
           // Starts over if a correction on another phone changes who plays.

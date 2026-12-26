@@ -177,9 +177,9 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Invite:** group, current secret code. Resetting replaces the code.
 - **Current teams:** one per group, holding who showed up and the team assignments.
 - **Game:** group, calendar date, state (in progress, finished or forfeit), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
-- **Matchup player:** game, player, offense or defense.
+- **Matchup:** bracket, the two quarterbacks, and who is on offense and defense. Kept apart from the game, which exists only once there is a result.
 - **Drive:** game, order, quarterback, overtime or not, touchdown or not, who caught it.
-- **Bracket:** group, name, type (team or Steve Young Bowl), state (setup, in progress or finished), finish date.
+- **Bracket:** group, name, type (team or Steve Young Bowl), the captain for every two quarterbacks who could meet (bowl only), state (setup, in progress or finished), finish date.
 - **Bracket team:** bracket, name, position, players. In a bowl, each has exactly one player, the quarterback.
 - Every record has a unique ID, created and updated times, who last changed it, and a deleted marker.
 - A game's date is stored as a calendar date, so date filters give the same result on every phone. **(default)**

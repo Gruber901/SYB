@@ -34,6 +34,7 @@ export function createInMemoryDatabase() {
       members: all.filter((r) => r.kind === 'member' && r.groupId === groupId),
       games: all.filter((r) => r.kind === 'game' && r.groupId === groupId),
       brackets: all.filter((r) => r.kind === 'bracket' && r.groupId === groupId),
+      matchups: all.filter((r) => r.kind === 'matchup' && r.groupId === groupId),
       currentTeams: records.get(keyOf('current-teams', groupId, groupId)),
       invite: records.get(keyOf('invite', groupId, groupId)),
     } as GroupData;

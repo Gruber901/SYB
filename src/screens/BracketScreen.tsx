@@ -7,6 +7,8 @@ import {
   type BracketView,
   type GroupSession,
   type MatchPosition,
+  type MatchupView,
+  type PlayerView,
   previousPosition,
   type SideKey,
 } from '../session/groupSession';
@@ -28,23 +30,28 @@ type BracketScreenProps = {
   startRound?: number;
   /** Opens a match to give it a score, or to correct it. */
   onOpenMatch: (position: MatchPosition) => void;
+  /** Opens a match in a bowl to pick its sides. */
+  onPickSides: (position: MatchPosition) => void;
   /** Called once the bracket is deleted. */
   onDeleted: () => void;
   onBack: () => void;
 };
 
 /**
- * Shows a bracket one round at a time. Tapping a team records that it won its match.
+ * Shows a bracket one round at a time. Tapping a team records that it won its match,
+ * which in a bowl needs its sides first.
  * While the order is being changed, tapping two teams in the first round swaps them.
  */
 export function BracketScreen(props: BracketScreenProps) {
-  const { session, bracket, startRound, onOpenMatch, onDeleted, onBack } = props;
-  const { rounds, teams, champion, finishedOn, canReorder, gameCount } = bracket;
+  const { session, bracket, startRound, onOpenMatch, onPickSides } = props;
+  const { onDeleted, onBack } = props;
+  const { isBowl, rounds, teams, champion, finishedOn, canReorder, gameCount } = bracket;
   const [round, setRound] = useState(() => startRound ?? findCurrentRound(rounds));
   const [isReordering, setIsReordering] = useState(false);
   const [movingId, setMovingId] = useState<string>();
   const saving = useSaving();
   const deleting = useSaving();
+  const teamWord = isBowl ? 'quarterback' : 'team';
   const moving = teams.find(({ id }) => id === movingId);
 
   function startReordering() {
@@ -89,11 +96,15 @@ export function BracketScreen(props: BracketScreenProps) {
     if (isReordering) {
       if (!canReorder) return 'A result was recorded, so the order can’t change any more.';
       return moving
-        ? `Now tap the team to swap with ${moving.name}.`
-        : 'To swap two teams, tap one and then the other.';
+        ? `Now tap the ${teamWord} to swap with ${moving.name}.`
+        : `To swap two ${teamWord}s, tap one and then the other.`;
     }
-    const canPlay = rounds[round].some(isPlayable);
-    return canPlay ? 'Tap the team that won.' : undefined;
+    if (rounds[round].some(isPlayable)) {
+      return isBowl ? 'Tap the quarterback who won.' : 'Tap the team that won.';
+    }
+    return rounds[round].some(needsSides)
+      ? 'Pick the sides of a matchup to play it.'
+      : undefined;
   }
 
   function side(match: BracketMatchView, position: MatchPosition, key: SideKey) {
@@ -118,9 +129,14 @@ export function BracketScreen(props: BracketScreenProps) {
             {isMoving && '✓ '}
             {team.name}
           </Text>
-          <Text style={[shared.body, isMoving && styles.chosenText]}>
-            {team.players.map(({ name }) => name).join(', ')}
-          </Text>
+          {!isBowl && (
+            <Text style={[shared.body, isMoving && styles.chosenText]}>
+              {team.players.map(({ name }) => name).join(', ')}
+            </Text>
+          )}
+          {!isReordering && match.matchup?.captain === key && (
+            <Text style={shared.body}>Captain</Text>
+          )}
         </View>
         {game && (
           <Text style={hasWon ? shared.heading : shared.body}>
@@ -159,9 +175,11 @@ export function BracketScreen(props: BracketScreenProps) {
         {champion && (
           <View role="status" style={styles.champion}>
             <Text style={[shared.heading, styles.chosenText]}>Champion: {champion.name}</Text>
-            <Text style={[shared.body, styles.chosenText]}>
-              {champion.players.map(({ name }) => name).join(', ')}
-            </Text>
+            {!isBowl && (
+              <Text style={[shared.body, styles.chosenText]}>
+                {champion.players.map(({ name }) => name).join(', ')}
+              </Text>
+            )}
             <Text style={[shared.body, styles.chosenText]}>
               Won on {describeDate(finishedOn!)}
             </Text>
@@ -181,7 +199,16 @@ export function BracketScreen(props: BracketScreenProps) {
               {side(match, position, 'a')}
               <View style={styles.divider} />
               {side(match, position, 'b')}
-              {!isReordering && (match.game || isPlayable(match)) && (
+              {!isReordering && match.matchup && (
+                <Matchup
+                  matchup={match.matchup}
+                  name={name}
+                  canPick={!match.game}
+                  disabled={saving.isSaving}
+                  onPick={() => onPickSides(position)}
+                />
+              )}
+              {!isReordering && (match.game || (isPlayable(match) && !isBowl)) && (
                 <View style={styles.action}>
                   <Button
                     label={match.game ? 'Change result' : 'Add a score'}
@@ -251,9 +278,53 @@ export function BracketScreen(props: BracketScreenProps) {
   );
 }
 
-/** Whether both teams are known and haven't played yet. */
-function isPlayable({ sides, game }: BracketMatchView): boolean {
-  return sides.a !== undefined && sides.b !== undefined && !game;
+type MatchupProps = {
+  matchup: MatchupView;
+  /** The match's name, read aloud with the button. */
+  name: string;
+  canPick: boolean;
+  disabled: boolean;
+  onPick: () => void;
+};
+
+/** Who is on offense and defense in a match of a bowl, and a button to pick them. */
+function Matchup({ matchup, name, canPick, disabled, onPick }: MatchupProps) {
+  const { sides, hasExtraReceiver } = matchup;
+  const list = (players: PlayerView[]) => players.map((player) => player.name).join(', ');
+  const label = sides ? 'Change sides' : 'Pick sides';
+  return (
+    <View style={styles.action}>
+      {sides && (
+        <>
+          <Text style={shared.body}>Offense: {list(sides.offense)}</Text>
+          <Text style={shared.body}>Defense: {list(sides.defense)}</Text>
+          {canPick && hasExtraReceiver && (
+            <Text style={shared.body}>A receiver sits out each play.</Text>
+          )}
+        </>
+      )}
+      {canPick && (
+        <Button
+          label={label}
+          accessibleLabel={`${label}: ${name}`}
+          look={sides ? 'plain' : 'main'}
+          disabled={disabled}
+          onPress={onPick}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Whether both teams are known and haven't played yet, and a bowl's sides are picked. */
+function isPlayable(match: BracketMatchView): boolean {
+  const { sides, game } = match;
+  return sides.a !== undefined && sides.b !== undefined && !game && !needsSides(match);
+}
+
+/** Whether it is a match in a bowl that is ready for its sides to be picked. */
+function needsSides({ matchup }: BracketMatchView): boolean {
+  return matchup !== undefined && !matchup.sides;
 }
 
 /** The first round with a match left to play, or the final once all are played. */
@@ -284,7 +355,7 @@ const styles = StyleSheet.create({
   },
   team: { flexShrink: 1 },
   divider: { height: 1, backgroundColor: colors.border },
-  action: { padding: 12, borderTopWidth: 1, borderColor: colors.border },
+  action: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.border },
   chosen: { backgroundColor: colors.action },
   chosenText: { color: colors.actionText },
   champion: { padding: 12, borderRadius: 12, backgroundColor: colors.action },

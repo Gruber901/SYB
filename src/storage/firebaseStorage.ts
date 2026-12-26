@@ -26,6 +26,7 @@ import type {
   GroupRecord,
   InvitedGroupData,
   InviteRecord,
+  MatchupRecord,
   MemberRecord,
   PlayerRecord,
   Storage,
@@ -95,7 +96,7 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
 
   function watchCollection<T>(
     groupId: string,
-    name: 'players' | 'members' | 'games' | 'brackets' | 'currentTeams',
+    name: 'players' | 'members' | 'games' | 'brackets' | 'matchups' | 'currentTeams',
     onData: (records: T[]) => void,
     onError: (error: Error) => void,
   ): Unsubscribe {
@@ -260,14 +261,24 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       const loaded: Partial<GroupData> = {};
       const load = (part: Partial<GroupData>) => {
         Object.assign(loaded, part);
-        const { group, players, members, games, brackets, currentTeams, invite } = loaded;
+        const { group, players, members, games, brackets, matchups } = loaded;
+        const { currentTeams, invite } = loaded;
         const hasOptionalParts = 'currentTeams' in loaded && 'invite' in loaded;
-        if (!group || !players || !members || !games || !brackets) return;
+        if (!group || !players || !members || !games || !brackets || !matchups) return;
         if (!hasOptionalParts) return;
         // Someone who lost signal just after joining has only parts of the group.
         // The creator is always a member, so without them the rest is missing.
         if (members.some(({ id }) => id === group.creatorId)) {
-          onData({ group, players, members, games, brackets, currentTeams, invite });
+          onData({
+            group,
+            players,
+            members,
+            games,
+            brackets,
+            matchups,
+            currentTeams,
+            invite,
+          });
         }
       };
       const stops = [
@@ -284,6 +295,12 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
           groupId,
           'brackets',
           (brackets) => load({ brackets }),
+          onError,
+        ),
+        watchCollection<MatchupRecord>(
+          groupId,
+          'matchups',
+          (matchups) => load({ matchups }),
           onError,
         ),
         // Watched as a collection for the same reason as the invite.
@@ -326,6 +343,8 @@ function pathOf(record: StoredRecord): string {
       return `groups/${record.groupId}/games/${record.id}`;
     case 'bracket':
       return `groups/${record.groupId}/brackets/${record.id}`;
+    case 'matchup':
+      return `groups/${record.groupId}/matchups/${record.id}`;
     case 'current-teams':
       return `groups/${record.groupId}/currentTeams/${record.id}`;
     case 'invite':

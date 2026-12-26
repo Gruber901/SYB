@@ -1,3 +1,4 @@
+import type { OffenseAndDefense } from '../rules/bowl';
 import type { MatchPosition } from '../rules/bracket';
 import type { GameResult, Score, Sides } from '../rules/games';
 import type { StartingTotals } from '../rules/leaderboard';
@@ -68,16 +69,40 @@ export type CurrentTeamsRecord = RecordFields & {
   teams: { playerIds: string[] }[];
 };
 
-/** A single elimination bracket between teams of players. */
+/**
+ * A single elimination bracket between teams of players, or a Steve Young Bowl, where
+ * each team is one quarterback.
+ */
 export type BracketRecord = RecordFields & {
   kind: 'bracket';
   groupId: string;
   name: string;
   /** With the top position first. No player is on two of them. */
   teams: BracketTeam[];
+  /**
+   * Only for a bowl. The player ID of the captain for every two quarterbacks who could
+   * meet, by their `pairKey`. Drawn with the bowl, so that all phones show the same one.
+   */
+  bowl?: { captains: Record<string, string> };
 };
 
+/** In a bowl, the name is the quarterback's when it was started. */
 export type BracketTeam = { id: string; name: string; playerIds: string[] };
+
+/**
+ * Who plays on offense and defense while two quarterbacks meet in a bowl. The `id`
+ * follows from the bowl and the two, so that they have one however many phones pick, and
+ * keep it wherever they meet. Who won is a game, as in any bracket.
+ */
+export type MatchupRecord = RecordFields & {
+  kind: 'matchup';
+  groupId: string;
+  bracketId: string;
+  /** IDs of the two players, in the order that `pairKey` has them. */
+  quarterbackIds: string[];
+  /** IDs of the players. Kept as one field, so that both change together. */
+  sides: OffenseAndDefense<string>;
+};
 
 /** A group has one invite, whose `id` is the group's. Resetting it changes the code. */
 export type InviteRecord = RecordFields & {
@@ -104,6 +129,7 @@ export type StoredRecord =
   | GameRecord
   | CurrentTeamsRecord
   | BracketRecord
+  | MatchupRecord
   | InviteRecord
   | GuestRecord;
 
@@ -126,6 +152,7 @@ export type GroupData = {
   members: MemberRecord[];
   games: GameRecord[];
   brackets: BracketRecord[];
+  matchups: MatchupRecord[];
   /** Missing until someone first makes teams. */
   currentTeams?: CurrentTeamsRecord;
   /** Missing until someone first invites a friend. */

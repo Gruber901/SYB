@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { type GroupSession, type GroupView, MIN_TEAMS } from '../session/groupSession';
+import { AttendanceList } from './AttendanceList';
 import { Button } from './Button';
-import { ListRow } from './ListRow';
-import { NameField } from './NameField';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { TeamCount } from './TeamCount';
-import { useAddPlayer } from './useAddPlayer';
+import { useAttendance } from './useAttendance';
 import { useSaving } from './useSaving';
 
 type AttendanceScreenProps = {
@@ -25,35 +24,12 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
   const { session, group, startsOver, onMade, onBack } = props;
   const lastTeams = startsOver ? undefined : group.currentTeams?.teams;
   // Starts from the last teams, since mostly the same people are still there.
-  const [chosenIds, setChosenIds] = useState<ReadonlySet<string>>(
-    () => new Set(lastTeams?.flatMap(({ players }) => players.map(({ id }) => id))),
-  );
+  const attendance = useAttendance(session, group, lastTeams);
+  const { present, adding } = attendance;
   const [teamCount, setTeamCount] = useState(lastTeams?.length ?? MIN_TEAMS);
-  const {
-    name: newName,
-    setName: setNewName,
-    saving: adding,
-    canAdd,
-    add,
-  } = useAddPlayer(session);
   const making = useSaving();
 
-  // Someone chosen here may since have been hidden or deleted on another phone.
-  const present = group.players.filter(({ id }) => chosenIds.has(id));
   const canMake = !making.isSaving && !adding.isSaving && present.length >= teamCount;
-
-  function toggle(playerId: string) {
-    setChosenIds((ids) => {
-      const next = new Set(ids);
-      if (!next.delete(playerId)) next.add(playerId);
-      return next;
-    });
-  }
-
-  async function addAndChoose() {
-    const added = await add();
-    if (added) setChosenIds((ids) => new Set(ids).add(added.id));
-  }
 
   async function make() {
     const presentIds = present.map(({ id }) => id);
@@ -66,32 +42,7 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
         <Text role="heading" style={shared.title}>
           Who showed up?
         </Text>
-        <View>
-          {group.players.map(({ id, name, isYou }) => (
-            <ListRow
-              key={id}
-              name={name}
-              note={isYou ? 'You' : undefined}
-              isChosen={chosenIds.has(id)}
-              onPress={() => toggle(id)}
-            />
-          ))}
-        </View>
-        <NameField
-          label="Someone new"
-          value={newName}
-          onChangeText={setNewName}
-          editable={!adding.isSaving}
-          autoComplete="off"
-          onSubmitEditing={addAndChoose}
-        />
-        <Button
-          label={adding.isSaving ? 'Adding…' : 'Add player'}
-          look="plain"
-          disabled={!canAdd}
-          onPress={addAndChoose}
-        />
-        <SavingProblem saving={adding} failure="The player wasn’t added." />
+        <AttendanceList players={group.players} attendance={attendance} />
       </ScrollView>
       <TeamCount
         teamCount={teamCount}

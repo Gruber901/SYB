@@ -36,7 +36,10 @@ type MatchScreenProps = {
   onBack: () => void;
 };
 
-/** Records a bracket match with a score, or corrects one that was played. */
+/**
+ * Records a bracket match with a score, or corrects one that was played. A bowl has
+ * drives rather than scores.
+ */
 export function MatchScreen(props: MatchScreenProps) {
   const { session, bracket, position, match, teams, onDone, onBack } = props;
   const { game } = match;
@@ -164,21 +167,31 @@ export function MatchScreen(props: MatchScreenProps) {
         </Text>
         <View>
           <Text style={shared.heading}>{bracket.name}</Text>
-          {listPlayers(teams.a)}
-          {listPlayers(teams.b)}
+          {bracket.isBowl ? (
+            <Text style={shared.body}>
+              {teams.a.name} against {teams.b.name}
+            </Text>
+          ) : (
+            <>
+              {listPlayers(teams.a)}
+              {listPlayers(teams.b)}
+            </>
+          )}
         </View>
         {game?.lastChangedBy && (
           <Text style={shared.body}>
             Last changed by {game.lastChangedBy.isYou ? 'you' : game.lastChangedBy.name}
           </Text>
         )}
-        <View style={styles.list}>
-          <Text style={shared.heading}>Score (optional)</Text>
-          <View style={styles.row}>
-            {pointsField('a')}
-            {pointsField('b')}
+        {!bracket.isBowl && (
+          <View style={styles.list}>
+            <Text style={shared.heading}>Score (optional)</Text>
+            <View style={styles.row}>
+              {pointsField('a')}
+              {pointsField('b')}
+            </View>
           </View>
-        </View>
+        )}
         <DateField label="Date" value={date} onChange={setDate} />
         {game && (
           <ButtonWithWarning

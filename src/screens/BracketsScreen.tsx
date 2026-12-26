@@ -23,14 +23,16 @@ export function BracketsScreen({ brackets, onOpen, onCreate, onBack }: BracketsS
         </Text>
         {brackets.length === 0 && <Text style={shared.body}>No brackets yet.</Text>}
         <View>
-          {brackets.map(({ id, name, teams, champion }) => (
+          {brackets.map(({ id, name, isBowl, teams, champion }) => (
             <ListRow
               key={id}
               name={name}
               note={
                 champion
                   ? `Won by ${champion.players.map((player) => player.name).join(', ')}`
-                  : `${teams.length} teams`
+                  : isBowl
+                    ? `Steve Young Bowl, ${teams.length} players`
+                    : `${teams.length} teams`
               }
               onPress={() => onOpen(id)}
             />

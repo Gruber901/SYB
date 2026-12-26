@@ -2556,3 +2556,322 @@ test('a game of a deleted bracket is restored only after its bracket', async () 
   await session.restoreGame(gameId);
   expect(matchIn(session, id, FIRST).game?.result).toBe('a');
 });
+
+/** Opens a group with enough players, and a bowl with all of them. */
+async function openAppWithBowl(playerCount: number, database: Connects = createInMemoryDatabase()) {
+  const session = await openAppWithPlayers(playerCount, database);
+  const playerIds = idsOf(groupIn(session).players);
+  const id = await session.createBowl({ name: 'Christmas Bowl', playerIds });
+  return { session, id };
+}
+
+test.each([
+  { players: 4, byes: 0 },
+  { players: 5, byes: 3 },
+  { players: 6, byes: 2 },
+  { players: 7, byes: 1 },
+  { players: 8, byes: 0 },
+  { players: 9, byes: 7 },
+  { players: 10, byes: 6 },
+  { players: 11, byes: 5 },
+  { players: 12, byes: 4 },
+  { players: 13, byes: 3 },
+  { players: 14, byes: 2 },
+  { players: 15, byes: 1 },
+  { players: 16, byes: 0 },
+])(
+  'a bowl enters each of $players players as a quarterback, with $byes byes',
+  async ({ players: playerCount, byes }) => {
+    const { session, id } = await openAppWithBowl(playerCount);
+
+    const bowl = bracketIn(session, id);
+
+    expect(bowl).toMatchObject({ name: 'Christmas Bowl', isBowl: true });
+    expect(bowl.teams.map(({ players }) => namesOf(players))).toEqual(
+      bowl.teams.map(({ name }) => [name]),
+    );
+    expect(namesOf(bowl.teams).sort()).toEqual(namesOf(groupIn(session).players).sort());
+    const resting = bowl.rounds[0].filter(({ isBye }) => isBye).map(({ sides }) => sides.a);
+    expect(resting).toHaveLength(byes);
+    expect(bowl.teams.slice(0, byes)).toEqual(expect.arrayContaining(resting));
+  },
+);
+
+test.each([
+  ['3 players', 3, /4 to 16 players/],
+  ['17 players', 17, /4 to 16 players/],
+])('a bowl is not started with %s', async (_, count, reason) => {
+  const session = await openAppWithPlayers(count);
+  const playerIds = idsOf(groupIn(session).players);
+
+  await expect(session.createBowl({ name: 'Christmas Bowl', playerIds })).rejects.toThrow(
+    reason,
+  );
+
+  expect(groupIn(session).brackets).toEqual([]);
+});
+
+test('a bowl is not started with someone listed twice, a stranger or a blank name', async () => {
+  const session = await openAppWithPlayers(4);
+  const playerIds = idsOf(groupIn(session).players);
+  const start = (ids: string[], name = 'Christmas Bowl') =>
+    session.createBowl({ name, playerIds: ids });
+
+  await expect(start([...playerIds, playerIds[0]])).rejects.toThrow(/only be on one team/);
+  await expect(start([...playerIds, 'stranger'])).rejects.toThrow(/in the group/);
+  await expect(start(playerIds, ' ')).rejects.toThrow();
+
+  expect(groupIn(session).brackets).toEqual([]);
+});
+
+test('a quarterback who is renamed has the new name in the bowl', async () => {
+  const { session, id } = await openAppWithBowl(4);
+
+  await session.renamePlayer(playerNamed(session, 'Player 2').id, 'Pat');
+
+  expect(namesOf(bracketIn(session, id).teams).sort()).toEqual([
+    'Pat',
+    'Player 3',
+    'Player 4',
+    'Sam',
+  ]);
+});
+
+test('a team bracket is not a bowl', async () => {
+  const { session, id } = await openAppWithBracket(4);
+
+  expect(bracketIn(session, id).isBowl).toBe(false);
+});
+
+test('the captain is either quarterback, at random, and the same on every phone', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBowl(16, database);
+  const captainsIn = (viewer: typeof session, bowlId: string) =>
+    bracketIn(viewer, bowlId).rounds[0].map(({ matchup }) => matchup?.captain);
+  const captains = captainsIn(session, id);
+
+  expect(captains).toHaveLength(8);
+  expect(new Set(captains)).toEqual(new Set(['a', 'b']));
+  const again = await session.createBowl({
+    name: 'Another Bowl',
+    playerIds: idsOf(groupIn(session).players),
+  });
+  expect(captainsIn(session, again)).not.toEqual(captains);
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  expect(captainsIn(friend, id)).toEqual(captains);
+});
+
+test('a matchup has a captain once both quarterbacks are known, and a bye never does', async () => {
+  const { session, id } = await openAppWithBowl(5);
+  const matchups = bracketIn(session, id).rounds.map((matches) =>
+    matches.map(({ matchup }) => matchup !== undefined),
+  );
+
+  // Only one pair plays in the first round, and the others with a bye meet in the second.
+  expect(matchups).toEqual([[false, true, false, false], [false, true], [false]]);
+});
+
+function matchupIn(
+  session: ReturnType<typeof openApp>,
+  bracketId: string,
+  position: { round: number; slot: number },
+) {
+  const { matchup } = matchIn(session, bracketId, position);
+  if (!matchup) throw new Error('The match has no matchup');
+  return matchup;
+}
+
+/** Puts the first players available on offense, and returns who was put there. */
+async function pickSides(
+  session: ReturnType<typeof openApp>,
+  bracketId: string,
+  position: { round: number; slot: number },
+) {
+  const { available, offenseSize } = matchupIn(session, bracketId, position);
+  const offense = available.slice(0, offenseSize);
+  await session.pickOffense(bracketId, position, idsOf(offense));
+  return offense;
+}
+
+test.each([
+  { players: 4, offense: 1, defense: 1 },
+  { players: 5, offense: 2, defense: 1 },
+  { players: 6, offense: 2, defense: 2 },
+  { players: 7, offense: 3, defense: 2 },
+  { players: 8, offense: 3, defense: 3 },
+  { players: 9, offense: 4, defense: 3 },
+  { players: 10, offense: 4, defense: 4 },
+  { players: 11, offense: 5, defense: 4 },
+  { players: 12, offense: 5, defense: 5 },
+  { players: 13, offense: 6, defense: 5 },
+  { players: 14, offense: 6, defense: 6 },
+  { players: 15, offense: 7, defense: 6 },
+  { players: 16, offense: 7, defense: 7 },
+])(
+  'with $players players, $offense go on offense and the other $defense on defense',
+  async ({ players: playerCount, offense, defense }) => {
+    const { session, id } = await openAppWithBowl(playerCount);
+    const slot = bracketIn(session, id).rounds[0].findIndex(({ isBye }) => !isBye);
+    const position = { round: 0, slot };
+    const { a, b } = matchIn(session, id, position).sides;
+    expect(matchupIn(session, id, position)).toMatchObject({
+      offenseSize: offense,
+      hasExtraReceiver: offense > defense,
+      sides: undefined,
+    });
+
+    const picked = await pickSides(session, id, position);
+
+    const sides = matchupIn(session, id, position).sides!;
+    expect(sides.offense).toEqual(picked);
+    expect(sides.offense).toHaveLength(offense);
+    expect(sides.defense).toHaveLength(defense);
+    const everyone = [a!.name, b!.name, ...namesOf([...sides.offense, ...sides.defense])];
+    expect(everyone.sort()).toEqual(namesOf(groupIn(session).players).sort());
+  },
+);
+
+test('the offense is refused with the wrong number, a quarterback, a repeat or a stranger', async () => {
+  const { session, id } = await openAppWithBowl(6);
+  const outsider = await session.addPlayer('Latecomer');
+  const slot = bracketIn(session, id).rounds[0].findIndex(({ isBye }) => !isBye);
+  const position = { round: 0, slot };
+  const [first, second, third] = idsOf(matchupIn(session, id, position).available);
+  const quarterback = matchIn(session, id, position).sides.a!.players[0].id;
+  const pick = (playerIds: string[], at = position) =>
+    session.pickOffense(id, at, playerIds);
+
+  await expect(pick([first])).rejects.toThrow(/2 players/);
+  await expect(pick([first, second, third])).rejects.toThrow(/2 players/);
+  await expect(pick([first, first])).rejects.toThrow();
+  await expect(pick([first, quarterback])).rejects.toThrow();
+  await expect(pick([first, outsider])).rejects.toThrow();
+  // A bye, and the final before its quarterbacks are known.
+  const bye = bracketIn(session, id).rounds[0].findIndex(({ isBye }) => isBye);
+  await expect(pick([first, second], { round: 0, slot: bye })).rejects.toThrow();
+  await expect(pick([first, second], { round: 2, slot: 0 })).rejects.toThrow();
+
+  expect(matchupIn(session, id, position).sides).toBeUndefined();
+});
+
+test('a match between teams has no sides to pick', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  const { players } = groupIn(session);
+
+  expect(matchIn(session, id, FIRST).matchup).toBeUndefined();
+  await expect(session.pickOffense(id, FIRST, [players[0].id])).rejects.toThrow();
+});
+
+test('the offense can be picked again until the matchup has a result', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  const { available } = matchupIn(session, id, FIRST);
+  await expect(session.recordMatch(id, FIRST, { winner: 'a' })).rejects.toThrow(/sides/);
+  await session.pickOffense(id, FIRST, [available[0].id]);
+
+  await session.pickOffense(id, FIRST, [available[1].id]);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+
+  await expect(session.pickOffense(id, FIRST, [available[0].id])).rejects.toThrow();
+  expect(matchupIn(session, id, FIRST).sides).toEqual({
+    offense: [available[1]],
+    defense: [available[0]],
+  });
+});
+
+test('players knocked out as quarterbacks can still be picked', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  const loserOf = (position: typeof FIRST) => matchIn(session, id, position).sides.b!.name;
+  for (const position of [FIRST, SECOND]) {
+    await pickSides(session, id, position);
+    await session.recordMatch(id, position, { winner: 'a' });
+  }
+  const knockedOut = [loserOf(FIRST), loserOf(SECOND)].sort();
+
+  expect(namesOf(matchupIn(session, id, FINAL).available)).toEqual(knockedOut);
+  await pickSides(session, id, FINAL);
+  await session.recordMatch(id, FINAL, { winner: 'b' });
+
+  const champion = matchIn(session, id, FINAL).sides.b;
+  expect(bracketIn(session, id).champion).toEqual(champion);
+  // Only quarterbacks get a result.
+  expect(leaderboardIn(session).map(({ gamesPlayed }) => gamesPlayed)).toEqual([2, 2, 1, 1]);
+});
+
+test('sides picked for quarterbacks who no longer meet are left out', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await pickSides(session, id, FIRST);
+  const [first, second] = bracketIn(session, id).teams;
+
+  await session.swapBracketTeams(id, first.id, second.id);
+
+  expect(matchupIn(session, id, FIRST).sides).toBeUndefined();
+  await pickSides(session, id, FIRST);
+  expect(matchupIn(session, id, FIRST).sides).toBeDefined();
+});
+
+test('everyone sees the sides, and two phones picking for one matchup leave one pick', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBowl(4, database);
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  const { available } = matchupIn(session, id, FIRST);
+  await session.pickOffense(id, FIRST, [available[0].id]);
+  const offenseIn = (viewer: typeof session) =>
+    namesOf(matchupIn(viewer, id, FIRST).sides!.offense);
+  expect(offenseIn(friend)).toEqual([available[0].name]);
+
+  await friend.pickOffense(id, FIRST, [available[1].id]);
+
+  expect(offenseIn(session)).toEqual([available[1].name]);
+  expect(offenseIn(friend)).toEqual([available[1].name]);
+});
+
+test('sides can be picked without signal, and are shared on reconnecting', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect('phone-1');
+  const { session, id } = await openAppWithBowl(4, { connect: () => phone });
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  phone.loseSignal();
+
+  const offense = await pickSides(session, id, FIRST);
+  expect(namesOf(matchupIn(session, id, FIRST).sides!.offense)).toEqual(namesOf(offense));
+  phone.regainSignal();
+  await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(namesOf(matchupIn(friend, id, FIRST).sides!.offense)).toEqual(namesOf(offense));
+});
+
+test('two quarterbacks who swap places keep their captain and sides', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  const captainIn = () => {
+    const { sides, matchup } = matchIn(session, id, FIRST);
+    return sides[matchup!.captain]!.name;
+  };
+  const captain = captainIn();
+  await pickSides(session, id, FIRST);
+  const { sides } = matchupIn(session, id, FIRST);
+  const { a, b } = matchIn(session, id, FIRST).sides;
+
+  await session.swapBracketTeams(id, a!.id, b!.id);
+
+  expect(matchIn(session, id, FIRST).sides).toEqual({ a: b, b: a });
+  expect(captainIn()).toBe(captain);
+  expect(matchupIn(session, id, FIRST).sides).toEqual(sides);
+});
+
+test('a restored result still has its sides after others were picked for its match', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await pickSides(session, id, position);
+    await session.recordMatch(id, position, { winner: 'a' });
+  }
+  const { sides } = matchupIn(session, id, FINAL);
+  // Someone else reaches the final, and has sides picked too.
+  await session.recordMatch(id, FIRST, { winner: 'b' }, [FINAL]);
+  await pickSides(session, id, FINAL);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+
+  await session.restoreGame(groupIn(session).deletedGames[0].id);
+
+  expect(matchIn(session, id, FINAL).game).toBeDefined();
+  expect(matchupIn(session, id, FINAL).sides).toEqual(sides);
+});

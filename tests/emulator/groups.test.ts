@@ -26,6 +26,7 @@ import type {
   CurrentTeamsRecord,
   GameRecord,
   GroupData,
+  MatchupRecord,
   MemberRecord,
   PlayerRecord,
   RecordUpdate,
@@ -224,6 +225,7 @@ test.concurrent('someone outside the group cannot read it', async () => {
   ).rejects.toMatchObject(refused);
   await expect(getDocs(collection(group, 'games'))).rejects.toMatchObject(refused);
   await expect(getDocs(collection(group, 'brackets'))).rejects.toMatchObject(refused);
+  await expect(getDocs(collection(group, 'matchups'))).rejects.toMatchObject(refused);
 });
 
 test.concurrent('someone outside the group cannot add themselves or change it', async () => {
@@ -462,7 +464,15 @@ test.concurrent('a guest can read only the group and its players, and only add t
   await expect(guest.write([{ ...pass, id: 'another' }])).rejects.toMatchObject(refused);
   await guest.write([pass]);
 
-  for (const name of ['members', 'games', 'brackets', 'currentTeams', 'invites', 'guests']) {
+  for (const name of [
+    'members',
+    'games',
+    'brackets',
+    'matchups',
+    'currentTeams',
+    'invites',
+    'guests',
+  ]) {
     await expect(getDocs(collection(group, name))).rejects.toMatchObject(refused);
   }
   await expect(guest.write([{ ...player, id: 'p1' }])).rejects.toMatchObject(refused);
@@ -797,6 +807,106 @@ test.concurrent('the access rules refuse brackets that would break the group', a
     outsider.update(bracket, { teams: listTeams(4), ...byOutsider }),
   ).rejects.toMatchObject(refused);
   await storage.update(bracket, { teams: listTeams(4).reverse() });
+});
+
+/** Adds players until the group has 4, and starts a bowl with them. */
+async function startBowl(session: ReturnType<typeof openSession>) {
+  for (let count = groupIn(session).players.length; count < 4; count++) {
+    await session.addPlayer(`Player ${count + 1}`);
+  }
+  const playerIds = groupIn(session).players.map(({ id }) => id);
+  return session.createBowl({ name: 'Christmas Bowl', playerIds });
+}
+
+test.concurrent('sides picked on one phone reach the other, which can change them', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  await untilGroup(member, ({ group }) => group.players.length > 1);
+  const id = await startBowl(member);
+  const position = { round: 0, slot: 0 };
+  const matchupOf = (group: GroupView) => group.brackets[0]?.rounds[0][0].matchup;
+  const offenseOf = (group: GroupView) => matchupOf(group)?.sides?.offense[0].id;
+  const before = await untilGroup(creator, ({ group }) => matchupOf(group) !== undefined);
+  const { available, captain } = matchupOf(before)!;
+  expect(captain).toBe(matchupOf(groupIn(member))!.captain);
+
+  await member.pickOffense(id, position, [available[0].id]);
+  await untilGroup(creator, ({ group }) => offenseOf(group) === available[0].id);
+  await creator.pickOffense(id, position, [available[1].id]);
+  await untilGroup(member, ({ group }) => offenseOf(group) === available[1].id);
+  await member.recordMatch(id, position, { winner: 'a' });
+
+  await untilGroup(creator, ({ group }) => group.games.length === 1);
+  await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(member.getState()).toMatchObject({ wasChangeRefused: false });
+});
+
+test.concurrent('the access rules refuse bowls and sides that would break the group', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const session = openSession(storage);
+  await until(session, 'group');
+  const id = await startBowl(session);
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  const data = await readGroup(storage, groupId);
+  const [bowl] = data.brackets;
+  const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID() };
+  delete teamBracket.bowl;
+  await storage.write([teamBracket]);
+  const refused = { code: 'permission-denied' };
+
+  for (const spoiled of [
+    { teams: bowl.teams.slice(1) },
+    { bowl: { captains: 'a' } },
+    { bowl: { ...bowl.bowl!, more: 1 } },
+  ]) {
+    const record = { ...bowl, id: crypto.randomUUID(), ...spoiled } as BracketRecord;
+    await expect(storage.write([record])).rejects.toMatchObject(refused);
+  }
+  await expect(
+    storage.update(bowl, { bowl: { captains: {} } }),
+  ).rejects.toMatchObject(refused);
+
+  const [one, two, three, four] = data.players.map((player) => player.id).sort();
+  const matchup: MatchupRecord = {
+    ...newFields(await storage.signIn()),
+    kind: 'matchup',
+    id: `${id}-${one}-${two}`,
+    groupId,
+    bracketId: id,
+    quarterbackIds: [one, two],
+    sides: { offense: [three], defense: [four] },
+  };
+  for (const spoiled of [
+    { id: `${id}-${one}-${three}` },
+    { groupId: 'another-group-id' },
+    { id: `${teamBracket.id}-${one}-${two}`, bracketId: teamBracket.id },
+    { id: `no-bowl-${one}-${two}`, bracketId: 'no-bowl' },
+    // In the other order, the two could have a second record.
+    { id: `${id}-${two}-${one}`, quarterbackIds: [two, one] },
+    { id: `${id}-${one}-${one}`, quarterbackIds: [one, one] },
+    { id: `${id}-${one}`, quarterbackIds: [one] },
+    { sides: { offense: [three], defense: [] } },
+    { sides: { offense: [three], defense: [three] } },
+    { sides: { offense: [one], defense: [four] } },
+    { sides: { offense: [three], defense: [four, 'five'] } },
+    { sides: { offense: [three, 'five', 'six'], defense: [four] } },
+  ]) {
+    const record = { ...matchup, ...spoiled } as MatchupRecord;
+    await expect(storage.write([record])).rejects.toMatchObject(refused);
+  }
+  const outsider = connectPhone().storage;
+  const byOutsider = { updatedBy: await outsider.signIn() };
+  await expect(
+    outsider.write([{ ...matchup, ...byOutsider }]),
+  ).rejects.toMatchObject(refused);
+
+  await storage.write([matchup]);
+  await storage.write([
+    { ...matchup, sides: { offense: [three, 'five'], defense: [four] } },
+  ]);
 });
 
 test.concurrent('two phones recording the same match end with one game', async () => {
