@@ -29,3 +29,7 @@
 - Sides are kept in a `matchup` record of their own, not in the game, which exists only once there is a result. Its ID follows from the bowl and the two quarterbacks, so the sides survive a swap or a restored result. The spec's data list says so now.
 - Known gap, as in tickets 14 to 16: what is changed without signal isn't checked again on syncing. Sides changed on a phone that doesn't know of the result yet replace the ones that played. Ticket 18 should consider this, since a catcher must be on the offense.
 - The emulator tests sometimes fail when the computer is busy, in a different test each time. The version before this ticket does too.
+
+**2026-12-25: published**
+
+- Live at https://sybowl-650fe.web.app, with the new access rules. The published build was checked to be the one built here, and its first page opens, but no bowl was started there. Nothing has been tried on a real phone.
