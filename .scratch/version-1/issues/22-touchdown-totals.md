@@ -31,3 +31,7 @@
 - Decided, since the spec didn't say: touchdowns count as soon as they are recorded, and still do if the matchup is then forfeited. The spec now says so.
 - The totals are shown for everyone, as 0 for someone without any.
 - If phones that disagreed without signal change who reaches a later matchup, touchdowns from the old one don't count, since nobody can see or correct its drives. If it already had a result, that game still counts on the leaderboard until it is deleted.
+
+**2026-12-26: published**
+
+- Live at https://sybowl-650fe.web.app. The published files were checked to be the ones built here, and the first page opens, but no player page was opened there. Nothing has been tried on a real phone.
