@@ -841,8 +841,9 @@ test.concurrent('sides picked on one phone reach the other, which can change the
   await member.setFirstDrive(id, position, first);
   const nextOf = (group: GroupView) => matchupOf(group)?.next;
   await untilGroup(creator, ({ group }) => nextOf(group)?.side === first);
-  // The last one ends the matchup, with its game.
-  for (const [order, isTouchdown] of [true, false, false, false].entries()) {
+  // Level after two each, it goes to overtime. The last try ends it, with its game.
+  const touchdowns = [false, false, false, false, true, true, true, false];
+  for (const [order, isTouchdown] of touchdowns.entries()) {
     const recorder = order % 2 === 0 ? member : creator;
     await untilGroup(recorder, ({ group }) => nextOf(group)?.order === order);
     await recorder.recordDrive(id, position, order, {
@@ -858,7 +859,7 @@ test.concurrent('sides picked on one phone reach the other, which can change the
   await member.deleteGame(after.games[0].id);
   await untilGroup(creator, ({ group }) => nextOf(group)?.order === 0);
   await member.restoreGame(after.games[0].id);
-  await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 4);
+  await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 8);
   await untilGroup(creator, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   expect(member.getState()).toMatchObject({ wasChangeRefused: false });
@@ -973,11 +974,22 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
     await expect(refusedWrite()).rejects.toMatchObject(refused);
   }
   await storage.write([drive(1), drive(2), drive(3, { caughtBy: null })]);
-  await expect(storage.write([drive(4)])).rejects.toMatchObject(refused);
+  // Overtime tries are drives too, for as many rounds as it takes.
+  for (const spoiled of [
+    drive(5),
+    drive(4, { quarterbackId: one }),
+    drive(4, { caughtBy: four }),
+  ]) {
+    await expect(storage.write([spoiled])).rejects.toMatchObject(refused);
+  }
+  for (const order of [4, 5, 6, 7]) await storage.write([drive(order)]);
 
   // Once the drives are deleted, it can be played again from the start.
   await storage.updateTogether(
-    [0, 1, 2, 3].map((order) => ({ record: drive(order), changes: { deleted: true } })),
+    [0, 1, 2, 3, 4, 5, 6, 7].map((order) => ({
+      record: drive(order),
+      changes: { deleted: true },
+    })),
   );
   await storage.write([matchup]);
   await expect(

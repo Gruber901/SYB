@@ -2922,12 +2922,14 @@ test('the captain drives first, and drives alternate with two each', async () =>
   const { session, id, captain, other } = await openAppWithMatchup();
   const order = [];
 
-  while (matchupIn(session, id, FIRST).next) {
+  // The captain scores first, so that it doesn't go to overtime.
+  for (const isTouchdown of [true, false, false, false]) {
     order.push(matchupIn(session, id, FIRST).next!.side);
-    await recordDrives(session, id, FIRST, [false]);
+    await recordDrives(session, id, FIRST, [isTouchdown]);
   }
 
   expect(order).toEqual([captain, other, captain, other]);
+  expect(matchupIn(session, id, FIRST).next).toBeUndefined();
   expect(matchupIn(session, id, FIRST).drives.map(({ side }) => side)).toEqual(order);
 });
 
@@ -2996,20 +2998,147 @@ test.each([
 test.each([
   ['without a touchdown', false],
   ['with a touchdown on every drive', true],
-])('a matchup level after two drives each %s stays open', async (_, isTouchdown) => {
-  const { session, id } = await openAppWithMatchup();
+])('a matchup level after two drives each %s goes to overtime', async (_, isTouchdown) => {
+  const { session, id, captain } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, Array(3).fill(isTouchdown));
+  expect(matchupIn(session, id, FIRST).next!.overtimeRound).toBeUndefined();
 
-  await recordDrives(session, id, FIRST, Array(4).fill(isTouchdown));
+  await recordDrives(session, id, FIRST, [isTouchdown]);
 
   expect(matchIn(session, id, FIRST).game).toBeUndefined();
   expect(matchupIn(session, id, FIRST)).toMatchObject({
-    isLevel: true,
-    next: undefined,
+    next: { side: captain, order: 4, overtimeRound: 1 },
     winnerIfEnded: undefined,
   });
   await expect(session.endMatchup(id, FIRST)).rejects.toThrow();
-  await expect(session.recordDrive(id, FIRST, 4, TOUCHDOWN)).rejects.toThrow();
   expect(leaderboardIn(session)).toEqual([]);
+});
+
+test.each([
+  { rounds: 'one round', tries: [[true, false]], winner: 'captain', score: [1, 0] },
+  { rounds: 'one round', tries: [[false, true]], winner: 'other', score: [0, 1] },
+  {
+    rounds: 'a round where both score',
+    tries: [[true, true], [false, true]],
+    winner: 'other',
+    score: [1, 2],
+  },
+  {
+    rounds: 'a round where neither scores',
+    tries: [[false, false], [true, false]],
+    winner: 'captain',
+    score: [1, 0],
+  },
+  {
+    rounds: 'several rounds',
+    tries: [[false, false], [true, true], [false, false], [true, false]],
+    winner: 'captain',
+    score: [2, 1],
+  },
+])(
+  'overtime ends after $rounds, once only the $winner scores',
+  async ({ tries, winner, score: [captainScore, otherScore] }) => {
+    const { session, id, captain, other } = await openAppWithMatchup();
+    const winningSide = winner === 'captain' ? captain : other;
+    const { sides } = matchIn(session, id, FIRST);
+    await recordDrives(session, id, FIRST, Array(4).fill(false));
+
+    for (const [index, [captainScores, otherScores]] of tries.entries()) {
+      const overtimeRound = index + 1;
+      const next = () => matchupIn(session, id, FIRST).next;
+      expect(next()).toMatchObject({ side: captain, overtimeRound });
+      await recordDrives(session, id, FIRST, [captainScores]);
+      // Even if the first one scored, the other still has a try.
+      expect(next()).toMatchObject({ side: other, overtimeRound });
+      expect(matchupIn(session, id, FIRST).winnerIfEnded).toBeUndefined();
+      expect(matchIn(session, id, FIRST).game).toBeUndefined();
+      expect(leaderboardIn(session)).toEqual([]);
+      await recordDrives(session, id, FIRST, [otherScores]);
+    }
+
+    const { game, matchup } = matchIn(session, id, FIRST);
+    expect(game).toMatchObject({
+      result: winningSide,
+      score: { [captain]: captainScore, [other]: otherScore },
+    });
+    expect(matchup!.next).toBeUndefined();
+    expect(matchup!.touchdowns).toEqual(game!.score);
+    expect(matchIn(session, id, FINAL).sides.a).toEqual(sides[winningSide]);
+    const losingSide = winningSide === 'a' ? 'b' : 'a';
+    expect(leaderboardIn(session)).toMatchObject([
+      { name: sides[winningSide]!.name, wins: 1, losses: 0, gamesPlayed: 1 },
+      { name: sides[losingSide]!.name, wins: 0, losses: 1, gamesPlayed: 1 },
+    ]);
+    await expect(
+      session.recordDrive(id, FIRST, matchup!.drives.length, TOUCHDOWN),
+    ).rejects.toThrow();
+  },
+);
+
+test('overtime tries say who caught them and are marked with their round', async () => {
+  const { session, id, receiver } = await openAppWithMatchup();
+  const { defense } = matchupIn(session, id, FIRST).sides!;
+  const catchBy = (order: number, playerId: string) =>
+    session.recordDrive(id, FIRST, order, { isTouchdown: true, caughtBy: playerId });
+  await recordDrives(session, id, FIRST, Array(4).fill(false));
+
+  await expect(catchBy(4, defense[0].id)).rejects.toThrow(/offense/);
+  await catchBy(4, receiver.id);
+  await recordDrives(session, id, FIRST, [true, false]);
+
+  const { drives } = matchupIn(session, id, FIRST);
+  expect(drives.map(({ overtimeRound }) => overtimeRound)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    1,
+    1,
+    2,
+  ]);
+  expect(drives.slice(4)).toMatchObject([
+    { isTouchdown: true, caughtBy: receiver },
+    { isTouchdown: true, caughtBy: undefined },
+    { isTouchdown: false, caughtBy: undefined },
+  ]);
+});
+
+test('deleting a result won in overtime clears its tries, and restoring brings them back', async () => {
+  const { session, id, captain } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [false, false, false, false, true, false]);
+  const before = matchIn(session, id, FIRST);
+
+  await session.deleteGame(before.game!.id);
+  expect(matchupIn(session, id, FIRST)).toMatchObject({
+    drives: [],
+    next: { side: captain, order: 0, overtimeRound: undefined },
+  });
+  await session.restoreGame(before.game!.id);
+
+  expect(matchIn(session, id, FIRST)).toEqual(before);
+});
+
+test('overtime tries don’t count if another phone’s drive settles regulation', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id, captain } = await openAppWithMatchup(database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  await recordDrives(session, id, FIRST, [true, false, false]);
+
+  // Here it is level and goes to overtime, and on the other phone the captain wins.
+  phone.loseSignal();
+  await friend.recordDrive(id, FIRST, 3, NO_TOUCHDOWN);
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  expect(matchIn(session, id, FIRST).game?.result).not.toBe(captain);
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  for (const each of [session, friend]) {
+    const { game, matchup } = matchIn(each, id, FIRST);
+    expect(game).toMatchObject({ result: captain, score: { [captain]: 1 } });
+    expect(matchup!.touchdowns).toEqual(game!.score);
+    expect(matchup!.drives).toHaveLength(4);
+  }
 });
 
 test('a touchdown says who on offense caught it, or that nobody did', async () => {
@@ -3155,7 +3284,7 @@ test('a result follows the drives when two phones disagree about the last one', 
   for (const each of [session, friend]) {
     expect(matchIn(each, id, FIRST).game).toBeUndefined();
     expect(matchIn(each, id, FINAL).sides.a).toBeUndefined();
-    expect(matchupIn(each, id, FIRST).isLevel).toBe(true);
+    expect(matchupIn(each, id, FIRST).next).toMatchObject({ order: 4, overtimeRound: 1 });
     expect(leaderboardIn(each)).toEqual([]);
   }
 });

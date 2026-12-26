@@ -388,7 +388,8 @@ service cloud.firestore {
                 || request.resource.data.quarterbackId == resource.data.quarterbackId)));
 
         // The ID follows from the matchup and the order, so that a drive has one record.
-        // Keep the number of drives in step with DRIVES_EACH in bowl.ts.
+        // There is no last order, since overtime goes on until it is decided. That it
+        // is only played while the matchup is level is checked in the group session.
         function isNewDrive() {
           let drive = request.resource.data;
           return isNewRecord('drive', driveId, ['groupId', 'matchupId', 'order',
@@ -396,7 +397,6 @@ service cloud.firestore {
             && drive.groupId == groupId
             && drive.order is int
             && drive.order >= 0
-            && drive.order < 4
             && driveId == drive.matchupId + '-' + string(drive.order)
             && drive.isTouchdown is bool
             && fitsMatchup(get(/databases/$(database)/documents/groups/$(groupId)/matchups/$(drive.matchupId)).data)

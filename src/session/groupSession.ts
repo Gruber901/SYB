@@ -4,14 +4,16 @@ import {
   countTouchdowns,
   type Drive,
   drawCaptains,
-  hasAllDrives,
+  dropAfterDecided,
   hasExtraReceiver,
+  isDecided,
   isValidOffense,
   MAX_BOWL_PLAYERS,
   MIN_BOWL_PLAYERS,
   nextDriver,
   type OffenseAndDefense,
   otherSide,
+  overtimeRoundOf,
   pairKey,
   winnerAfter,
 } from '../rules/bowl';
@@ -200,20 +202,26 @@ export type MatchupView = {
   drives: DriveView[];
   /** The touchdowns of each quarterback so far. */
   touchdowns: Score;
-  /** Whose drive is next. Missing until sides are picked, and once none are left. */
-  next?: { side: SideKey; /** How many drives came before it. */ order: number };
+  /** Whose drive is next. Missing until sides are picked, and once there is a winner. */
+  next?: {
+    side: SideKey;
+    /** How many drives came before it. */
+    order: number;
+    /** Counts from 1. Missing in regulation. */
+    overtimeRound?: number;
+  };
   /**
-   * Who wins if the matchup is ended now. Only without a result, and only if no drives
-   * are left or the quarterback with one left can't draw level.
+   * Who wins if the matchup is ended now. Only without a result, and only if the drives
+   * decide it or the quarterback with one left can't draw level.
    */
   winnerIfEnded?: SideKey;
-  /** Whether each quarterback has had their drives and neither is ahead. */
-  isLevel: boolean;
 };
 
 export type DriveView = Drive & {
   /** Missing without a touchdown or a catch. */
   caughtBy?: PlayerView;
+  /** Counts from 1. Missing in regulation. */
+  overtimeRound?: number;
 };
 
 /** What someone enters about a drive. A defensive touchdown isn't a touchdown here. */
@@ -488,8 +496,9 @@ export type GroupSession = {
   setFirstDrive(bracketId: string, position: MatchPosition, side: SideKey): Promise<void>;
   /**
    * Saves the next drive of a matchup, given its `order` so that one that another phone
-   * just recorded isn't taken for the one after it. The last drive also ends the matchup
-   * and the winner advances, unless it is level. Refused unless the catcher is on offense.
+   * just recorded isn't taken for the one after it. A matchup level after its drives goes
+   * on to overtime, whose tries are drives too. The drive that decides it also ends the
+   * matchup, and the winner advances. Refused unless the catcher is on offense.
    */
   recordDrive(
     bracketId: string,
@@ -1386,7 +1395,7 @@ export function createGroupSession({
       const { drives: allDrives } = requireOpenGroup();
       const { quarterbacks, record, drives, next } = requireMatchup(bracketId, position);
       if (!record) throw new Error('A matchup needs its sides before its drives');
-      if (!next) throw new Error('The matchup has no drives left');
+      if (!next) throw new Error('The matchup is over');
       if (order !== next.order) throw new Error(`Drive ${order} isn’t the next one`);
       const { isTouchdown } = result;
       const caughtBy = (result.isTouchdown && result.caughtBy) || null;
@@ -1405,13 +1414,12 @@ export function createGroupSession({
         .filter((d) => d.matchupId === record.id && !d.deleted && d.order > order)
         .map((d) => ({ ...d, deleted: true, ...changedBy(userId) }));
       const all = [...drives, { side: next.side, isTouchdown }];
-      const isOver = hasAllDrives(all.length) && winnerAfter(all) !== undefined;
       const match = { bracketId, ...position };
       await untilShown(
         storage.write([
           drive,
           ...leftovers,
-          ...(isOver ? [newMatchupGame(userId, match, quarterbacks, all)] : []),
+          ...(isDecided(all) ? [newMatchupGame(userId, match, quarterbacks, all)] : []),
         ]),
       );
     },
@@ -1819,12 +1827,14 @@ function findRestoreProblem(
   const isSame = a && b && areSameSides(sides, { a: a.playerIds, b: b.playerIds });
   if (!isSame) return 'sides-changed';
   if (!bracket.bowl) return undefined;
-  const id = matchupId(bracket.id, { a: sides.a[0], b: sides.b[0] });
+  const quarterbacks = { a: sides.a[0], b: sides.b[0] };
+  const id = matchupId(bracket.id, quarterbacks);
   const offense = matchups.find((matchup) => matchup.id === id)?.sides.offense ?? [];
   const fitsOffense = listDrivesDeletedWith(game, data).every(
     ({ caughtBy }) => caughtBy === null || offense.includes(caughtBy),
   );
-  return listDrives(id, drives).length > 0 || !fitsOffense ? 'matchup-changed' : undefined;
+  const hasNewDrives = listDrives(bracket.id, quarterbacks, drives).length > 0;
+  return hasNewDrives || !fitsOffense ? 'matchup-changed' : undefined;
 }
 
 function bracketOf(
@@ -1858,24 +1868,24 @@ function matchupId(bracketId: string, { a, b }: Sides<string>): string {
 
 /**
  * The drives of a matchup so far, in order. Without signal, two phones can leave a gap,
- * and then the ones after it don't count until it is filled.
+ * and then the ones after it don't count until it is filled. They can also leave overtime
+ * tries after drives that decide the matchup, and those don't count either.
  */
-function listDrives(matchup: string, drives: DriveRecord[]): DriveRecord[] {
-  return drives
-    .filter(({ matchupId, deleted }) => matchupId === matchup && !deleted)
-    .sort((one, other) => one.order - other.order)
-    .filter(({ order }, index) => order === index);
-}
-
-/** The drives with the side each quarterback is on. */
-function withSides<T extends DriveRecord>(
-  drives: T[],
+function listDrives(
+  bracketId: string,
   quarterbacks: Sides<string>,
-): (T & Drive)[] {
-  return drives.map((drive) => ({
-    ...drive,
-    side: drive.quarterbackId === quarterbacks.a ? 'a' : 'b',
-  }));
+  drives: DriveRecord[],
+): (DriveRecord & Drive)[] {
+  const id = matchupId(bracketId, quarterbacks);
+  const recorded = drives
+    .filter((drive) => drive.matchupId === id && !drive.deleted)
+    .sort((one, other) => one.order - other.order)
+    .filter(({ order }, index) => order === index)
+    .map((drive): DriveRecord & Drive => ({
+      ...drive,
+      side: drive.quarterbackId === quarterbacks.a ? 'a' : 'b',
+    }));
+  return dropAfterDecided(recorded);
 }
 
 /** What has happened in a match of a bowl, once both quarterbacks are known. */
@@ -1889,12 +1899,12 @@ function readMatchup(
   const { a, b } = quarterbacks;
   const id = matchupId(bracket.id, quarterbacks);
   const record = data.matchups.find((matchup) => matchup.id === id);
-  const drives = withSides(listDrives(id, data.drives), quarterbacks);
+  const drives = listDrives(bracket.id, quarterbacks, data.drives);
   const captainId = bracket.bowl.captains[pairKey(a, b)];
   // Who did go first says more than who was meant to.
   const firstId = drives[0]?.quarterbackId ?? record?.firstQuarterbackId ?? captainId;
   const nextSide =
-    record && !game ? nextDriver(firstId === a ? 'a' : 'b', drives.length) : undefined;
+    record && !game ? nextDriver(firstId === a ? 'a' : 'b', drives) : undefined;
   const isUnderway = game !== undefined || drives.length > 0;
   const captain: SideKey = captainId === a ? 'a' : 'b';
   return {
@@ -1905,11 +1915,14 @@ function readMatchup(
     record,
     drives,
     game,
-    next: nextSide && { side: nextSide, order: drives.length },
+    next: nextSide && {
+      side: nextSide,
+      order: drives.length,
+      overtimeRound: overtimeRoundOf(drives.length),
+    },
     canPickSides: !isUnderway,
     canSwapFirst: record !== undefined && !isUnderway,
     winnerIfEnded: game ? undefined : winnerAfter(drives),
-    isLevel: !game && hasAllDrives(drives.length) && winnerAfter(drives) === undefined,
   };
 }
 
@@ -1923,10 +1936,9 @@ function settleMatchups(data: GroupData): GroupData {
     const bracket = bracketOf(game, data.brackets);
     if (!bracket?.bowl || game.deleted) return [game];
     const quarterbacks = { a: game.sides.a[0], b: game.sides.b[0] };
-    const recorded = listDrives(matchupId(bracket.id, quarterbacks), data.drives);
+    const drives = listDrives(bracket.id, quarterbacks, data.drives);
     // It was won before the app had drives.
-    if (recorded.length === 0) return [game];
-    const drives = withSides(recorded, quarterbacks);
+    if (drives.length === 0) return [game];
     const winner = winnerAfter(drives);
     return winner ? [{ ...game, result: winner, score: countTouchdowns(drives) }] : [];
   });
@@ -1987,7 +1999,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
   ): MatchupView | undefined => {
     const matchup = readMatchup(bracket, match, data);
     if (!matchup) return undefined;
-    const { captain, available, record, drives, next, winnerIfEnded, isLevel } = matchup;
+    const { captain, available, record, drives, next, winnerIfEnded } = matchup;
     return {
       captain,
       available: viewPlayers(available),
@@ -1999,15 +2011,15 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       },
       canPickSides: matchup.canPickSides,
       canSwapFirst: matchup.canSwapFirst,
-      drives: drives.map(({ side, isTouchdown, caughtBy }) => ({
+      drives: drives.map(({ side, isTouchdown, caughtBy, order }) => ({
         side,
         isTouchdown,
+        overtimeRound: overtimeRoundOf(order),
         caughtBy: everyone.find(({ id }) => id === caughtBy),
       })),
       touchdowns: countTouchdowns(drives),
       next,
       winnerIfEnded,
-      isLevel,
     };
   };
   const current = arranged.filter(({ bracket }) => !bracket.deleted);

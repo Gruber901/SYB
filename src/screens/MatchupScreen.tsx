@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   type BracketTeamView,
   type BracketView,
+  type DriveView,
   type GameView,
   type GroupSession,
   type MatchPosition,
@@ -37,7 +38,7 @@ type MatchupScreenProps = {
 /** Where a recorder follows a matchup in a bowl drive by drive, and sees its result. */
 export function MatchupScreen(props: MatchupScreenProps) {
   const { session, bowl, position, quarterbacks, matchup, game, onBack } = props;
-  const { sides, drives, next, winnerIfEnded, isLevel, canSwapFirst } = matchup;
+  const { sides, drives, next, winnerIfEnded, canSwapFirst } = matchup;
   const saving = useSaving();
   // A result from before the app had drives has none to count.
   const touchdowns = game && drives.length === 0 ? game.score : matchup.touchdowns;
@@ -64,17 +65,13 @@ export function MatchupScreen(props: MatchupScreenProps) {
         {drives.length > 0 && (
           <View>
             <Text style={shared.heading}>Drives</Text>
-            {drives.map(({ side, isTouchdown, caughtBy }, order) => (
-              <View key={order} style={styles.drive}>
-                <Text style={[shared.body, styles.driver]}>
-                  {order + 1}. {quarterbacks[side].name}
-                </Text>
-                <Text style={[shared.body, styles.outcome]}>
-                  {isTouchdown
-                    ? `Touchdown, ${caughtBy ? `caught by ${caughtBy.name}` : 'no catch'}`
-                    : 'No touchdown'}
-                </Text>
-              </View>
+            {drives.map((drive, order) => (
+              <DriveRow
+                key={order}
+                drive={drive}
+                order={order}
+                quarterback={quarterbacks[drive.side].name}
+              />
             ))}
           </View>
         )}
@@ -93,17 +90,13 @@ export function MatchupScreen(props: MatchupScreenProps) {
           {winner.name} {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'won and goes on'}
         </Text>
       )}
-      {isLevel && (
-        <Text role="status" style={shared.body}>
-          Level after two drives each, so nobody goes on yet.
-        </Text>
-      )}
       {next && sides && (
         <DriveForm
           // Starts over once this drive is recorded, here or on another phone.
           key={`${next.order} ${next.side}`}
           quarterback={quarterbacks[next.side].name}
           order={next.order}
+          overtimeRound={next.overtimeRound}
           offense={sides.offense}
           disabled={saving.isSaving}
           onSave={(result) => session.recordDrive(bowl.id, position, next.order, result)}
@@ -138,6 +131,32 @@ export function MatchupScreen(props: MatchupScreenProps) {
       ) : (
         <Button label="Back" look="plain" onPress={onBack} />
       )}
+    </View>
+  );
+}
+
+type DriveRowProps = {
+  drive: DriveView;
+  /** Counts from 0. */
+  order: number;
+  /** The name of whoever had the drive. */
+  quarterback: string;
+};
+
+/** How one drive or overtime try ended. */
+function DriveRow({ drive, order, quarterback }: DriveRowProps) {
+  const { isTouchdown, caughtBy, overtimeRound } = drive;
+  const turn = overtimeRound === undefined ? `${order + 1}.` : `Overtime ${overtimeRound}:`;
+  return (
+    <View style={styles.drive}>
+      <Text style={[shared.body, styles.driver]}>
+        {turn} {quarterback}
+      </Text>
+      <Text style={[shared.body, styles.outcome]}>
+        {isTouchdown
+          ? `Touchdown, ${caughtBy ? `caught by ${caughtBy.name}` : 'no catch'}`
+          : 'No touchdown'}
+      </Text>
     </View>
   );
 }

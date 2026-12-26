@@ -22,6 +22,7 @@ Items marked **(default)** were chosen by Claude rather than by the project owne
 | **Matchup** | A match in a Steve Young Bowl. |
 | **Captain** | The quarterback chosen at random to pick the offense for a matchup. |
 | **Drive** | One quarterback's turn on offense in a matchup. |
+| **Overtime** | Rounds of one try each that follow a matchup level after two drives each. A try is a drive from the 10-yard line. |
 | **Starting totals** | Wins, losses and ties a player brings from before the app. |
 
 ## Problem Statement
@@ -178,7 +179,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Current teams:** one per group, holding who showed up and the team assignments.
 - **Game:** group, calendar date, state (in progress, finished or forfeit), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
 - **Matchup:** bracket, the two quarterbacks, who is on offense and defense, and who drives first if that was swapped. Kept apart from the game, which exists only once there is a result.
-- **Drive:** matchup, order, quarterback, overtime or not, touchdown or not, who caught it. Deleted and restored with the matchup's game.
+- **Drive:** matchup, order, quarterback, touchdown or not, who caught it. An overtime try is a drive too, marked by its order: any after the first four. Deleted and restored with the matchup's game.
 - **Bracket:** group, name, type (team or Steve Young Bowl), the captain for every two quarterbacks who could meet (bowl only), state (setup, in progress or finished), finish date.
 - **Bracket team:** bracket, name, position, players. In a bowl, each has exactly one player, the quarterback.
 - Every record has a unique ID, created and updated times, who last changed it, and a deleted marker.
@@ -187,7 +188,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 ### One source of truth
 - A bracket result is a game. Bracket progress and the leaderboard are calculated from games and never stored separately.
 - A bracket game counts for progress only if its two sides are the teams that earlier results put in that match.
-- A bowl matchup's game follows its drives. If two phones without signal recorded them differently and they leave the matchup open, its game doesn't count.
+- A bowl matchup's game follows its drives. If two phones without signal recorded them differently and they leave the matchup open, its game doesn't count. If they settle it, overtime tries after that don't count.
 - A bowl matchup is a game with one quarterback on each side, so the leaderboard needs no special case for receivers and defenders.
 
 ### Leaderboard
@@ -215,7 +216,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Everyone present except the two quarterbacks plays offense or defense. With an odd number left, offense gets the extra player. The app does not track who rotates out.
 - Regulation is two drives each, alternating. The other quarterback plays defense during each drive.
 - The matchup may be ended early only when the quarterback with a drive left cannot draw level.
-- Overtime is played in rounds of one try each. It ends after a complete round in which exactly one quarterback scores.
+- Overtime is played in rounds of one try each. It ends after a complete round in which exactly one quarterback scores. Tries keep alternating, so whoever had the first drive goes first in each round. **(default)**
 - A defensive touchdown is recorded as "No touchdown" for the drive.
 - Overtime touchdowns count in player touchdown totals.
 - If correcting a regulation drive settles the matchup, its overtime tries are removed after a warning. If it makes the matchup level, the matchup reopens for overtime. **(default)**

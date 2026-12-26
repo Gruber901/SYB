@@ -312,7 +312,10 @@ function Matchup(props: MatchupProps) {
         </Text>
       )}
       {next && (
-        <Text style={shared.body}>Next drive: {quarterbacks[next.side]?.name}</Text>
+        <Text style={shared.body}>
+          {next.overtimeRound === undefined ? 'Next drive' : 'Overtime, next try'}:{' '}
+          {quarterbacks[next.side]?.name}
+        </Text>
       )}
       {next && button('Record drives', 'main', onOpen)}
       {!next && sides && button('See drives', 'plain', onOpen)}

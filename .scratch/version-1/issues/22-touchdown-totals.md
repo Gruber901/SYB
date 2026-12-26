@@ -13,3 +13,9 @@
 - [ ] Overtime touchdowns count
 - [ ] Totals are calculated from drives, and drives in deleted matchups don't count
 - [ ] Group session tests cover regulation, overtime, "No catch" and deleted matchups
+
+## Comments
+
+**2026-12-25: from ticket 19**
+
+- Count drives through `listDrives` in `groupSession.ts`, not the raw records. Phones that disagreed without signal can leave drives that aren't deleted but don't count.

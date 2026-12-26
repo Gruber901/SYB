@@ -14,6 +14,8 @@ type DriveFormProps = {
   quarterback: string;
   /** Counts from 0. */
   order: number;
+  /** Counts from 1. Missing in regulation. */
+  overtimeRound?: number;
   offense: PlayerView[];
   disabled: boolean;
   onSave: (result: DriveResult) => Promise<void>;
@@ -21,13 +23,14 @@ type DriveFormProps = {
 
 /** Says whose drive is next, and records how it ended. */
 export function DriveForm(props: DriveFormProps) {
-  const { quarterback, order, offense, disabled, onSave } = props;
+  const { quarterback, order, overtimeRound, offense, disabled, onSave } = props;
   const [isTouchdown, setIsTouchdown] = useState<boolean>();
   /** A player's ID, or null for no catch. */
   const [caughtBy, setCaughtBy] = useState<string | null>();
   const saving = useSaving();
   const isBusy = disabled || saving.isSaving;
   const result = readResult();
+  const turn = overtimeRound === undefined ? 'drive' : 'try';
 
   function readResult(): DriveResult | undefined {
     if (isTouchdown === false) return { isTouchdown };
@@ -55,9 +58,16 @@ export function DriveForm(props: DriveFormProps) {
   );
   return (
     <View style={styles.form}>
-      <Text role="status" style={shared.heading}>
-        Drive {order + 1}: {quarterback}
-      </Text>
+      <View role="status">
+        <Text style={shared.heading}>
+          {overtimeRound === undefined
+            ? `Drive ${order + 1}: ${quarterback}`
+            : `Overtime round ${overtimeRound}: ${quarterback}`}
+        </Text>
+        {overtimeRound !== undefined && (
+          <Text style={shared.body}>One try from the 10-yard line.</Text>
+        )}
+      </View>
       <ButtonPair left={outcome('Touchdown', true)} right={outcome('No touchdown', false)} />
       {isTouchdown && (
         <View role="group" aria-label="Who caught it?" style={styles.form}>
@@ -68,9 +78,9 @@ export function DriveForm(props: DriveFormProps) {
           </View>
         </View>
       )}
-      <SavingProblem saving={saving} failure="The drive wasn’t saved." />
+      <SavingProblem saving={saving} failure={`The ${turn} wasn’t saved.`} />
       <Button
-        label={saving.isSaving ? 'Saving…' : 'Save drive'}
+        label={saving.isSaving ? 'Saving…' : `Save ${turn}`}
         disabled={isBusy || !result}
         onPress={() => result && saving.save(() => onSave(result))}
       />

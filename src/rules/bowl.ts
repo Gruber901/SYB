@@ -56,24 +56,30 @@ export function drawCaptains(
   );
 }
 
-/** Drives that each quarterback has in a matchup. `firestore.rules` limits them too. */
+/** Drives that each quarterback has before overtime. */
 const DRIVES_EACH = 2;
+const REGULATION_DRIVES = DRIVES_EACH * 2;
 
-/** A quarterback's turn on offense. The drives of a matchup are always listed in order. */
+/**
+ * A quarterback's turn on offense, which in overtime is a try from the 10-yard line.
+ * The drives of a matchup are always listed in order, with overtime tries last.
+ */
 export type Drive = { side: SideKey; isTouchdown: boolean };
 
 export function otherSide(side: SideKey): SideKey {
   return side === 'a' ? 'b' : 'a';
 }
 
-/** Whose drive comes after `driveCount` others, or nobody's once each has had theirs. */
-export function nextDriver(first: SideKey, driveCount: number): SideKey | undefined {
-  if (hasAllDrives(driveCount)) return undefined;
-  return driveCount % 2 === 0 ? first : otherSide(first);
+/** Which round of overtime a drive is in, from 1. `order` counts all drives from 0. */
+export function overtimeRoundOf(order: number): number | undefined {
+  if (order < REGULATION_DRIVES) return undefined;
+  return Math.floor((order - REGULATION_DRIVES) / 2) + 1;
 }
 
-export function hasAllDrives(driveCount: number): boolean {
-  return driveCount >= DRIVES_EACH * 2;
+/** Whose drive comes after these, or nobody's once they decide the matchup. */
+export function nextDriver(first: SideKey, drives: Drive[]): SideKey | undefined {
+  if (isDecided(drives)) return undefined;
+  return drives.length % 2 === 0 ? first : otherSide(first);
 }
 
 /** The touchdowns of each quarterback. */
@@ -83,16 +89,33 @@ export function countTouchdowns(drives: Drive[]): Score {
   return { a: count('a'), b: count('b') };
 }
 
+/** Whether the matchup is over: not level after regulation or a round of overtime. */
+export function isDecided(drives: Drive[]): boolean {
+  return isRoundComplete(drives.length) && resultOfScore(countTouchdowns(drives)) !== 'tie';
+}
+
+/** Whether `driveCount` drives are all of regulation, with any overtime in full rounds. */
+function isRoundComplete(driveCount: number): boolean {
+  return driveCount >= REGULATION_DRIVES && driveCount % 2 === 0;
+}
+
+/** Leaves out any drives after the one that decided the matchup. */
+export function dropAfterDecided<T extends Drive>(drives: T[]): T[] {
+  const last = drives.findIndex((_, index) => isDecided(drives.slice(0, index + 1)));
+  return last === -1 ? drives : drives.slice(0, last + 1);
+}
+
 /**
- * Who wins a matchup if it ends after these drives. Nobody does while it is level, or
- * while drives are left, unless the quarterback with one left can't draw level.
+ * Who wins a matchup if it ends after these drives. Nobody does until it is decided,
+ * unless the quarterback with a drive left in regulation can't draw level.
  */
 export function winnerAfter(drives: Drive[]): SideKey | undefined {
   const score = countTouchdowns(drives);
   const leader = resultOfScore(score);
   if (leader === 'tie') return undefined;
-  if (hasAllDrives(drives.length)) return leader;
+  if (isDecided(drives)) return leader;
   const behind = otherSide(leader);
+  // None are left in overtime, where both always get their try.
   const left = DRIVES_EACH - drives.filter(({ side }) => side === behind).length;
   return left > 0 && score[behind] + left < score[leader] ? leader : undefined;
 }
