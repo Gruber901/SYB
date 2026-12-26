@@ -227,6 +227,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     );
   }
   if (place.name === 'bracket') {
+    const goBack = () => setPlace({ name: place.cameFrom });
     const bracket = group.brackets.find(({ id }) => id === place.bracketId);
     if (bracket) {
       return (
@@ -242,12 +243,14 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
               back: { ...place, startRound: position.round },
             })
           }
-          onBack={() => setPlace({ name: place.cameFrom })}
+          onDeleted={goBack}
+          onBack={goBack}
         />
       );
     }
-    // The database refused it after it was made here.
-    goToBrackets();
+    // It was deleted, perhaps on another phone, or the database refused it after it
+    // was made here.
+    goBack();
     return null;
   }
   if (place.name === 'match') {
@@ -280,6 +283,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       <RecentlyDeletedScreen
         session={session}
         games={group.deletedGames}
+        brackets={group.deletedBrackets}
         onBack={goToHistory}
       />
     );
@@ -290,7 +294,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         session={session}
         games={group.games}
         finishedBrackets={group.finishedBrackets}
-        hasDeleted={group.deletedGames.length > 0}
+        hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
         onOpen={openFromHistory}
         onOpenBracket={(bracketId) =>
           setPlace({ name: 'bracket', bracketId, cameFrom: 'history' })

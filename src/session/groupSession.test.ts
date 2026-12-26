@@ -148,6 +148,7 @@ test('a created group opens with its creator as a player', async () => {
       hiddenPlayers: [],
       games: [],
       deletedGames: [],
+      deletedBrackets: [],
       brackets: [],
       finishedBrackets: [],
       leaderboard: [],
@@ -2311,4 +2312,247 @@ test('a correction never decides a match between other teams than it was made fo
 
   expect(matchIn(session, id, FINAL).game).toBeUndefined();
   expect(bracketIn(session, id).champion).toBeUndefined();
+});
+
+test('deleting a bracket takes its games with it, and any member can restore both', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  await playToChampion(session, id);
+  await session.recordGame({
+    date: '2026-12-24',
+    sides: { a: [playerNamed(session, 'Sam').id], b: [playerNamed(session, 'Alex').id] },
+    outcome: 'a',
+  });
+  const before = groupIn(session);
+  // The other game isn't one of those that go with it.
+  expect(bracketIn(session, id).gameCount).toBe(3);
+
+  await session.deleteBracket(id);
+
+  const deleted = groupIn(friend);
+  expect(deleted.brackets).toEqual([]);
+  expect(deleted.finishedBrackets).toEqual([]);
+  expect(deleted.games).toMatchObject([{ date: '2026-12-24' }]);
+  expect(deleted.deletedGames).toEqual([]);
+  expect(deleted.deletedBrackets).toMatchObject([
+    { id, name: 'Christmas Cup', gameCount: 3, deletedBy: { name: 'Sam' } },
+  ]);
+  expect(leaderboardIn(session)).toMatchObject([
+    { name: 'Sam', wins: 1, losses: 0 },
+    { name: 'Alex', wins: 0, losses: 1 },
+  ]);
+  const today = { from: '2026-12-25', to: '2026-12-25' };
+  expect(session.leaderboardBetween(today)).toEqual([]);
+
+  await friend.restoreBracket(id);
+
+  expect(groupIn(session)).toEqual(before);
+});
+
+test('restoring a bracket leaves games deleted before it deleted', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  await session.recordMatch(id, SECOND, { winner: 'a' });
+  const { id: earlierId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(earlierId);
+
+  await session.deleteBracket(id);
+  expect(groupIn(session).deletedBrackets).toMatchObject([{ gameCount: 1 }]);
+  await session.restoreBracket(id);
+
+  expect(matchIn(session, id, FIRST).game).toBeUndefined();
+  expect(matchIn(session, id, SECOND).game).toBeDefined();
+  expect(idsOf(groupIn(session).deletedGames)).toEqual([earlierId]);
+});
+
+test('the last bracket deleted is listed first', async () => {
+  let time = new Date('2026-12-25T12:00:00Z').getTime();
+  const database = createInMemoryDatabase();
+  const { teams, session: first } = await openAppWithBracket(3, database);
+  const session = openApp(database, 'phone-1', createDevice(), undefined, {
+    now: () => new Date((time += 1000)),
+  });
+  await until(session, 'group');
+  const early = groupIn(first).brackets[0].id;
+  const late = await session.createBracket({ name: 'New Year Cup', teams });
+
+  await session.deleteBracket(late);
+  await session.deleteBracket(early);
+
+  expect(namesOf(groupIn(session).deletedBrackets)).toEqual([
+    'Christmas Cup',
+    'New Year Cup',
+  ]);
+});
+
+test('a deleted bracket and its games can’t be changed, and only a deleted one is restored', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await expect(session.restoreBracket(id)).rejects.toThrow();
+  await session.deleteBracket(id);
+  const before = groupIn(session);
+
+  await expect(session.deleteBracket(id)).rejects.toThrow();
+  await expect(session.recordMatch(id, SECOND, { winner: 'a' })).rejects.toThrow();
+  await expect(session.redrawBracket(id)).rejects.toThrow();
+  await expect(session.editGame(gameId, { date: '2026-12-20' })).rejects.toThrow();
+  await expect(session.deleteGame(gameId)).rejects.toThrow();
+
+  expect(groupIn(session)).toEqual(before);
+});
+
+test('a match recorded without signal goes with a bracket deleted meanwhile', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(4, database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  phone.loseSignal();
+  await friend.recordMatch(id, FIRST, { winner: 'a' });
+  await session.deleteBracket(id);
+
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(groupIn(friend).games).toEqual([]);
+  expect(leaderboardIn(friend)).toEqual([]);
+  await friend.restoreBracket(id);
+  expect(matchIn(session, id, FIRST).game).toBeDefined();
+});
+
+test('two people deleting the same bracket without signal is not a refused change', async () => {
+  const database = createInMemoryDatabase();
+  const { session, id } = await openAppWithBracket(3, database);
+  const phone = database.connect('phone-2');
+  const friend = await joinOpenGroup({ connect: () => phone }, session, 'phone-2');
+  phone.loseSignal();
+  await friend.deleteBracket(id);
+  await session.deleteBracket(id);
+
+  phone.regainSignal();
+  await until(friend, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(friend.getState()).toMatchObject({ wasChangeRefused: false });
+  expect(groupIn(session).deletedBrackets).toHaveLength(1);
+});
+
+test('deleting a match game reopens the match, and clears later ones only once listed', async () => {
+  const { session, id } = await openAppWithBracket(8);
+  await playToChampion(session, id);
+  const semifinal = { round: 1, slot: 0 };
+  const final = { round: 2, slot: 0 };
+  const { a, b } = matchIn(session, id, FIRST).sides;
+  const { id: gameId, laterMatches } = matchIn(session, id, FIRST).game!;
+  const before = groupIn(session);
+
+  await expect(session.deleteGame(gameId)).rejects.toThrow();
+  await expect(session.deleteGame(gameId, [semifinal])).rejects.toThrow();
+  expect(groupIn(session)).toEqual(before);
+
+  await session.deleteGame(gameId, laterMatches);
+
+  const { rounds, champion } = bracketIn(session, id);
+  expect(rounds[0][0]).toMatchObject({ sides: { a, b }, game: undefined });
+  expect(rounds[1][0].sides.a).toBeUndefined();
+  expect(champion).toBeUndefined();
+  // The other half of the bracket stays.
+  expect(rounds[0].slice(1).map(({ game }) => game?.result)).toEqual(['a', 'a', 'a']);
+  expect(rounds[1][1].game?.result).toBe('a');
+  expect(groupIn(session).games).toHaveLength(4);
+  expect(groupIn(session).deletedGames.map(({ bracketMatch }) => bracketMatch)).toEqual(
+    expect.arrayContaining(
+      [FIRST, semifinal, final].map((position) => expect.objectContaining(position)),
+    ),
+  );
+  expect(leaderboardIn(session).map(({ name }) => name)).not.toContain(a!.name);
+
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+  expect(matchIn(session, id, semifinal).sides.a).toEqual(b);
+});
+
+function deletedGameAt(
+  session: ReturnType<typeof openApp>,
+  { round, slot }: { round: number; slot: number },
+) {
+  const game = groupIn(session).deletedGames.find(
+    ({ bracketMatch }) => bracketMatch?.round === round && bracketMatch.slot === slot,
+  );
+  if (!game) throw new Error(`No game was deleted at ${round}, ${slot}`);
+  return game;
+}
+
+test('a deleted match game is restored only while its match has the same two sides', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await playToChampion(session, id);
+  const before = groupIn(session);
+  const { id: gameId, laterMatches } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId, laterMatches);
+
+  // Until the first match is decided, one side of the final isn't known.
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBeUndefined();
+  const final = deletedGameAt(session, FINAL);
+  expect(final.restoreProblem).toBe('sides-changed');
+  await expect(session.restoreGame(final.id)).rejects.toThrow();
+
+  // Now the other team has reached it.
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+  expect(deletedGameAt(session, FINAL).restoreProblem).toBe('sides-changed');
+  await expect(session.restoreGame(final.id)).rejects.toThrow();
+  expect(bracketIn(session, id).champion).toBeUndefined();
+  expect(leaderboardIn(session)).toHaveLength(4);
+
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  expect(deletedGameAt(session, FINAL).restoreProblem).toBeUndefined();
+  await session.restoreGame(final.id);
+
+  expect(bracketIn(session, id).champion).toEqual(before.brackets[0].champion);
+  expect(groupIn(session).leaderboard).toEqual(before.leaderboard);
+  expect(groupIn(session).deletedGames).toEqual([]);
+});
+
+test('a deleted match game doesn’t fit its match once the two teams swap places', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  const { a, b } = matchIn(session, id, FIRST).sides;
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId);
+
+  await session.swapBracketTeams(id, a!.id, b!.id);
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBe('sides-changed');
+  await expect(session.restoreGame(gameId)).rejects.toThrow();
+
+  await session.swapBracketTeams(id, a!.id, b!.id);
+  await session.restoreGame(gameId);
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(a);
+});
+
+test('a deleted match game that was played again can’t be restored over the new result', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId);
+  await session.recordMatch(id, FIRST, { winner: 'b' });
+
+  await expect(session.restoreGame(gameId)).rejects.toThrow();
+
+  expect(groupIn(session).deletedGames).toEqual([]);
+  expect(matchIn(session, id, FIRST).game?.result).toBe('b');
+});
+
+test('a game of a deleted bracket is restored only after its bracket', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+  const { id: gameId } = matchIn(session, id, FIRST).game!;
+  await session.deleteGame(gameId);
+  await session.deleteBracket(id);
+
+  expect(groupIn(session).deletedGames).toMatchObject([
+    { restoreProblem: 'bracket-deleted', bracketMatch: { bracketName: 'Christmas Cup' } },
+  ]);
+  await expect(session.restoreGame(gameId)).rejects.toThrow();
+
+  await session.restoreBracket(id);
+  await session.restoreGame(gameId);
+  expect(matchIn(session, id, FIRST).game?.result).toBe('a');
 });

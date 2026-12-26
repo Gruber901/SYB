@@ -10,6 +10,7 @@ import {
 } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
+import { count } from './count';
 import { NameField } from './NameField';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
@@ -152,9 +153,4 @@ export function PlayerScreen(props: PlayerScreenProps) {
 
 function describeResults({ wins, losses, ties }: StartingTotals): string {
   return [count(wins, 'win'), count(losses, 'loss', 'losses'), count(ties, 'tie')].join(', ');
-}
-
-/** Such as "1 win" or "2 wins". */
-function count(amount: number, one: string, many = `${one}s`): string {
-  return `${amount} ${amount === 1 ? one : many}`;
 }

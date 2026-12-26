@@ -124,11 +124,19 @@ export type GameView = {
   };
   /**
    * The later matches in its bracket that were played because of who won it, the
-   * next one first. They are cleared if another side turns out to have won. While
-   * there are any, the game can't be deleted.
+   * next one first. They are cleared if another side turns out to have won, or if
+   * the game is deleted.
    */
   laterMatches: MatchPosition[];
+  /** Why a deleted game can't be restored for now. Missing if it can be. */
+  restoreProblem?: RestoreProblem;
 };
+
+/**
+ * Either the game's bracket is deleted too, or its match doesn't have the same side A
+ * and side B any more, as after an earlier result or the order changed.
+ */
+export type RestoreProblem = 'bracket-deleted' | 'sides-changed';
 
 export type BracketTeamView = {
   id: string;
@@ -155,6 +163,17 @@ export type BracketView = {
   finishedOn?: string;
   /** Whether the order can change, which it can until the first result. */
   canReorder: boolean;
+  /** How many games stop counting if the bracket is deleted. */
+  gameCount: number;
+};
+
+export type DeletedBracketView = {
+  id: string;
+  name: string;
+  /** How many games are restored with it. */
+  gameCount: number;
+  /** The player linked to the phone that deleted it. */
+  deletedBy?: PlayerView;
 };
 
 /** What someone enters about a bracket match that was played. */
@@ -204,12 +223,14 @@ export type GroupView = {
   currentTeams?: CurrentTeamsView;
   /** Newest first. */
   games: GameView[];
-  /** Games that can be restored, the last one deleted first. */
+  /** The last one deleted first. Those that went with a deleted bracket aren't listed. */
   deletedGames: GameView[];
   /** The latest one made first. */
   brackets: BracketView[];
   /** Those with a champion, the last one finished first. */
   finishedBrackets: BracketView[];
+  /** Brackets that can be restored, the last one deleted first. */
+  deletedBrackets: DeletedBracketView[];
   /** For all time: everyone with a record, hidden players included, the best first. */
   leaderboard: LeaderboardRow[];
   /** Whether this person may delete the group. */
@@ -341,10 +362,14 @@ export type GroupSession = {
   editGame(gameId: string, changes: GameChanges): Promise<void>;
   /**
    * Moves a game to the deleted games, so that it stops counting. A bracket match is
-   * then unplayed again. Refused while the game has `laterMatches`.
+   * then unplayed again, and the games of its `laterMatches` are deleted too. As in
+   * `recordMatch`, refused unless all of those are in `matchesToClear`.
    */
-  deleteGame(gameId: string): Promise<void>;
-  /** Returns a deleted game to the games, with everything as it was. */
+  deleteGame(gameId: string, matchesToClear?: MatchPosition[]): Promise<void>;
+  /**
+   * Returns a deleted game to the games, with everything as it was. Refused while it
+   * has a `restoreProblem`.
+   */
   restoreGame(gameId: string): Promise<void>;
   /**
    * Makes a bracket between the teams in random order, and returns its ID. Refused
@@ -356,6 +381,10 @@ export type GroupSession = {
   redrawBracket(bracketId: string): Promise<void>;
   /** Swaps the positions of two teams in a bracket. Refused unless `canReorder` is true. */
   swapBracketTeams(bracketId: string, teamId: string, otherTeamId: string): Promise<void>;
+  /** Moves a bracket to the deleted brackets. Its games go with it, and stop counting. */
+  deleteBracket(bracketId: string): Promise<void>;
+  /** Returns a deleted bracket and its games, except games deleted before it was. */
+  restoreBracket(bracketId: string): Promise<void>;
   /**
    * Saves who won a bracket match as a game, and the winner advances. For a match
    * already played, corrects its game. Refused for a bye, until both teams are known,
@@ -503,18 +532,26 @@ export function createGroupSession({
     return player;
   }
 
-  /** Finds a game among those that aren't deleted, or among those that are. */
+  /** Finds a game among those that count, or among those deleted by themselves. */
   function requireGame(gameId: string, { deleted } = { deleted: false }): GameRecord {
-    const game = requireOpenGroup().games.find(
-      (g) => g.id === gameId && g.deleted === deleted,
-    );
+    const data = requireOpenGroup();
+    const games = deleted ? listDeletedGames(data) : listCountedGames(data);
+    const game = games.find((g) => g.id === gameId);
     if (!game) throw new Error(`There is no ${deleted ? 'deleted ' : ''}game ${gameId}`);
     return game;
   }
 
-  function requireBracket(bracketId: string): BracketRecord {
-    const bracket = requireOpenGroup().brackets.find((b) => b.id === bracketId && !b.deleted);
-    if (!bracket) throw new Error(`There is no bracket ${bracketId}`);
+  /** Finds a bracket among those that aren't deleted, or among those that are. */
+  function requireBracket(
+    bracketId: string,
+    { deleted } = { deleted: false },
+  ): BracketRecord {
+    const bracket = requireOpenGroup().brackets.find(
+      (b) => b.id === bracketId && b.deleted === deleted,
+    );
+    if (!bracket) {
+      throw new Error(`There is no ${deleted ? 'deleted ' : ''}bracket ${bracketId}`);
+    }
     return bracket;
   }
 
@@ -1028,18 +1065,21 @@ export function createGroupSession({
       });
     },
 
-    async deleteGame(gameId) {
+    async deleteGame(gameId, matchesToClear = []) {
       const game = requireGame(gameId);
       const { brackets, games } = requireOpenGroup();
-      const bracket = brackets.find(({ id }) => id === game.bracketMatch?.bracketId);
-      if (bracket && listGamesAfter(game, arrangeBracket(bracket, games)).length > 0) {
-        throw new Error('A later match in the bracket has been played');
-      }
-      await change(game, { deleted: true });
+      const bracket = bracketOf(game, brackets);
+      if (!bracket) return change(game, { deleted: true });
+      const toClear = listGamesAfter(game, arrangeBracket(bracket, games));
+      checkClearing(toClear, matchesToClear);
+      await changeGames([game, ...toClear].map(deletionOf));
     },
 
     async restoreGame(gameId) {
-      await change(requireGame(gameId, { deleted: true }), { deleted: false });
+      const game = requireGame(gameId, { deleted: true });
+      const problem = findRestoreProblem(game, requireOpenGroup());
+      if (problem) throw new Error(`The game can't be restored: ${problem}`);
+      await change(game, { deleted: false });
     },
 
     async createBracket({ name, teams }) {
@@ -1088,6 +1128,16 @@ export function createGroupSession({
       });
     },
 
+    async deleteBracket(bracketId) {
+      // Its games are left as they are, since they count only while it isn't deleted.
+      // So restoring it can't bring back a game that was deleted earlier.
+      await change(requireBracket(bracketId), { deleted: true });
+    },
+
+    async restoreBracket(bracketId) {
+      await change(requireBracket(bracketId, { deleted: true }), { deleted: false });
+    },
+
     async recordMatch(bracketId, { round, slot }, { date, ...result }, matchesToClear = []) {
       const { group, games } = requireOpenGroup();
       const rounds = arrangeBracket(requireBracket(bracketId), games);
@@ -1103,22 +1153,12 @@ export function createGroupSession({
       const { game } = match;
       if (game) {
         const toClear = result.winner === game.result ? [] : listGamesAfter(game, rounds);
-        const isAgreed = toClear
-          .map(positionOf)
-          .every((later) =>
-            matchesToClear.some((agreed) => isSamePosition(agreed, later)),
-          );
-        if (!isAgreed) throw new Error('Later matches would be cleared');
+        checkClearing(toClear, matchesToClear);
         // With its sides, so that this can't decide a match that is between other
         // teams by the time it arrives.
         return changeGames([
           { record: game, changes: { ...fields, sides } },
-          // Also with their sides, so that the database refuses all of this if one was
-          // played again by other teams meanwhile.
-          ...toClear.map((record) => ({
-            record,
-            changes: { deleted: true, sides: record.sides },
-          })),
+          ...toClear.map(deletionOf),
         ]);
       }
       const userId = await storage.signIn();
@@ -1221,6 +1261,11 @@ function byName(a: { name: string }, b: { name: string }): number {
 /** The latest date first, and within a date the last one recorded. */
 function byNewest(a: GameRecord, b: GameRecord): number {
   return b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
+}
+
+/** For deleted records. Deleting was their last change, since they can't be edited. */
+function byLastDeleted(a: RecordFields, b: RecordFields): number {
+  return b.updatedAt - a.updatedAt;
 }
 
 /** The fields to store for an outcome. They must always be saved together. */
@@ -1337,8 +1382,23 @@ function viewEveryone(data: GroupData, userId: string): PlayerView[] {
   return [...data.players].sort(byName).map((player) => viewPlayer(player, data, userId));
 }
 
-function listCountedGames({ games }: GroupData): GameRecord[] {
-  return games.filter((game) => !game.deleted);
+/** All but those that were deleted, by themselves or with their bracket. */
+function listCountedGames({ games, brackets }: GroupData): GameRecord[] {
+  const deletedIds = new Set(brackets.filter((b) => b.deleted).map(({ id }) => id));
+  return games.filter(
+    ({ deleted, bracketMatch }) =>
+      !deleted && !(bracketMatch && deletedIds.has(bracketMatch.bracketId)),
+  );
+}
+
+/** Those deleted by themselves, rather than with their bracket. */
+function listDeletedGames({ games }: GroupData): GameRecord[] {
+  return games.filter((game) => game.deleted);
+}
+
+/** The games that come and go with a bracket. */
+function listBracketGames({ id }: BracketRecord, games: GameRecord[]): GameRecord[] {
+  return games.filter((g) => !g.deleted && g.bracketMatch?.bracketId === id);
 }
 
 /** For all time, unless given a range. */
@@ -1355,11 +1415,11 @@ function viewLeaderboard(
  * teams that earlier results put in its match, since those may have changed later.
  */
 function arrangeBracket(
-  { id, teams }: BracketRecord,
+  bracket: BracketRecord,
   games: GameRecord[],
 ): BracketMatch<BracketTeam, GameRecord>[][] {
-  const played = games.filter((g) => !g.deleted && g.bracketMatch?.bracketId === id);
-  return arrangeRounds(teams, ({ round, slot }, { a, b }) =>
+  const played = listBracketGames(bracket, games);
+  return arrangeRounds(bracket.teams, ({ round, slot }, { a, b }) =>
     played.find(
       ({ bracketMatch, sides }) =>
         bracketMatch !== undefined &&
@@ -1381,13 +1441,53 @@ function listGamesAfter(
   return listLaterGames(rounds, { round, slot });
 }
 
+/** Refuses to clear any match that the person hasn't agreed to. */
+function checkClearing(toClear: GameRecord[], agreed: MatchPosition[]) {
+  const isAgreed = toClear
+    .map(positionOf)
+    .every((later) => agreed.some((position) => isSamePosition(position, later)));
+  if (!isAgreed) throw new Error('Later matches would be cleared');
+}
+
+/**
+ * The change that deletes a bracket match's game. It has the sides too, so that the
+ * database refuses it if the match was played again by other teams meanwhile.
+ */
+function deletionOf(record: GameRecord) {
+  return { record, changes: { deleted: true, sides: record.sides } };
+}
+
+/**
+ * A match has only one game, so if it was played again there is no deleted game left
+ * to restore.
+ */
+function findRestoreProblem(
+  game: GameRecord,
+  { brackets, games }: GroupData,
+): RestoreProblem | undefined {
+  const { bracketMatch, sides } = game;
+  const bracket = bracketOf(game, brackets);
+  if (!bracketMatch || !bracket) return undefined;
+  if (bracket.deleted) return 'bracket-deleted';
+  const { a, b } = arrangeBracket(bracket, games)[bracketMatch.round][bracketMatch.slot].sides;
+  const isSame = a && b && areSameSides(sides, { a: a.playerIds, b: b.playerIds });
+  return isSame ? undefined : 'sides-changed';
+}
+
+function bracketOf(
+  { bracketMatch }: GameRecord,
+  brackets: BracketRecord[],
+): BracketRecord | undefined {
+  return brackets.find(({ id }) => id === bracketMatch?.bracketId);
+}
+
 function positionOf({ bracketMatch }: GameRecord): MatchPosition {
   if (!bracketMatch) throw new Error('The game is not in a bracket');
   return { round: bracketMatch.round, slot: bracketMatch.slot };
 }
 
-function canReorder({ id }: BracketRecord, games: GameRecord[]): boolean {
-  return !games.some((g) => !g.deleted && g.bracketMatch?.bracketId === id);
+function canReorder(bracket: BracketRecord, games: GameRecord[]): boolean {
+  return listBracketGames(bracket, games).length === 0;
 }
 
 function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView {
@@ -1400,12 +1500,14 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
   const everyone = viewEveryone(data, userId);
   const viewPlayers = (playerIds: string[]) =>
     everyone.filter(({ id }) => playerIds.includes(id));
-  const arranged = brackets
-    .filter((bracket) => !bracket.deleted)
+  // With the deleted ones, to say which bracket a deleted game was in.
+  const arranged = [...brackets]
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((bracket) => ({ bracket, rounds: arrangeBracket(bracket, games) }));
+  const viewChanger = ({ updatedBy }: RecordFields) =>
+    everyone.find((player) => player.id === playerIdOf(updatedBy, data));
   const viewGame = (game: GameRecord): GameView => {
-    const { id, date, sides, result, score, updatedBy, bracketMatch } = game;
+    const { id, date, sides, result, score, bracketMatch } = game;
     const inBracket = arranged.find(({ bracket }) => bracket.id === bracketMatch?.bracketId);
     return {
       id,
@@ -1413,7 +1515,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       sides: { a: viewPlayers(sides.a), b: viewPlayers(sides.b) },
       result,
       score: score ?? undefined,
-      lastChangedBy: everyone.find((player) => player.id === playerIdOf(updatedBy, data)),
+      lastChangedBy: viewChanger(game),
       bracketMatch: bracketMatch &&
         inBracket && {
           ...bracketMatch,
@@ -1430,7 +1532,8 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
     name,
     players: viewPlayers(playerIds),
   });
-  const bracketViews = arranged.map(({ bracket, rounds: matchesByRound }): BracketView => {
+  const current = arranged.filter(({ bracket }) => !bracket.deleted);
+  const bracketViews = current.map(({ bracket, rounds: matchesByRound }): BracketView => {
     const rounds = matchesByRound.map((matches) =>
       matches.map(
         ({ sides: { a, b }, isBye, game }): BracketMatchView => ({
@@ -1450,6 +1553,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       champion,
       finishedOn: champion && final.game?.date,
       canReorder: canReorder(bracket, games),
+      gameCount: listBracketGames(bracket, games).length,
     };
   });
   return {
@@ -1469,15 +1573,23 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       ),
     },
     games: listCountedGames(data).sort(byNewest).map(viewGame),
-    deletedGames: games
-      .filter((game) => game.deleted)
-      // Deleting was the last change, since a deleted game can't be edited.
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map(viewGame),
+    deletedGames: listDeletedGames(data).sort(byLastDeleted).map((game) => ({
+      ...viewGame(game),
+      restoreProblem: findRestoreProblem(game, data),
+    })),
     brackets: bracketViews,
     finishedBrackets: bracketViews
       .filter(({ champion }) => champion)
       .sort((a, b) => b.finishedOn!.localeCompare(a.finishedOn!)),
+    deletedBrackets: brackets
+      .filter((bracket) => bracket.deleted)
+      .sort(byLastDeleted)
+      .map((bracket) => ({
+        id: bracket.id,
+        name: bracket.name,
+        gameCount: listBracketGames(bracket, games).length,
+        deletedBy: viewChanger(bracket),
+      })),
     leaderboard: viewLeaderboard(data, userId),
     canDelete: canDeleteGroup(group, userId),
     inviteLink: invite && writeInviteLink(siteUrl, group.id, invite.code),

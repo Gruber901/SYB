@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { GameView, GroupSession } from '../session/groupSession';
+import type {
+  DeletedBracketView,
+  GameView,
+  GroupSession,
+  PlayerView,
+  RestoreProblem,
+} from '../session/groupSession';
 import { Button } from './Button';
+import { count } from './count';
 import { GameSummary } from './GameSummary';
 import { SavingProblem } from './SavingProblem';
 import { colors, shared } from './style';
@@ -12,19 +19,33 @@ type RecentlyDeletedScreenProps = {
   session: GroupSession;
   /** The last one deleted first. */
   games: GameView[];
+  /** The last one deleted first. */
+  brackets: DeletedBracketView[];
   onBack: () => void;
 };
 
-/** Lists deleted games, each with a button that returns it to History. */
+const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
+  'bracket-deleted': 'Its bracket is deleted. Restore the bracket first.',
+  'sides-changed':
+    'Can’t be restored for now: an earlier result or the order of the bracket changed, so it no longer fits its match.',
+};
+
+/** Lists deleted brackets and games, each with a button that restores it. */
 export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
-  const { session, games, onBack } = props;
-  const [hasRestored, setHasRestored] = useState(false);
+  const { session, games, brackets, onBack } = props;
+  const [restored, setRestored] = useState<string>();
   const saving = useSaving();
 
-  async function restore(gameId: string) {
-    setHasRestored(false);
-    if (await saving.save(() => session.restoreGame(gameId))) setHasRestored(true);
+  async function restore(action: () => Promise<void>, message: string) {
+    setRestored(undefined);
+    if (await saving.save(action)) setRestored(message);
   }
+
+  const deletedBy = (player: PlayerView | undefined) =>
+    player && (
+      <Text style={shared.body}>Deleted by {player.isYou ? 'you' : player.name}</Text>
+    );
+  const hasBoth = games.length > 0 && brackets.length > 0;
 
   return (
     <View style={shared.screen}>
@@ -33,42 +54,77 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
           Recently deleted
         </Text>
         <Text style={shared.body}>
-          {games.length === 0
-            ? 'No deleted games.'
-            : 'These games don’t count. Restore one to return it to History.'}
+          {games.length === 0 && brackets.length === 0
+            ? 'Nothing here.'
+            : 'These don’t count on the leaderboard until they are restored.'}
         </Text>
-        <View>
-          {games.map((game) => (
-            <View key={game.id} style={styles.game}>
-              <GameSummary game={game} />
-              {game.lastChangedBy && (
+        {brackets.length > 0 && (
+          <View>
+            <Text style={shared.heading}>Brackets</Text>
+            {brackets.map(({ id, name, gameCount, deletedBy: player }) => (
+              <View key={id} style={styles.item}>
+                <Text style={[shared.body, styles.name]}>{name}</Text>
                 <Text style={shared.body}>
-                  Deleted by {game.lastChangedBy.isYou ? 'you' : game.lastChangedBy.name}
+                  {gameCount === 0 ? 'No games' : `With ${count(gameCount, 'game')}`}
                 </Text>
+                {deletedBy(player)}
+                <Button
+                  label="Restore"
+                  accessibleLabel={`Restore ${name}`}
+                  look="plain"
+                  disabled={saving.isSaving}
+                  onPress={() =>
+                    restore(
+                      () => session.restoreBracket(id),
+                      gameCount === 0
+                        ? 'The bracket is back in Brackets.'
+                        : 'The bracket is back in Brackets, and its games in History.',
+                    )
+                  }
+                />
+              </View>
+            ))}
+          </View>
+        )}
+        <View>
+          {hasBoth && <Text style={shared.heading}>Games</Text>}
+          {games.map((game) => (
+            <View key={game.id} style={styles.item}>
+              <GameSummary game={game} />
+              {deletedBy(game.lastChangedBy)}
+              {game.restoreProblem ? (
+                <Text style={shared.body}>{RESTORE_PROBLEMS[game.restoreProblem]}</Text>
+              ) : (
+                <Button
+                  label="Restore"
+                  look="plain"
+                  disabled={saving.isSaving}
+                  onPress={() =>
+                    restore(
+                      () => session.restoreGame(game.id),
+                      'The game is back in History.',
+                    )
+                  }
+                />
               )}
-              <Button
-                label="Restore"
-                look="plain"
-                disabled={saving.isSaving}
-                onPress={() => restore(game.id)}
-              />
             </View>
           ))}
         </View>
       </ScrollView>
-      {hasRestored && (
+      {restored && (
         <Text role="status" style={shared.body}>
-          The game is back in History.
+          {restored}
         </Text>
       )}
-      <SavingProblem saving={saving} failure="The game wasn’t restored." />
+      <SavingProblem saving={saving} failure="It wasn’t restored." />
       <Button label="Back to History" look="plain" onPress={onBack} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  game: {
+  name: { fontWeight: '800' },
+  item: {
     paddingVertical: 10,
     gap: 8,
     borderBottomWidth: 1,

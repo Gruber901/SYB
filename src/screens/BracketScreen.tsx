@@ -12,7 +12,9 @@ import {
 } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
+import { ButtonWithWarning } from './ButtonWithWarning';
 import { describeDate } from './calendarDate';
+import { count } from './count';
 import { nameMatch, nameRound } from './matchNames';
 import { SavingProblem } from './SavingProblem';
 import { Stepper } from './Stepper';
@@ -26,6 +28,8 @@ type BracketScreenProps = {
   startRound?: number;
   /** Opens a match to give it a score, or to correct it. */
   onOpenMatch: (position: MatchPosition) => void;
+  /** Called once the bracket is deleted. */
+  onDeleted: () => void;
   onBack: () => void;
 };
 
@@ -34,12 +38,13 @@ type BracketScreenProps = {
  * While the order is being changed, tapping two teams in the first round swaps them.
  */
 export function BracketScreen(props: BracketScreenProps) {
-  const { session, bracket, startRound, onOpenMatch, onBack } = props;
-  const { rounds, teams, champion, finishedOn, canReorder } = bracket;
+  const { session, bracket, startRound, onOpenMatch, onDeleted, onBack } = props;
+  const { rounds, teams, champion, finishedOn, canReorder, gameCount } = bracket;
   const [round, setRound] = useState(() => startRound ?? findCurrentRound(rounds));
   const [isReordering, setIsReordering] = useState(false);
   const [movingId, setMovingId] = useState<string>();
   const saving = useSaving();
+  const deleting = useSaving();
   const moving = teams.find(({ id }) => id === movingId);
 
   function startReordering() {
@@ -66,6 +71,18 @@ export function BracketScreen(props: BracketScreenProps) {
   function redraw() {
     setMovingId(undefined);
     saving.save(() => session.redrawBracket(bracket.id));
+  }
+
+  async function deleteBracket() {
+    if (await deleting.save(() => session.deleteBracket(bracket.id))) onDeleted();
+  }
+
+  function describeDeleting(): string {
+    const effect =
+      gameCount === 0
+        ? 'It has no games yet.'
+        : `${count(gameCount, 'game')} will be deleted with it, and stop counting for everyone.`;
+    return `Delete this bracket? ${effect} You can restore it from “Recently deleted” in History.`;
   }
 
   function describeStep(): string | undefined {
@@ -178,7 +195,17 @@ export function BracketScreen(props: BracketScreenProps) {
             </View>
           );
         })}
+        {!isReordering && (
+          <ButtonWithWarning
+            label="Delete bracket"
+            warning={describeDeleting()}
+            confirmLabel="Yes, delete"
+            disabled={saving.isSaving || deleting.isSaving}
+            onConfirm={deleteBracket}
+          />
+        )}
       </ScrollView>
+      <SavingProblem saving={deleting} failure="The bracket wasn’t deleted." />
       <SavingProblem
         saving={saving}
         failure={isReordering ? 'The order wasn’t changed.' : 'The result wasn’t saved.'}

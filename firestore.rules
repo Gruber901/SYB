@@ -292,11 +292,15 @@ service cloud.firestore {
           && request.resource.data.groupId == groupId
           && hasValidName()
           && hasValidTeams();
+        // A bracket is deleted or restored by itself, never while it is reordered. One
+        // that is deleted already can be again, by a phone that didn't know. Its games
+        // aren't changed along with it: the group session leaves them out meanwhile.
         allow update: if canChangeGroup(groupId)
-          && isChangeTo(['teams'])
-          && request.resource.data.deleted == false
-          && hasValidTeams()
-          && request.resource.data.teams.size() == resource.data.teams.size();
+          && (changesOnly([])
+            || (isChangeTo(['teams'])
+              && request.resource.data.deleted == false
+              && hasValidTeams()
+              && request.resource.data.teams.size() == resource.data.teams.size()));
 
         // Keep the sizes in step with MIN_BRACKET_TEAMS and MAX_BRACKET_TEAMS in
         // bracket.ts.

@@ -103,21 +103,31 @@ export function MatchScreen(props: MatchScreenProps) {
     if (isSaved) onDone();
   }
 
-  function describeClearing(winningSide: SideKey): string {
-    const matches = matchesToClear.map((later) => {
+  function describeClearing(intro: string, cleared: MatchPosition[]): string {
+    const matches = cleared.map((later) => {
       const { sides } = bracket.rounds[later.round][later.slot];
       const name = nameMatch(later, bracket.rounds.length);
       return `• ${name}: ${sides.a!.name} against ${sides.b!.name}`;
     });
     return [
-      `${teams[winningSide].name} will go on instead, so these results will be cleared:`,
+      intro,
       ...matches,
       'They stop counting for everyone, and the matches can be played again.',
     ].join('\n');
   }
 
+  function describeDeleting(): string {
+    if (laterMatches.length === 0) {
+      return 'Delete this result? It stops counting for everyone, and the match can be played again.';
+    }
+    return describeClearing(
+      'Delete this result? These later results will be cleared with it:',
+      laterMatches,
+    );
+  }
+
   async function deleteResult({ id }: GameView) {
-    if (await saving.save(() => session.deleteGame(id))) onDone();
+    if (await saving.save(() => session.deleteGame(id, laterMatches))) onDone();
   }
 
   const winnerChoice = (side: SideKey) => (
@@ -170,10 +180,10 @@ export function MatchScreen(props: MatchScreenProps) {
           </View>
         </View>
         <DateField label="Date" value={date} onChange={setDate} />
-        {game && laterMatches.length === 0 && (
+        {game && (
           <ButtonWithWarning
             label="Delete result"
-            warning="Delete this result? It stops counting for everyone, and the match can be played again."
+            warning={describeDeleting()}
             confirmLabel="Yes, delete"
             disabled={saving.isSaving}
             onConfirm={() => deleteResult(game)}
@@ -195,7 +205,10 @@ export function MatchScreen(props: MatchScreenProps) {
       <SavingProblem saving={saving} failure="The result wasn’t saved." />
       {isAsking && needsWarning ? (
         <Warning
-          warning={describeClearing(winner)}
+          warning={describeClearing(
+            `${teams[winner].name} will go on instead, so these results will be cleared:`,
+            matchesToClear,
+          )}
           confirmLabel="Yes, change who won"
           canConfirm={canSave}
           canCancel={!saving.isSaving}

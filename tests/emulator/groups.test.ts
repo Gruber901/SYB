@@ -788,9 +788,9 @@ test.concurrent('the access rules refuse brackets that would break the group', a
   await storage.write([bracket]);
   for (const changes of [
     { teams: listTeams(3) },
-    { deleted: true },
+    { deleted: 'yes' },
     { updatedBy: 'someone-else' },
-  ]) {
+  ] as Partial<BracketRecord>[]) {
     await expect(storage.update(bracket, changes)).rejects.toMatchObject(refused);
   }
   await expect(
@@ -888,6 +888,80 @@ test.concurrent('a late correction can’t clear a match that was played again',
     ({ group }) => group.finishedBrackets[0]?.rounds[1][0].game?.result === 'b',
   );
   expect(finishedBrackets[0].rounds[0][1].game?.result).toBe('b');
+});
+
+test.concurrent('one member deletes a bracket and another restores it with its games', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const pat = await member.addPlayer('Pat');
+  const { players } = await untilGroup(member, ({ group }) =>
+    group.players.some(({ id }) => id === pat),
+  );
+  const id = await member.createBracket({
+    name: 'Christmas Cup',
+    teams: players.map((player) => ({ name: player.name, playerIds: [player.id] })),
+  });
+  const semifinal = { round: 0, slot: 1 };
+  const final = { round: 1, slot: 0 };
+  await member.recordMatch(id, semifinal, { winner: 'a' });
+  await member.recordMatch(id, final, { winner: 'a' });
+  await untilGroup(creator, ({ group }) => group.finishedBrackets.length === 1);
+
+  await creator.deleteBracket(id);
+  const deleted = await untilGroup(member, ({ group }) => group.brackets.length === 0);
+  expect(deleted).toMatchObject({ games: [], leaderboard: [], deletedGames: [] });
+  expect(deleted.deletedBrackets).toMatchObject([{ name: 'Christmas Cup', gameCount: 2 }]);
+
+  await member.restoreBracket(id);
+  const { games } = await untilGroup(creator, ({ group }) => group.brackets.length === 1);
+  expect(games).toHaveLength(2);
+
+  // Deleting the semifinal takes the final with it.
+  const first = games.find(({ laterMatches }) => laterMatches.length > 0)!;
+  await creator.deleteGame(first.id, [final]);
+  await untilGroup(member, ({ group }) => group.deletedGames.length === 2);
+  await member.restoreGame(first.id);
+  await untilGroup(creator, ({ group }) => group.games.length === 1);
+  for (const session of [creator, member]) {
+    await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+    expect(session.getState()).toMatchObject({ wasChangeRefused: false });
+  }
+});
+
+test.concurrent('a deleted bracket can only be restored, or deleted again', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const teams = ['sam', 'alex', 'pat'].map((id) => ({ id, name: id, playerIds: [id] }));
+  const bracket: BracketRecord = {
+    ...newFields(await storage.signIn()),
+    kind: 'bracket',
+    id: crypto.randomUUID(),
+    groupId,
+    name: 'Christmas Cup',
+    teams,
+  };
+  const refused = { code: 'permission-denied' };
+  await storage.write([bracket]);
+  const reordered = { teams: [...teams].reverse() };
+  await expect(
+    storage.update(bracket, { deleted: true, ...reordered }),
+  ).rejects.toMatchObject(refused);
+  await storage.update(bracket, { deleted: true });
+
+  await expect(storage.update(bracket, reordered)).rejects.toMatchObject(refused);
+  await expect(
+    storage.update(bracket, { deleted: false, ...reordered }),
+  ).rejects.toMatchObject(refused);
+  const { storage: outsider } = connectPhone();
+  const updatedBy = await outsider.signIn();
+  await expect(
+    outsider.update(bracket, { deleted: false, updatedBy }),
+  ).rejects.toMatchObject(refused);
+
+  await storage.update(bracket, { deleted: true });
+  await storage.update(bracket, { deleted: false });
 });
 
 test.concurrent('the access rules refuse match games that would break a bracket', async () => {

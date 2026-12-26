@@ -74,7 +74,7 @@ export function createInMemoryDatabase() {
 
   /**
    * Changes all of the records, or none if one is missing or was deleted. A deleted
-   * game can still be restored, or deleted again by a phone that didn't know.
+   * game or bracket can still be restored, or deleted again by a phone that didn't know.
    */
   function changeAll(
     records: Records,
@@ -83,7 +83,8 @@ export function createInMemoryDatabase() {
     const changed = updates.map(({ record, changes }) => {
       const saved = records.get(keyOfRecord(record));
       if (!saved) throw new Error(`There is no ${record.kind} ${record.id}`);
-      const isDeletingOrRestoring = saved.kind === 'game' && 'deleted' in changes;
+      const canRestore = saved.kind === 'game' || saved.kind === 'bracket';
+      const isDeletingOrRestoring = canRestore && 'deleted' in changes;
       if (saved.deleted && !isDeletingOrRestoring) {
         throw refusal(`${record.kind} ${record.id} was deleted`);
       }

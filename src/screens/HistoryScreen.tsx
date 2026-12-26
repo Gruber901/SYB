@@ -62,7 +62,8 @@ export function HistoryScreen(props: HistoryScreenProps) {
               deleteLabel={`Delete game from ${describeDate(game.date)}`}
               disabled={saving.isSaving}
               onPress={() => onOpen(game)}
-              // Not asked again, since it takes a swipe and a tap and can be undone.
+              // Not asked again, since it takes a swipe and a tap and can be undone. One
+              // that clears later matches is deleted from its own page, which lists them.
               onDelete={
                 game.laterMatches.length > 0
                   ? undefined
