@@ -84,7 +84,15 @@ export type BracketRecord = RecordFields & {
    * meet, by their `pairKey`. Drawn with the bowl, so that all phones show the same one.
    */
   bowl?: { captains: Record<string, string> };
+  /**
+   * Only for a bowl. Who left it, in that order, which decides who goes on if two of them
+   * meet. Missing until someone does.
+   */
+  departures?: Departure[];
 };
+
+/** The date is a calendar date, such as "2026-12-25". */
+export type Departure = { playerId: string; date: string };
 
 /** In a bowl, the name is the quarterback's when it was started. */
 export type BracketTeam = { id: string; name: string; playerIds: string[] };

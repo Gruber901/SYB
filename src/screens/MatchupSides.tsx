@@ -13,7 +13,7 @@ type MatchupSidesProps = {
 export function MatchupSides({ matchup, isOver }: MatchupSidesProps) {
   const { sides, hasExtraReceiver } = matchup;
   if (!sides) return null;
-  const list = (players: PlayerView[]) => players.map(({ name }) => name).join(', ');
+  const list = (players: PlayerView[]) => players.map(({ name }) => name).join(', ') || 'nobody';
   return (
     <>
       <Text style={shared.body}>Offense: {list(sides.offense)}</Text>

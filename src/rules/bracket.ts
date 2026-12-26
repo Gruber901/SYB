@@ -13,6 +13,8 @@ export type BracketMatch<Team, Game> = {
   isBye: boolean;
   /** The game that decided the match, once it is played. */
   game?: Game;
+  /** Who advances without a game because the other side left. Only in a bowl. */
+  forfeitWinner?: SideKey;
 };
 
 export function canMakeBracket(teamCount: number): boolean {
@@ -23,17 +25,20 @@ export function canMakeBracket(teamCount: number): boolean {
  * Every round of a bracket between the teams, given with the top position first.
  * The winners of each two neighbouring matches meet in the next round. The top
  * positions get the byes. `findGame` returns the game between the two teams in a
- * match, if they have played it. Check `canMakeBracket` first.
+ * match, if they have played it. If not, `findForfeitWinner` returns who advances
+ * anyway, if anyone does. Check `canMakeBracket` first.
  */
 export function arrangeRounds<Team, Game extends { result: GameResult }>(
   teams: Team[],
   findGame: (position: MatchPosition, sides: Sides<Team>) => Game | undefined,
+  findForfeitWinner: (sides: Sides<Team>) => SideKey | undefined,
 ): BracketMatch<Team, Game>[][] {
   const arrange = (sides: Partial<Sides<Team>>, position: MatchPosition) => {
     const { a, b } = sides;
-    const canPlay = a !== undefined && b !== undefined;
     const isBye = position.round === 0 && b === undefined;
-    return { sides, isBye, game: canPlay ? findGame(position, { a, b }) : undefined };
+    if (a === undefined || b === undefined) return { sides, isBye };
+    const game = findGame(position, { a, b });
+    return { sides, isBye, game, forfeitWinner: game ? undefined : findForfeitWinner({ a, b }) };
   };
   const positions = arrangePositions(teams.length);
   let matches = pairUp(positions).map(([a, b], slot) =>
@@ -54,28 +59,31 @@ export function advancingFrom<Team, Game extends { result: GameResult }>({
   sides,
   isBye,
   game,
+  forfeitWinner,
 }: BracketMatch<Team, Game>): Team | undefined {
   if (isBye) return sides.a;
+  if (forfeitWinner) return sides[forfeitWinner];
   return game && game.result !== 'tie' ? sides[game.result] : undefined;
 }
 
 /** The match that the winner of the one at `position` plays in. */
-export function nextPosition({ round, slot }: MatchPosition): MatchPosition {
+function nextPosition({ round, slot }: MatchPosition): MatchPosition {
   return { round: round + 1, slot: Math.floor(slot / 2) };
 }
 
 /**
- * The games of the later matches that were played because of who won the one at
- * `position`, the next one first.
+ * The later matches that depend on who won the one at `position`, the next one first, as
+ * far as both sides are known. Any of them may be unplayed or forfeited.
  */
-export function listLaterGames<Team, Game>(
+export function listLaterMatches<Team, Game>(
   rounds: BracketMatch<Team, Game>[][],
   position: MatchPosition,
-): Game[] {
+): { position: MatchPosition; match: BracketMatch<Team, Game> }[] {
   const next = nextPosition(position);
-  const game = rounds[next.round]?.[next.slot].game;
-  // Nothing after an unplayed match can have been played.
-  return game === undefined ? [] : [game, ...listLaterGames(rounds, next)];
+  const match = rounds[next.round]?.[next.slot];
+  // Nothing after a match without both sides can have been played.
+  if (match?.sides.a === undefined || match.sides.b === undefined) return [];
+  return [{ position: next, match }, ...listLaterMatches(rounds, next)];
 }
 
 export function isSamePosition(one: MatchPosition, other: MatchPosition): boolean {

@@ -3435,3 +3435,267 @@ test('a drive that arrives after its matchup was deleted isn’t part of playing
   expect(matchupIn(session, id, FIRST)).toMatchObject({ next: { order: 3 } });
   expect(matchupIn(session, id, FIRST).drives).toHaveLength(3);
 });
+
+/** The player who is the quarterback on one side of a match. */
+function quarterbackAt(
+  session: ReturnType<typeof openApp>,
+  bracketId: string,
+  position: { round: number; slot: number },
+  side: 'a' | 'b',
+) {
+  const team = matchIn(session, bracketId, position).sides[side];
+  if (!team) throw new Error(`Side ${side} isn’t known yet`);
+  return team.players[0];
+}
+
+test('when a quarterback leaves before their matchup, the other goes on without a win', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  const { a, b } = matchIn(session, id, FIRST).sides;
+
+  await session.leaveBowl(id, a!.players[0].id);
+
+  const match = matchIn(session, id, FIRST);
+  expect(match).toMatchObject({ forfeitWinner: 'b', game: undefined, matchup: undefined });
+  expect(match.sides.a!.hasLeft).toBe(true);
+  expect(matchIn(session, id, FINAL).sides.a).toEqual(b);
+  expect(b!.hasLeft).toBe(false);
+  expect(groupIn(session).games).toEqual([]);
+  expect(leaderboardIn(session)).toEqual([]);
+  await expect(session.pickOffense(id, FIRST, [])).rejects.toThrow();
+});
+
+test('when a quarterback leaves during a matchup, it is forfeited and its drives stay', async () => {
+  const { session, id, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  const stays = quarterbackAt(session, id, FIRST, other);
+
+  // Though the captain could have ended it as the winner.
+  await session.leaveBowl(id, quarterbackAt(session, id, FIRST, captain).id);
+
+  const { forfeitWinner, game, matchup } = matchIn(session, id, FIRST);
+  expect({ forfeitWinner, game }).toEqual({ forfeitWinner: other, game: undefined });
+  expect(matchup).toMatchObject({
+    next: undefined,
+    winnerIfEnded: undefined,
+    canPickSides: false,
+    canSwapFirst: false,
+  });
+  expect(matchup!.drives).toHaveLength(3);
+  expect(quarterbackAt(session, id, FINAL, 'a')).toEqual(stays);
+  expect(leaderboardIn(session)).toEqual([]);
+  await expect(session.recordDrive(id, FIRST, 3, TOUCHDOWN)).rejects.toThrow(/over/);
+  await expect(session.endMatchup(id, FIRST)).rejects.toThrow(/over/);
+});
+
+test('someone who left while waiting forfeits to whoever wins the match before', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await playMatchup(session, id, FIRST, 'a');
+  const before = leaderboardIn(session);
+  await session.leaveBowl(id, quarterbackAt(session, id, FINAL, 'a').id);
+  // Finished matchups keep their results.
+  expect(leaderboardIn(session)).toEqual(before);
+  expect(matchIn(session, id, FIRST).game?.result).toBe('a');
+  expect(bracketIn(session, id).champion).toBeUndefined();
+
+  await playMatchup(session, id, SECOND, 'b');
+
+  const champion = quarterbackAt(session, id, SECOND, 'b');
+  const [bowl] = groupIn(session).finishedBrackets;
+  expect(bowl.champion!.players).toEqual([champion]);
+  expect(bowl.finishedOn).toBe(session.today());
+  expect(leaderboardIn(session).find(({ name }) => name === champion.name)).toMatchObject({
+    wins: 1,
+    gamesPlayed: 1,
+  });
+  // It is over, so nobody else can leave it.
+  await expect(session.leaveBowl(id, champion.id)).rejects.toThrow(/over/);
+});
+
+test('if both quarterbacks of a match left, the bowl still reaches a champion', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  const [first, second] = [
+    quarterbackAt(session, id, FIRST, 'b'),
+    quarterbackAt(session, id, FIRST, 'a'),
+  ];
+  await session.leaveBowl(id, first.id);
+  await session.leaveBowl(id, second.id);
+  // Whoever left last had already gone on, and now forfeits the final.
+  expect(matchIn(session, id, FIRST).forfeitWinner).toBe('a');
+
+  await playMatchup(session, id, SECOND, 'a');
+
+  const { champion } = bracketIn(session, id);
+  expect(champion!.players).toEqual([quarterbackAt(session, id, SECOND, 'a')]);
+  expect(groupIn(session).games).toHaveLength(1);
+});
+
+test('if everyone else leaves, the last one is champion without a game', async () => {
+  const { session, id } = await openAppWithBowl(5);
+  const [last, ...others] = groupIn(session).players;
+
+  for (const { id: playerId } of others) await session.leaveBowl(id, playerId);
+
+  const [bowl] = groupIn(session).finishedBrackets;
+  expect(bowl.champion!.name).toBe(last.name);
+  expect(bowl.finishedOn).toBe(session.today());
+  expect(leaderboardIn(session)).toEqual([]);
+});
+
+test('someone who left can’t be picked in later matchups, and sides with them are picked again', async () => {
+  const { session, id } = await openAppWithBowl(6);
+  const played = { round: 0, slot: 1 };
+  const waiting = { round: 0, slot: 3 };
+  await playMatchup(session, id, played, 'a');
+  const { sides: playedSides } = matchupIn(session, id, played);
+  const { available, captain } = matchupIn(session, id, waiting);
+  const first = captain === 'a' ? 'b' : 'a';
+  // Knocked out already, so this gives nobody a forfeit.
+  const leaver = quarterbackAt(session, id, played, 'b');
+  const others = available.filter((player) => player.id !== leaver.id);
+  await session.pickOffense(id, waiting, [leaver.id, others[0].id]);
+  await session.setFirstDrive(id, waiting, first);
+
+  await session.leaveBowl(id, leaver.id);
+
+  expect(matchupIn(session, id, waiting)).toMatchObject({
+    offenseSize: 2,
+    hasExtraReceiver: true,
+    sides: undefined,
+    next: undefined,
+  });
+  expect(namesOf(matchupIn(session, id, waiting).available)).toEqual(namesOf(others));
+  await expect(
+    session.pickOffense(id, waiting, [leaver.id, others[0].id]),
+  ).rejects.toThrow();
+  await pickSides(session, id, waiting);
+  expect(matchupIn(session, id, waiting).next!.side).toBe(first);
+  expect(matchupIn(session, id, played).sides).toEqual(playedSides);
+});
+
+test('a matchup underway keeps its sides when a receiver leaves', async () => {
+  const { session, id, receiver } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true]);
+  const before = matchupIn(session, id, FIRST);
+
+  await session.leaveBowl(id, receiver.id);
+
+  expect(matchupIn(session, id, FIRST)).toEqual(before);
+});
+
+test('a matchup can be played with one other player left, or none', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await playMatchup(session, id, FIRST, 'a');
+  await playMatchup(session, id, SECOND, 'a');
+  const [one, two] = matchupIn(session, id, FINAL).available;
+
+  await session.leaveBowl(id, one.id);
+  // Nobody can sit out when there is only one receiver.
+  expect(matchupIn(session, id, FINAL)).toMatchObject({
+    offenseSize: 1,
+    hasExtraReceiver: false,
+  });
+  await session.leaveBowl(id, two.id);
+  await playMatchup(session, id, FINAL, 'b');
+
+  expect(matchupIn(session, id, FINAL).sides).toEqual({ offense: [], defense: [] });
+  expect(bracketIn(session, id).champion).toEqual(matchIn(session, id, FINAL).sides.b);
+});
+
+test('only someone still in a bowl can leave it', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  const outsider = await session.addPlayer('Latecomer');
+  const [player] = bracketIn(session, id).teams[0].players;
+  await session.leaveBowl(id, player.id);
+
+  await expect(session.leaveBowl(id, player.id)).rejects.toThrow(/already left/);
+  await expect(session.leaveBowl(id, outsider)).rejects.toThrow();
+  const teams = onePlayerTeams(session);
+  const cup = await session.createBracket({ name: 'Christmas Cup', teams });
+  await expect(session.leaveBowl(cup, player.id)).rejects.toThrow();
+});
+
+/** Opens a bowl of 8 where only the first semifinal and the final are left to play. */
+async function openAppBeforeSemifinal() {
+  const { session, id } = await openAppWithBowl(8);
+  const semifinal = { round: 1, slot: 0 };
+  const final = { round: 2, slot: 0 };
+  await playMatchup(session, id, FIRST, 'a');
+  await playMatchup(session, id, SECOND, 'a');
+  await playMatchup(session, id, { round: 0, slot: 2 }, 'a');
+  await playMatchup(session, id, { round: 0, slot: 3 }, 'a');
+  await playMatchup(session, id, { round: 1, slot: 1 }, 'a');
+  return { session, id, semifinal, final };
+}
+
+test('deleting a result lists and clears what was played after a forfeit', async () => {
+  const { session, id, semifinal, final } = await openAppBeforeSemifinal();
+  await pickSides(session, id, semifinal);
+  await recordDrives(session, id, semifinal, [false]);
+  await session.leaveBowl(id, quarterbackAt(session, id, semifinal, 'b').id);
+  await pickSides(session, id, final);
+  await recordDrives(session, id, final, [false]);
+  const underway = matchIn(session, id, FIRST).game!;
+  // The forfeited one has a drive that is cleared too.
+  expect(underway.laterMatches).toEqual([semifinal, final]);
+  await recordDrives(session, id, final, [true, false, false]);
+  const { id: gameId, laterMatches } = matchIn(session, id, FIRST).game!;
+  expect(laterMatches).toEqual([semifinal, final]);
+  await expect(session.deleteGame(gameId, [semifinal])).rejects.toThrow(/cleared/);
+
+  await session.deleteGame(gameId, laterMatches);
+  await playMatchup(session, id, FIRST, 'a');
+
+  expect(matchIn(session, id, semifinal)).toMatchObject({ matchup: undefined });
+  expect(matchIn(session, id, final).game).toBeUndefined();
+  expect(matchupIn(session, id, final).drives).toEqual([]);
+});
+
+test('a deleted result isn’t restored once a later match was played after a forfeit', async () => {
+  const { session, id, semifinal, final } = await openAppBeforeSemifinal();
+  await playMatchup(session, id, semifinal, 'a');
+  const { id: gameId } = matchIn(session, id, semifinal).game!;
+  await session.deleteGame(gameId);
+  await session.leaveBowl(id, quarterbackAt(session, id, semifinal, 'a').id);
+  expect(deletedGameAt(session, semifinal).restoreProblem).toBeUndefined();
+
+  // The other one went on, and is already playing the final.
+  await pickSides(session, id, final);
+  await recordDrives(session, id, final, [false]);
+
+  expect(deletedGameAt(session, semifinal).restoreProblem).toBe('later-match-played');
+  await expect(session.restoreGame(gameId)).rejects.toThrow();
+});
+
+test('everyone sees who left, also after leaving without signal', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect('phone-1');
+  const { session, id } = await openAppWithBowl(4, { connect: () => phone });
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  phone.loseSignal();
+  await session.leaveBowl(id, quarterbackAt(session, id, FIRST, 'a').id);
+  expect(matchIn(friend, id, FIRST).forfeitWinner).toBeUndefined();
+  phone.regainSignal();
+  await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(matchIn(friend, id, FIRST).forfeitWinner).toBe('b');
+});
+
+test('a result is deleted and restored alone if the same quarterback goes on by forfeit', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await playMatchup(session, id, FIRST, 'a');
+  await playMatchup(session, id, SECOND, 'a');
+  await session.leaveBowl(id, quarterbackAt(session, id, FIRST, 'b').id);
+  await pickSides(session, id, FINAL);
+  await recordDrives(session, id, FINAL, [true]);
+  const before = matchIn(session, id, FINAL);
+  const { id: gameId, laterMatches } = matchIn(session, id, FIRST).game!;
+  expect(laterMatches).toEqual([]);
+
+  await session.deleteGame(gameId);
+  expect(matchIn(session, id, FINAL)).toEqual(before);
+  expect(deletedGameAt(session, FIRST).restoreProblem).toBeUndefined();
+  await session.restoreGame(gameId);
+
+  expect(matchIn(session, id, FIRST).game?.id).toBe(gameId);
+  expect(matchIn(session, id, FINAL)).toEqual(before);
+});

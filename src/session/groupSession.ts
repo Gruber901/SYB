@@ -5,6 +5,7 @@ import {
   type Drive,
   drawCaptains,
   dropAfterDecided,
+  forfeitWinnerOf,
   hasExtraReceiver,
   isDecided,
   isValidOffense,
@@ -26,8 +27,7 @@ import {
   MAX_BRACKET_TEAMS,
   MIN_BRACKET_TEAMS,
   isSamePosition,
-  listLaterGames,
-  nextPosition,
+  listLaterMatches,
   previousPosition,
 } from '../rules/bracket';
 import {
@@ -152,7 +152,7 @@ export type GameView = {
   /**
    * The later matches in its bracket that were played because of who won it, the
    * next one first. They are cleared if another side turns out to have won, or if
-   * the game is deleted. In a bowl, the last one may only be underway.
+   * the game is deleted. In a bowl, some may have only drives, without a result.
    */
   laterMatches: MatchPosition[];
   /** Why a deleted game can't be restored for now. Missing if it can be. */
@@ -162,9 +162,14 @@ export type GameView = {
 /**
  * Either the game's bracket is deleted too, or its match doesn't have the same side A
  * and side B any more, as after an earlier result or the order changed, or its matchup
- * has new drives, or sides that don't fit who caught a touchdown.
+ * has new drives, or sides that don't fit who caught a touchdown. Or its match was
+ * forfeited since, and a later match was played because of that.
  */
-export type RestoreProblem = 'bracket-deleted' | 'sides-changed' | 'matchup-changed';
+export type RestoreProblem =
+  | 'bracket-deleted'
+  | 'sides-changed'
+  | 'matchup-changed'
+  | 'later-match-played';
 
 export type BracketTeamView = {
   id: string;
@@ -172,10 +177,15 @@ export type BracketTeamView = {
   name: string;
   /** By name. Includes players who have since been hidden. */
   players: PlayerView[];
+  /** Whether this quarterback left the bowl. Always false for a team. */
+  hasLeft: boolean;
 };
 
 export type BracketMatchView = BracketMatch<BracketTeamView, GameView> & {
-  /** Only in a bowl, once both quarterbacks are known. */
+  /**
+   * Only in a bowl, once both quarterbacks are known. Missing if one left before the
+   * first drive, since it is never played.
+   */
   matchup?: MatchupView;
 };
 
@@ -184,8 +194,9 @@ export type MatchupView = {
   /** Which side's quarterback picks the offense. */
   captain: SideKey;
   /**
-   * Everyone in the bowl but the two quarterbacks, by name. That includes those already
-   * knocked out as quarterbacks.
+   * Everyone in the bowl but the two quarterbacks and those who left, by name. That
+   * includes those already knocked out as quarterbacks. From the first drive on, everyone
+   * who was picked.
    */
   available: PlayerView[];
   /** How many of those go on offense. The rest go on defense. */
@@ -211,7 +222,7 @@ export type MatchupView = {
     overtimeRound?: number;
   };
   /**
-   * Who wins if the matchup is ended now. Only without a result, and only if the drives
+   * Who wins if the matchup is ended now. Only without a result or forfeit, and only if the drives
    * decide it or the quarterback with one left can't draw level.
    */
   winnerIfEnded?: SideKey;
@@ -245,9 +256,12 @@ export type BracketView = {
    * neighbouring matches meet in the next round.
    */
   rounds: BracketMatchView[][];
-  /** Missing until the final is played. */
+  /** Missing until the final is played or forfeited. */
   champion?: BracketTeamView;
-  /** The calendar date of the final, once there is a champion. */
+  /**
+   * The calendar date of the final, once there is a champion. If the final was forfeited,
+   * the last date that someone played or left.
+   */
   finishedOn?: string;
   /** Whether the order can change, which it can until the first result or drive. */
   canReorder: boolean;
@@ -508,6 +522,13 @@ export type GroupSession = {
   ): Promise<void>;
   /** Ends a matchup with a drive left. Refused unless it has a `winnerIfEnded`. */
   endMatchup(bracketId: string, position: MatchPosition): Promise<void>;
+  /**
+   * Takes a player out of a bowl for good. They can't be picked for offense or defense in
+   * matchups without a drive yet, and any matchup they still have as a quarterback goes to
+   * their opponent without a game. Of two who left, whoever left last goes on. Refused if
+   * they already left, and once there is a champion.
+   */
+  leaveBowl(bracketId: string, playerId: string): Promise<void>;
   /** Moves a bracket to the deleted brackets. Its games go with it, and stop counting. */
   deleteBracket(bracketId: string): Promise<void>;
   /** Returns a deleted bracket and its games, except games deleted before it was. */
@@ -1287,13 +1308,12 @@ export function createGroupSession({
       const bracket = bracketOf(game, data.brackets);
       if (!bracket) return change(game, { deleted: true });
       const rounds = arrangeBracket(bracket, data.games);
-      const laterGames = listGamesAfter(game, rounds);
-      const underway = findUnderwayAfter(game, rounds, bracket, data);
-      checkClearing(listMatchesAfter(game, rounds, bracket, data), matchesToClear);
-      const games = [game, ...laterGames];
+      const later = listPlayedAfter(game, rounds, bracket, data);
+      checkClearing(later, matchesToClear);
+      const games = [game, ...later.flatMap((match) => match.game ?? [])];
       const drives = [
         ...games.flatMap((each) => listDrivesOf(each, data).filter((d) => !d.deleted)),
-        ...(underway?.drives ?? []),
+        ...later.filter((match) => !match.game).flatMap((match) => match.drives),
       ];
       await changeTogether([
         ...games.map(deletionOf),
@@ -1352,7 +1372,7 @@ export function createGroupSession({
     async pickOffense(bracketId, position, playerIds) {
       const { group } = requireOpenGroup();
       const matchup = requireMatchup(bracketId, position);
-      const { quarterbacks, available, record } = matchup;
+      const { quarterbacks, available, firstQuarterbackId } = matchup;
       if (!matchup.canPickSides) {
         throw new Error('The sides can’t change after the first drive or the result');
       }
@@ -1376,9 +1396,7 @@ export function createGroupSession({
               offense: playerIds,
               defense: available.filter((id) => !playerIds.includes(id)),
             },
-            ...(record?.firstQuarterbackId !== undefined && {
-              firstQuarterbackId: record.firstQuarterbackId,
-            }),
+            ...(firstQuarterbackId !== undefined && { firstQuarterbackId }),
           },
         ]),
       );
@@ -1425,8 +1443,11 @@ export function createGroupSession({
     },
 
     async endMatchup(bracketId, position) {
-      const { quarterbacks, record, drives, game } = requireMatchup(bracketId, position);
-      if (!record || game) throw new Error('The matchup isn’t underway');
+      const { quarterbacks, record, drives, winnerIfEnded } = requireMatchup(
+        bracketId,
+        position,
+      );
+      if (!record || !winnerIfEnded) throw new Error('The matchup can’t end yet, or is over');
       const userId = await storage.signIn();
       const result = newMatchupGame(userId, { bracketId, ...position }, quarterbacks, drives);
       const { order, quarterbackId, isTouchdown, caughtBy } = drives[drives.length - 1];
@@ -1434,6 +1455,21 @@ export function createGroupSession({
       // meanwhile.
       const last = newDrive(userId, record, { order, quarterbackId, isTouchdown, caughtBy });
       await untilShown(storage.write([last, result]));
+    },
+
+    async leaveBowl(bracketId, playerId) {
+      const bracket = requireBracket(bracketId);
+      const isPlaying = bracket.teams.some(({ playerIds }) => playerIds.includes(playerId));
+      if (!bracket.bowl || !isPlaying) throw new Error('Only a player in a bowl can leave it');
+      if (listLeftIds(bracket).includes(playerId)) throw new Error('The player already left');
+      const [final] = arrangeBracket(bracket, requireOpenGroup().games).at(-1)!;
+      if (advancingFrom(final)) throw new Error('The bowl is over');
+      await change(bracket, {
+        departures: [
+          ...(bracket.departures ?? []),
+          { playerId, date: toCalendarDate(now()) },
+        ],
+      });
     },
 
     async deleteBracket(bracketId) {
@@ -1447,10 +1483,10 @@ export function createGroupSession({
     },
 
     async recordMatch(bracketId, { round, slot }, { date, ...result }, matchesToClear = []) {
-      const { games } = requireOpenGroup();
+      const data = requireOpenGroup();
       const bracket = requireBracket(bracketId);
       if (bracket.bowl) throw new Error('A matchup is decided by its drives');
-      const rounds = arrangeBracket(bracket, games);
+      const rounds = arrangeBracket(bracket, data.games);
       const match = rounds[round]?.[slot];
       if (!match) throw new Error('There is no such match in the bracket');
       const { a, b } = match.sides;
@@ -1462,13 +1498,14 @@ export function createGroupSession({
       const sides = { a: a.playerIds, b: b.playerIds };
       const { game } = match;
       if (game) {
-        const toClear = result.winner === game.result ? [] : listGamesAfter(game, rounds);
-        checkClearing(toClear.map(positionOf), matchesToClear);
+        const toClear =
+          result.winner === game.result ? [] : listPlayedAfter(game, rounds, bracket, data);
+        checkClearing(toClear, matchesToClear);
         // With its sides, so that this can't decide a match that is between other
         // teams by the time it arrives.
         return changeTogether([
           { record: game, changes: { ...fields, sides } },
-          ...toClear.map(deletionOf),
+          ...toClear.flatMap((later) => (later.game ? deletionOf(later.game) : [])),
         ]);
       }
       const userId = await storage.signIn();
@@ -1718,63 +1755,60 @@ function arrangeBracket(
   games: GameRecord[],
 ): BracketMatch<BracketTeam, GameRecord>[][] {
   const played = listBracketGames(bracket, games);
-  return arrangeRounds(bracket.teams, ({ round, slot }, { a, b }) =>
-    played.find(
-      ({ bracketMatch, sides }) =>
-        bracketMatch !== undefined &&
-        isSamePosition(bracketMatch, { round, slot }) &&
-        areSameSides(sides, { a: a.playerIds, b: b.playerIds }),
-    ),
+  return arrangeRounds(
+    bracket.teams,
+    ({ round, slot }, { a, b }) =>
+      played.find(
+        ({ bracketMatch, sides }) =>
+          bracketMatch !== undefined &&
+          isSamePosition(bracketMatch, { round, slot }) &&
+          areSameSides(sides, { a: a.playerIds, b: b.playerIds }),
+      ),
+    ({ a, b }) =>
+      findForfeitWinner(bracket, { a: a.playerIds, b: b.playerIds }),
   );
 }
 
-/** The games of the later matches in its bracket that depend on who won the given one. */
-function listGamesAfter(
+/**
+ * The later matches in its bracket that were played because of who won the given game,
+ * the next one first. In a bowl, one can have only drives: it is underway, or was when
+ * a quarterback left.
+ */
+function listPlayedAfter(
   game: GameRecord,
   rounds: BracketMatch<BracketTeam, GameRecord>[][],
-): GameRecord[] {
+  bracket: BracketRecord,
+  data: GroupData,
+): { position: MatchPosition; game?: GameRecord; drives: DriveRecord[] }[] {
   if (!game.bracketMatch) return [];
   const { round, slot } = game.bracketMatch;
-  // It decides nothing if an earlier result changed who plays in its match.
+  // It decides nothing if an earlier result changed who plays in its match, or if the
+  // winner would go on anyway because the other quarterback left.
   if (rounds[round]?.[slot]?.game !== game) return [];
-  return listLaterGames(rounds, { round, slot });
+  if (findForfeitWinner(bracket, game.sides) === game.result) return [];
+  return listPlayedFrom({ round, slot }, rounds, bracket, data);
 }
 
-/** In a bowl, the matchup underway that has a quarterback because of the given game. */
-function findUnderwayAfter(
-  game: GameRecord,
+/** The matches after the one at `position` that have a game or drives, the next one first. */
+function listPlayedFrom(
+  position: MatchPosition,
   rounds: BracketMatch<BracketTeam, GameRecord>[][],
   bracket: BracketRecord,
   data: GroupData,
-): { position: MatchPosition; drives: DriveRecord[] } | undefined {
-  if (!game.bracketMatch) return undefined;
-  const { round, slot } = game.bracketMatch;
-  if (rounds[round]?.[slot]?.game !== game) return undefined;
-  const last = [game, ...listGamesAfter(game, rounds)].at(-1)!;
-  const position = nextPosition(positionOf(last));
-  const match = rounds[position.round]?.[position.slot];
-  const drives = (match && readMatchup(bracket, match, data)?.drives) ?? [];
-  return drives.length > 0 ? { position, drives } : undefined;
-}
-
-/** The later matches that are cleared if the given game is deleted. */
-function listMatchesAfter(
-  game: GameRecord,
-  rounds: BracketMatch<BracketTeam, GameRecord>[][],
-  bracket: BracketRecord,
-  data: GroupData,
-): MatchPosition[] {
-  const underway = findUnderwayAfter(game, rounds, bracket, data);
-  return [
-    ...listGamesAfter(game, rounds).map(positionOf),
-    ...(underway ? [underway.position] : []),
-  ];
+) {
+  return listLaterMatches(rounds, position)
+    .map(({ position: later, match }) => ({
+      position: later,
+      game: match.game,
+      drives: readMatchup(bracket, match, data)?.drives ?? [],
+    }))
+    .filter((later) => later.game || later.drives.length > 0);
 }
 
 /** Refuses to clear any match that the person hasn't agreed to. */
-function checkClearing(toClear: MatchPosition[], agreed: MatchPosition[]) {
-  const isAgreed = toClear.every((later) =>
-    agreed.some((position) => isSamePosition(position, later)),
+function checkClearing(toClear: { position: MatchPosition }[], agreed: MatchPosition[]) {
+  const isAgreed = toClear.every(({ position }) =>
+    agreed.some((other) => isSamePosition(other, position)),
   );
   if (!isAgreed) throw new Error('Later matches would be cleared');
 }
@@ -1823,7 +1857,9 @@ function findRestoreProblem(
   const bracket = bracketOf(game, brackets);
   if (!bracketMatch || !bracket) return undefined;
   if (bracket.deleted) return 'bracket-deleted';
-  const { a, b } = arrangeBracket(bracket, games)[bracketMatch.round][bracketMatch.slot].sides;
+  const rounds = arrangeBracket(bracket, games);
+  const match = rounds[bracketMatch.round][bracketMatch.slot];
+  const { a, b } = match.sides;
   const isSame = a && b && areSameSides(sides, { a: a.playerIds, b: b.playerIds });
   if (!isSame) return 'sides-changed';
   if (!bracket.bowl) return undefined;
@@ -1834,7 +1870,10 @@ function findRestoreProblem(
     ({ caughtBy }) => caughtBy === null || offense.includes(caughtBy),
   );
   const hasNewDrives = listDrives(bracket.id, quarterbacks, drives).length > 0;
-  return hasNewDrives || !fitsOffense ? 'matchup-changed' : undefined;
+  if (hasNewDrives || !fitsOffense) return 'matchup-changed';
+  const changesWinner = match.forfeitWinner !== game.result;
+  const isLaterPlayed = listPlayedFrom(bracketMatch, rounds, bracket, data).length > 0;
+  return changesWinner && isLaterPlayed ? 'later-match-played' : undefined;
 }
 
 function bracketOf(
@@ -1844,9 +1883,25 @@ function bracketOf(
   return brackets.find(({ id }) => id === bracketMatch?.bracketId);
 }
 
-function positionOf({ bracketMatch }: GameRecord): MatchPosition {
-  if (!bracketMatch) throw new Error('The game is not in a bracket');
-  return { round: bracketMatch.round, slot: bracketMatch.slot };
+/** Who advances without a game between the two sides, because the other one left. */
+function findForfeitWinner(
+  bracket: BracketRecord,
+  { a, b }: Sides<string[]>,
+): SideKey | undefined {
+  return forfeitWinnerOf({ a: a[0], b: b[0] }, listLeftIds(bracket));
+}
+
+/** The latest calendar date on which someone played in a bowl or left it. */
+function findLastDate(bracket: BracketRecord, games: GameRecord[]): string | undefined {
+  return [...listBracketGames(bracket, games), ...(bracket.departures ?? [])]
+    .map(({ date }) => date)
+    .sort()
+    .at(-1);
+}
+
+/** The IDs of those who left a bowl, in that order. */
+function listLeftIds({ departures = [] }: BracketRecord): string[] {
+  return departures.map(({ playerId }) => playerId);
 }
 
 /** The IDs of the two who meet in a match of a bowl, once both are known. */
@@ -1857,9 +1912,12 @@ function quarterbacksOf(
   return bowl && a && b ? { a: a.playerIds[0], b: b.playerIds[0] } : undefined;
 }
 
-/** The IDs of everyone in a bowl who isn't a quarterback in the matchup. */
-function listAvailable({ teams }: BracketRecord, { a, b }: Sides<string>): string[] {
-  return teams.flatMap(({ playerIds }) => playerIds).filter((id) => id !== a && id !== b);
+/** The IDs of everyone still in a bowl who isn't a quarterback in the matchup. */
+function listAvailable(bracket: BracketRecord, { a, b }: Sides<string>): string[] {
+  const goneIds = [a, b, ...listLeftIds(bracket)];
+  return bracket.teams
+    .flatMap(({ playerIds }) => playerIds)
+    .filter((id) => !goneIds.includes(id));
 }
 
 function matchupId(bracketId: string, { a, b }: Sides<string>): string {
@@ -1888,31 +1946,45 @@ function listDrives(
   return dropAfterDecided(recorded);
 }
 
-/** What has happened in a match of a bowl, once both quarterbacks are known. */
+/**
+ * What has happened in a match of a bowl, once both quarterbacks are known. Nothing has
+ * if it was forfeited before its first drive.
+ */
 function readMatchup(
   bracket: BracketRecord,
-  { sides, game }: BracketMatch<BracketTeam, GameRecord>,
+  { sides, game, forfeitWinner }: BracketMatch<BracketTeam, GameRecord>,
   data: Pick<GroupData, 'matchups' | 'drives'>,
 ) {
   const quarterbacks = quarterbacksOf(bracket, sides);
   if (!bracket.bowl || !quarterbacks) return undefined;
   const { a, b } = quarterbacks;
   const id = matchupId(bracket.id, quarterbacks);
-  const record = data.matchups.find((matchup) => matchup.id === id);
+  const saved = data.matchups.find((matchup) => matchup.id === id);
   const drives = listDrives(bracket.id, quarterbacks, data.drives);
+  if (forfeitWinner && drives.length === 0) return undefined;
+  const isOver = game !== undefined || forfeitWinner !== undefined;
+  const isUnderway = game !== undefined || drives.length > 0;
+  const savedIds = saved && [...saved.sides.offense, ...saved.sides.defense];
+  const stillAvailable = listAvailable(bracket, quarterbacks);
+  // Until the first drive, sides with someone who left have to be picked again.
+  const record =
+    isUnderway || savedIds?.every((playerId) => stillAvailable.includes(playerId))
+      ? saved
+      : undefined;
   const captainId = bracket.bowl.captains[pairKey(a, b)];
   // Who did go first says more than who was meant to.
-  const firstId = drives[0]?.quarterbackId ?? record?.firstQuarterbackId ?? captainId;
+  const firstId = drives[0]?.quarterbackId ?? saved?.firstQuarterbackId ?? captainId;
   const nextSide =
-    record && !game ? nextDriver(firstId === a ? 'a' : 'b', drives) : undefined;
-  const isUnderway = game !== undefined || drives.length > 0;
+    record && !isOver ? nextDriver(firstId === a ? 'a' : 'b', drives) : undefined;
   const captain: SideKey = captainId === a ? 'a' : 'b';
   return {
     quarterbacks,
     captain,
-    available: listAvailable(bracket, quarterbacks),
+    available: (isUnderway && savedIds) || stillAvailable,
     /** Missing until sides are picked. */
     record,
+    /** Missing unless it was swapped. Kept when the sides have to be picked again. */
+    firstQuarterbackId: saved?.firstQuarterbackId,
     drives,
     game,
     next: nextSide && {
@@ -1922,7 +1994,7 @@ function readMatchup(
     },
     canPickSides: !isUnderway,
     canSwapFirst: record !== undefined && !isUnderway,
-    winnerIfEnded: game ? undefined : winnerAfter(drives),
+    winnerIfEnded: isOver ? undefined : winnerAfter(drives),
   };
 }
 
@@ -1985,13 +2057,21 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
           roundCount: inBracket.rounds.length,
         },
       laterMatches: inBracket
-        ? listMatchesAfter(game, inBracket.rounds, inBracket.bracket, data)
+        ? listPlayedAfter(game, inBracket.rounds, inBracket.bracket, data).map(
+            ({ position }) => position,
+          )
         : [],
     };
   };
-  const viewTeam = ({ id, name, playerIds }: BracketTeam, isBowl: boolean) => {
+  const viewTeam = (team: BracketTeam, bracket: BracketRecord): BracketTeamView => {
+    const { id, name, playerIds } = team;
     const players = viewPlayers(playerIds);
-    return { id, name: isBowl ? (players[0]?.name ?? name) : name, players };
+    return {
+      id,
+      name: bracket.bowl ? (players[0]?.name ?? name) : name,
+      players,
+      hasLeft: listLeftIds(bracket).includes(playerIds[0]),
+    };
   };
   const viewMatchup = (
     bracket: BracketRecord,
@@ -2029,9 +2109,10 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       matches.map((match): BracketMatchView => {
         const { a, b } = match.sides;
         return {
-          sides: { a: a && viewTeam(a, isBowl), b: b && viewTeam(b, isBowl) },
+          sides: { a: a && viewTeam(a, bracket), b: b && viewTeam(b, bracket) },
           isBye: match.isBye,
           game: match.game && viewGame(match.game),
+          forfeitWinner: match.forfeitWinner,
           matchup: viewMatchup(bracket, match),
         };
       }),
@@ -2042,10 +2123,10 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       id: bracket.id,
       name: bracket.name,
       isBowl,
-      teams: bracket.teams.map((team) => viewTeam(team, isBowl)),
+      teams: bracket.teams.map((team) => viewTeam(team, bracket)),
       rounds,
       champion,
-      finishedOn: champion && final.game?.date,
+      finishedOn: champion && (final.game?.date ?? findLastDate(bracket, games)),
       canReorder: canReorder(bracket, data),
       gameCount: listBracketGames(bracket, games).length,
     };

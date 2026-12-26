@@ -10,6 +10,7 @@ import {
   type MatchPosition,
   type MatchupView,
   otherSide,
+  type SideKey,
   type Sides,
 } from '../session/groupSession';
 import { Button } from './Button';
@@ -32,12 +33,14 @@ type MatchupScreenProps = {
   matchup: MatchupView;
   /** Missing until the matchup is over. */
   game?: GameView;
+  /** Who goes on because the other quarterback left. */
+  forfeitWinner?: SideKey;
   onBack: () => void;
 };
 
 /** Where a recorder follows a matchup in a bowl drive by drive, and sees its result. */
 export function MatchupScreen(props: MatchupScreenProps) {
-  const { session, bowl, position, quarterbacks, matchup, game, onBack } = props;
+  const { session, bowl, position, quarterbacks, matchup, game, forfeitWinner, onBack } = props;
   const { sides, drives, next, winnerIfEnded, canSwapFirst } = matchup;
   const saving = useSaving();
   // A result from before the app had drives has none to count.
@@ -52,7 +55,7 @@ export function MatchupScreen(props: MatchupScreenProps) {
         </Text>
         <View>
           <Text style={shared.heading}>{bowl.name}</Text>
-          <MatchupSides matchup={matchup} isOver={game !== undefined} />
+          <MatchupSides matchup={matchup} isOver={(game ?? forfeitWinner) !== undefined} />
         </View>
         {touchdowns && (
           <View>
@@ -88,6 +91,13 @@ export function MatchupScreen(props: MatchupScreenProps) {
       {winner && (
         <Text role="status" style={shared.heading}>
           {winner.name} {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'won and goes on'}
+        </Text>
+      )}
+      {forfeitWinner && (
+        <Text role="status" style={shared.heading}>
+          {quarterbacks[otherSide(forfeitWinner)].name} left, so{' '}
+          {quarterbacks[forfeitWinner].name}{' '}
+          {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'goes on'}
         </Text>
       )}
       {next && sides && (

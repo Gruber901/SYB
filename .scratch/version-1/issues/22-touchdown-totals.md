@@ -19,3 +19,7 @@
 **2026-12-25: from ticket 19**
 
 - Count drives through `listDrives` in `groupSession.ts`, not the raw records. Phones that disagreed without signal can leave drives that aren't deleted but don't count.
+
+**2026-12-26: from ticket 20**
+
+- A matchup forfeited after its first drive keeps its drives, but has no game. The spec doesn't say whether their touchdowns count.

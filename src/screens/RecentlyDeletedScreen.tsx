@@ -26,6 +26,8 @@ type RecentlyDeletedScreenProps = {
 
 const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
   'bracket-deleted': 'Its bracket is deleted. Restore the bracket first.',
+  'later-match-played':
+    'Can’t be restored: a quarterback left the bowl, and a later match was already played.',
   'matchup-changed':
     'Can’t be restored for now: its matchup has new drives, or its sides were picked again.',
   'sides-changed':

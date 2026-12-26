@@ -1,5 +1,5 @@
 import { MAX_BRACKET_TEAMS } from './bracket';
-import { resultOfScore, type Score, type SideKey } from './games';
+import { resultOfScore, type Score, type SideKey, type Sides } from './games';
 
 /** The players in a Steve Young Bowl, each of whom is a quarterback. */
 export const MIN_BOWL_PLAYERS = 4;
@@ -20,8 +20,9 @@ export function countOffense(availableCount: number): number {
   return Math.ceil(availableCount / 2);
 }
 
+/** Whether a receiver sits out each play, which one who is alone never does. */
 export function hasExtraReceiver(availableCount: number): boolean {
-  return availableCount % 2 === 1;
+  return availableCount > 1 && availableCount % 2 === 1;
 }
 
 /** Whether the offense is the right number of the players available, each only once. */
@@ -31,6 +32,18 @@ export function isValidOffense(offense: string[], available: string[]): boolean 
     new Set(offense).size === offense.length &&
     offense.every((id) => available.includes(id))
   );
+}
+
+/**
+ * Who advances without playing because the other quarterback left, given everyone who
+ * left in that order. If both did, the one who left last had already advanced.
+ */
+export function forfeitWinnerOf({ a, b }: Sides<string>, leftIds: string[]): SideKey | undefined {
+  const [aLeft, bLeft] = [leftIds.indexOf(a), leftIds.indexOf(b)];
+  if (aLeft === -1 && bLeft === -1) return undefined;
+  if (aLeft === -1) return 'a';
+  if (bLeft === -1) return 'b';
+  return aLeft > bLeft ? 'a' : 'b';
 }
 
 /** Names two quarterbacks, in either order. In a bowl they can only meet once. */

@@ -23,6 +23,7 @@ import { GroupsScreen } from './GroupsScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen, type Period } from './LeaderboardScreen';
+import { LeaveBowlScreen } from './LeaveBowlScreen';
 import { ListRow } from './ListRow';
 import { MatchScreen } from './MatchScreen';
 import { MatchupScreen } from './MatchupScreen';
@@ -71,6 +72,7 @@ type Place =
       position: MatchPosition;
       back: Place;
     }
+  | { name: 'leave-bowl'; bracketId: string; back: BracketPlace }
   | { name: 'attendance'; startsOver: boolean }
   | {
       name: 'player' | 'starting-totals';
@@ -266,6 +268,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
           startRound={place.startRound}
           onOpenMatch={(position) => openMatch('match', position)}
           onPickSides={(position) => openMatch('pick-sides', position)}
+          onLeave={() =>
+            setPlace({ name: 'leave-bowl', bracketId: bracket.id, back: place })
+          }
           onDeleted={goBack}
           onBack={goBack}
         />
@@ -273,6 +278,17 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     }
     // It was deleted, perhaps on another phone, or the database refused it after it
     // was made here.
+    goBack();
+    return null;
+  }
+  if (place.name === 'leave-bowl') {
+    // Leaving out the round shows the one being played, which may be another now.
+    const goBack = () => setPlace({ ...place.back, startRound: undefined });
+    const bowl = group.brackets.find(({ id }) => id === place.bracketId);
+    if (bowl && !bowl.champion) {
+      return <LeaveBowlScreen session={session} bowl={bowl} onDone={goBack} onBack={goBack} />;
+    }
+    // It was finished or deleted, perhaps on another phone.
     goBack();
     return null;
   }
@@ -287,8 +303,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         if (match.matchup?.canPickSides) {
           return (
             <PickSidesScreen
-              // Starts over if a correction on another phone changes who plays.
-              key={`${teams.a.id} ${teams.b.id}`}
+              // Starts over if a correction on another phone changes who plays, or if
+              // someone who could be picked leaves.
+              key={`${teams.a.id} ${teams.b.id} ${match.matchup.available.length}`}
               session={session}
               bowl={bracket}
               position={position}
@@ -299,7 +316,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             />
           );
         }
-        // Another phone recorded a drive, so the sides can't change.
+        // Another phone recorded a drive, or a quarterback left, so the sides can't change.
         goBack();
         return null;
       }
@@ -313,9 +330,15 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             quarterbacks={teams}
             matchup={match.matchup}
             game={match.game}
+            forfeitWinner={match.forfeitWinner}
             onBack={goBack}
           />
         );
+      }
+      // A quarterback left before the first drive, so there is nothing to show.
+      if (match.forfeitWinner) {
+        goBack();
+        return null;
       }
       return (
         <MatchScreen

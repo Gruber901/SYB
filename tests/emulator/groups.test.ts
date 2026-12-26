@@ -910,7 +910,7 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
     { id: `${id}-${two}-${one}`, quarterbackIds: [two, one] },
     { id: `${id}-${one}-${one}`, quarterbackIds: [one, one] },
     { id: `${id}-${one}`, quarterbackIds: [one] },
-    { sides: { offense: [three], defense: [] } },
+    { sides: { offense: [], defense: [three] } },
     { sides: { offense: [three], defense: [three] } },
     { sides: { offense: [one], defense: [four] } },
     { sides: { offense: [three], defense: [four, 'five'] } },
@@ -926,6 +926,9 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
   ).rejects.toMatchObject(refused);
 
   await storage.write([matchup]);
+  // Once others have left the bowl, one player can be left over, or none.
+  await storage.write([{ ...matchup, sides: { offense: [three], defense: [] } }]);
+  await storage.write([{ ...matchup, sides: { offense: [], defense: [] } }]);
   await storage.write([
     { ...matchup, sides: { offense: [three, 'five'], defense: [four] } },
   ]);
@@ -1001,6 +1004,54 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
     storage.write([drive(2, { createdAt: later, updatedAt: later })]),
   ).rejects.toMatchObject(refused);
   await storage.write([drive(0, { quarterbackId: one })]);
+});
+
+test.concurrent('someone who leaves a bowl is added after those who left before', async () => {
+  const { storage } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  await untilGroup(member, ({ group }) => group.players.length > 1);
+  const id = await startBowl(member);
+  const teamsOf = (group: GroupView) => group.brackets[0]?.teams ?? [];
+  await untilGroup(creator, ({ group }) => teamsOf(group).length === 4);
+  const [one, two, three] = teamsOf(groupIn(creator)).map(({ players }) => players[0].id);
+  const leftCount = (group: GroupView) => teamsOf(group).filter((t) => t.hasLeft).length;
+  await creator.leaveBowl(id, one);
+  await untilGroup(member, ({ group }) => leftCount(group) === 1);
+  await member.leaveBowl(id, two);
+  await untilGroup(creator, ({ group }) => leftCount(group) === 2);
+  await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(member.getState()).toMatchObject({ wasChangeRefused: false });
+
+  const [bowl] = (await readGroup(storage, groupId)).brackets;
+  const [first, second] = bowl.departures!;
+  const third = { playerId: three, date: '2026-12-25' };
+  const byCreator = { updatedBy: await storage.signIn() };
+  const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID() };
+  delete teamBracket.bowl;
+  delete teamBracket.departures;
+  await storage.write([{ ...teamBracket, ...byCreator, updatedAt: teamBracket.createdAt }]);
+  const refused = { code: 'permission-denied' };
+  for (const departures of [
+    // A phone that didn't know of someone who left can't bring them back.
+    [first],
+    [first, third],
+    [second, first, third],
+    [first, second, { ...third, date: 'today' }],
+    [first, second, { ...third, more: 1 }],
+    [first, second, third, third],
+  ]) {
+    await expect(
+      storage.update(bowl, { ...byCreator, departures }),
+    ).rejects.toMatchObject(refused);
+  }
+  await expect(
+    storage.update(teamBracket, { ...byCreator, departures: [third] }),
+  ).rejects.toMatchObject(refused);
+  // Another phone marked the same person.
+  await storage.update(bowl, { ...byCreator, departures: [first, second] });
+  await storage.update(bowl, { ...byCreator, departures: [first, second, third] });
 });
 
 test.concurrent('two phones recording the same match end with one game', async () => {

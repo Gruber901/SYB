@@ -169,7 +169,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Group session:** the single entry point screens use. It accepts actions (such as "record game" or "change drive") and provides live views (such as leaderboard, bracket and current teams). Randomness, the current date and ID creation are passed in.
 - **Storage:** a small interface used by the group session, with a Firebase version for the real app and an in-memory version for tests. No screen talks to Firebase directly.
 - **Access rules:** Firestore security rules that decide who can read and write.
-- **Screens:** Groups, Players, Play, Teams, Record/edit game, Leaderboard, Player page, Brackets, Bracket, Pick sides, Matchup, History, Recently deleted, Invite, Join. The tabs are Play, Leaderboard, Brackets and History.
+- **Screens:** Groups, Players, Play, Teams, Record/edit game, Leaderboard, Player page, Brackets, Bracket, Leave a bowl, Pick sides, Matchup, History, Recently deleted, Invite, Join. The tabs are Play, Leaderboard, Brackets and History.
 
 ### Data
 - **Group:** name, creator.
@@ -177,22 +177,22 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Member:** group, anonymous sign-in ID, linked player.
 - **Invite:** group, current secret code. Resetting replaces the code.
 - **Current teams:** one per group, holding who showed up and the team assignments.
-- **Game:** group, calendar date, state (in progress, finished or forfeit), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
+- **Game:** group, calendar date, state (in progress or finished), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
 - **Matchup:** bracket, the two quarterbacks, who is on offense and defense, and who drives first if that was swapped. Kept apart from the game, which exists only once there is a result.
 - **Drive:** matchup, order, quarterback, touchdown or not, who caught it. An overtime try is a drive too, marked by its order: any after the first four. Deleted and restored with the matchup's game.
-- **Bracket:** group, name, type (team or Steve Young Bowl), the captain for every two quarterbacks who could meet (bowl only), state (setup, in progress or finished), finish date.
+- **Bracket:** group, name, type (team or Steve Young Bowl), the captain for every two quarterbacks who could meet (bowl only), who left and when, in order (bowl only), state (setup, in progress or finished), finish date.
 - **Bracket team:** bracket, name, position, players. In a bowl, each has exactly one player, the quarterback.
 - Every record has a unique ID, created and updated times, who last changed it, and a deleted marker.
 - A game's date is stored as a calendar date, so date filters give the same result on every phone. **(default)**
 
 ### One source of truth
-- A bracket result is a game. Bracket progress and the leaderboard are calculated from games and never stored separately.
+- A bracket result is a game. Bracket progress and the leaderboard are calculated from games, and in a bowl also from who left, and never stored separately.
 - A bracket game counts for progress only if its two sides are the teams that earlier results put in that match.
 - A bowl matchup's game follows its drives. If two phones without signal recorded them differently and they leave the matchup open, its game doesn't count. If they settle it, overtime tries after that don't count.
 - A bowl matchup is a game with one quarterback on each side, so the leaderboard needs no special case for receivers and defenders.
 
 ### Leaderboard
-- Only finished games count. In-progress, forfeited and deleted games do not.
+- Only finished games count. Matchups in progress, forfeits and deleted games do not.
 - Win percentage is (wins + half of ties) ÷ games played.
 - Order is by wins, then win percentage. Players equal on both share a rank, and the next rank is skipped, as in 1, 1, 3.
 - Players with no games in the chosen period are not listed. **(default)**
@@ -209,7 +209,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Order, teams and players lock at the first result, or in a bowl at the first drive.
 - Changing a result without changing who advances leaves later matches alone. Changing who advances lists the affected later matches and clears them on confirmation.
 - Deleting a bracket deletes its games. Restoring it restores the games deleted with it. **(default)**
-- A deleted bracket game can be restored only if its match is still unplayed and has the same two sides. **(default)**
+- A deleted bracket game can be restored only if its match is still unplayed and has the same two sides, and no later match was played because the other side went on by forfeit. **(default)**
 
 ### Steve Young Bowl
 - The captain is picked at random. The captain's quarterback turn comes first unless swapped before the first drive.
@@ -220,12 +220,17 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - A defensive touchdown is recorded as "No touchdown" for the drive.
 - Overtime touchdowns count in player touchdown totals.
 - If correcting a regulation drive settles the matchup, its overtime tries are removed after a warning. If it makes the matchup level, the matchup reopens for overtime. **(default)**
-- A forfeit advances the remaining quarterback and gives neither a win nor a loss.
+- A forfeit advances the remaining quarterback and gives neither a win nor a loss. It isn't stored: it follows from who left the bowl.
+- If both quarterbacks in a match have left, whoever left last goes on, since the other had already forfeited to them. So there is always a champion. **(default)**
+- Someone leaving doesn't lock the order. It still locks at the first drive. **(default)**
+- Someone who leaves can't come back into the bowl. A matchup with a drive keeps its sides. Sides picked for one without a drive are picked again if they include someone who left. **(default)**
+- With one other player left, that player is on offense for both quarterbacks. With none, the two quarterbacks play alone. **(default)**
+- A bowl whose final was forfeited finished on the last date someone played in it or left it. **(default)**
 
 ### Sharing and conflicts
 - The first join needs a connection. After that, recording works without signal and syncs on reconnect.
 - Creating a group, and deleting a player or a group, need a connection and are never sent later. A late delete could remove a player someone had since joined as.
-- When two people change the same thing, the last change to reach the database wins.
+- When two people change the same thing, the last change to reach the database wins. The exception is who left a bowl: a phone without signal that didn't know of someone who left before is refused, and says so, and its change has to be made again. **(default)**
 - A bracket match and each drive have predictable IDs, so two phones recording the same one update a single record.
 - Changes that belong together are written as one batch, because Firestore batches work offline and its transactions do not.
 - Any member can edit anything in the group and reset the invite. Only the creator can remove a member's access or delete the group.

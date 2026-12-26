@@ -72,6 +72,11 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
         </View>
         <View>
           <Text style={shared.heading}>Offense</Text>
+          {available.length === 0 && (
+            <Text style={shared.body}>
+              Everyone else has left, so the two quarterbacks play alone.
+            </Text>
+          )}
           {available.map((player) => {
             const isPicked = picked.includes(player);
             return (
@@ -95,7 +100,7 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
       <Text role="status" style={shared.body}>
         {left > 0
           ? `Tap ${left}${picked.length > 0 ? ' more' : ''} for the offense. The rest go to defense.`
-          : `Defense: ${defense.map(({ name }) => name).join(', ')}`}
+          : `Defense: ${defense.map(({ name }) => name).join(', ') || 'nobody'}`}
       </Text>
       <SavingProblem saving={saving} failure="The sides weren’t saved." />
       <ButtonPair

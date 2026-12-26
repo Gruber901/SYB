@@ -301,7 +301,32 @@ service cloud.firestore {
             || (isChangeTo(['teams'])
               && request.resource.data.deleted == false
               && hasValidTeams()
-              && request.resource.data.teams.size() == resource.data.teams.size()));
+              && request.resource.data.teams.size() == resource.data.teams.size())
+            || (isChangeTo(['departures'])
+              && request.resource.data.deleted == false
+              && 'bowl' in resource.data
+              && addsDeparture()));
+
+        // One player at a time, after those who left before, since the order decides who
+        // goes on. A phone that didn't know of them is refused, so it can't undo them,
+        // unless it adds the same player on the same date.
+        // That the player is in the bowl is checked in the group session.
+        function addsDeparture() {
+          let before = resource.data.get('departures', []);
+          let after = request.resource.data.departures;
+          return after == before
+            || (after is list
+              && after.size() == before.size() + 1
+              && (before.size() == 0 || after[0:before.size()] == before)
+              && isDeparture(after[before.size()]));
+        }
+
+        function isDeparture(departure) {
+          return departure.keys().hasOnly(['playerId', 'date'])
+            && departure.playerId is string
+            && departure.date is string
+            && departure.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+        }
 
         // Keep the sizes in step with MIN_BRACKET_TEAMS and MAX_BRACKET_TEAMS in
         // bracket.ts.
@@ -361,13 +386,13 @@ service cloud.firestore {
             && 'bowl' in get(/databases/$(database)/documents/groups/$(groupId)/brackets/$(matchup.bracketId)).data;
         }
 
-        // Nobody is listed twice, and offense has as many as defense or one more.
+        // Nobody is listed twice, and offense has as many as defense or one more. Once
+        // enough people have left the bowl, either can be empty.
         function hasValidPlayers() {
           let sides = request.resource.data.sides;
           return sides.keys().hasOnly(['offense', 'defense'])
             && sides.offense is list
             && sides.defense is list
-            && sides.defense.size() > 0
             && sides.offense.size() >= sides.defense.size()
             && sides.offense.size() <= sides.defense.size() + 1
             && sides.offense.concat(sides.defense).concat(request.resource.data.quarterbackIds).toSet().size()

@@ -32,6 +32,8 @@ type BracketScreenProps = {
   onOpenMatch: (position: MatchPosition) => void;
   /** Opens a match in a bowl to pick its sides. */
   onPickSides: (position: MatchPosition) => void;
+  /** Opens the list of who can leave a bowl. */
+  onLeave: () => void;
   /** Called once the bracket is deleted. */
   onDeleted: () => void;
   onBack: () => void;
@@ -44,7 +46,7 @@ type BracketScreenProps = {
  */
 export function BracketScreen(props: BracketScreenProps) {
   const { session, bracket, startRound, onOpenMatch, onPickSides } = props;
-  const { onDeleted, onBack } = props;
+  const { onLeave, onDeleted, onBack } = props;
   const { isBowl, rounds, teams, champion, finishedOn, canReorder, gameCount } = bracket;
   const [round, setRound] = useState(() => startRound ?? findCurrentRound(rounds));
   const [isReordering, setIsReordering] = useState(false);
@@ -106,7 +108,7 @@ export function BracketScreen(props: BracketScreenProps) {
   }
 
   function side(match: BracketMatchView, position: MatchPosition, key: SideKey) {
-    const { sides, isBye, game } = match;
+    const { sides, isBye, game, forfeitWinner } = match;
     const team = sides[key];
     if (!team) {
       const earlier = nameMatch(previousPosition(position, key), rounds.length);
@@ -135,7 +137,11 @@ export function BracketScreen(props: BracketScreenProps) {
           {!isReordering && match.matchup?.captain === key && (
             <Text style={shared.body}>Captain</Text>
           )}
+          {team.hasLeft && (
+            <Text style={[shared.body, isMoving && styles.chosenText]}>Left the bowl</Text>
+          )}
         </View>
+        {forfeitWinner === key && <Text style={shared.heading}>✓ Goes on</Text>}
         {game && (
           <Text style={hasWon ? shared.heading : shared.body}>
             {[hasWon ? '✓ Won' : '', game.score?.[key] ?? ''].join(' ').trim()}
@@ -202,7 +208,7 @@ export function BracketScreen(props: BracketScreenProps) {
                   matchup={match.matchup}
                   name={name}
                   quarterbacks={match.sides}
-                  isOver={match.game !== undefined}
+                  isOver={isDecided(match)}
                   disabled={saving.isSaving}
                   onPick={() => onPickSides(position)}
                   onOpen={() => onOpenMatch(position)}
@@ -222,6 +228,14 @@ export function BracketScreen(props: BracketScreenProps) {
             </View>
           );
         })}
+        {!isReordering && isBowl && !champion && (
+          <Button
+            label="Someone has to leave"
+            look="plain"
+            disabled={saving.isSaving || deleting.isSaving}
+            onPress={onLeave}
+          />
+        )}
         {!isReordering && (
           <ButtonWithWarning
             label="Delete bracket"
@@ -326,8 +340,14 @@ function Matchup(props: MatchupProps) {
 }
 
 /** Whether tapping a team can say that it won, which it can't in a bowl. */
-function isPlayable({ sides, game, matchup }: BracketMatchView): boolean {
-  return sides.a !== undefined && sides.b !== undefined && !game && !matchup;
+function isPlayable(match: BracketMatchView): boolean {
+  const { sides, matchup } = match;
+  return sides.a !== undefined && sides.b !== undefined && !isDecided(match) && !matchup;
+}
+
+/** Whether a match has a result, or was forfeited. */
+function isDecided({ game, forfeitWinner }: BracketMatchView): boolean {
+  return game !== undefined || forfeitWinner !== undefined;
 }
 
 /** Whether it is a match in a bowl that is ready for its sides to be picked. */
@@ -338,7 +358,7 @@ function needsSides({ matchup }: BracketMatchView): boolean {
 /** The first round with a match left to play, or the final once all are played. */
 function findCurrentRound(rounds: BracketMatchView[][]): number {
   const current = rounds.findIndex((matches) =>
-    matches.some(({ isBye, game }) => !isBye && !game),
+    matches.some((match) => !match.isBye && !isDecided(match)),
   );
   return current === -1 ? rounds.length - 1 : current;
 }
