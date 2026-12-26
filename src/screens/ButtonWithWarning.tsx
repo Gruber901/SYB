@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
 
 import { Button } from './Button';
-import { shared } from './style';
+import { Warning } from './Warning';
 
 type ButtonWithWarningProps = {
   label: string;
@@ -28,17 +27,13 @@ export function ButtonWithWarning(props: ButtonWithWarningProps) {
     );
   }
   return (
-    <View style={{ gap: 12 }}>
-      <Text role="alert" style={shared.problem}>
-        {warning}
-      </Text>
-      <Button label={confirmLabel} look="danger" disabled={disabled} onPress={onConfirm} />
-      <Button
-        label="Cancel"
-        look="plain"
-        disabled={disabled}
-        onPress={() => setIsAsking(false)}
-      />
-    </View>
+    <Warning
+      warning={warning}
+      confirmLabel={confirmLabel}
+      canConfirm={!disabled}
+      canCancel={!disabled}
+      onConfirm={onConfirm}
+      onCancel={() => setIsAsking(false)}
+    />
   );
 }

@@ -64,6 +64,24 @@ export function nextPosition({ round, slot }: MatchPosition): MatchPosition {
   return { round: round + 1, slot: Math.floor(slot / 2) };
 }
 
+/**
+ * The games of the later matches that were played because of who won the one at
+ * `position`, the next one first.
+ */
+export function listLaterGames<Team, Game>(
+  rounds: BracketMatch<Team, Game>[][],
+  position: MatchPosition,
+): Game[] {
+  const next = nextPosition(position);
+  const game = rounds[next.round]?.[next.slot].game;
+  // Nothing after an unplayed match can have been played.
+  return game === undefined ? [] : [game, ...listLaterGames(rounds, next)];
+}
+
+export function isSamePosition(one: MatchPosition, other: MatchPosition): boolean {
+  return one.round === other.round && one.slot === other.slot;
+}
+
 /** The match whose winner becomes the given side of the one at `position`. */
 export function previousPosition(
   { round, slot }: MatchPosition,

@@ -6,7 +6,8 @@ import {
   type MatchPosition,
   MAX_BRACKET_TEAMS,
   MIN_BRACKET_TEAMS,
-  nextPosition,
+  isSamePosition,
+  listLaterGames,
   previousPosition,
 } from '../rules/bracket';
 import {
@@ -122,10 +123,11 @@ export type GameView = {
     roundCount: number;
   };
   /**
-   * Whether its winner has played a later match in the bracket. It then can't be
-   * deleted, and who won can't change.
+   * The later matches in its bracket that were played because of who won it, the
+   * next one first. They are cleared if another side turns out to have won. While
+   * there are any, the game can't be deleted.
    */
-  isSettled: boolean;
+  laterMatches: MatchPosition[];
 };
 
 export type BracketTeamView = {
@@ -339,7 +341,7 @@ export type GroupSession = {
   editGame(gameId: string, changes: GameChanges): Promise<void>;
   /**
    * Moves a game to the deleted games, so that it stops counting. A bracket match is
-   * then unplayed again. Refused if the game's `isSettled` is true.
+   * then unplayed again. Refused while the game has `laterMatches`.
    */
   deleteGame(gameId: string): Promise<void>;
   /** Returns a deleted game to the games, with everything as it was. */
@@ -357,13 +359,17 @@ export type GroupSession = {
   /**
    * Saves who won a bracket match as a game, and the winner advances. For a match
    * already played, corrects its game. Refused for a bye, until both teams are known,
-   * if the score says otherwise, and for another winner if the game's `isSettled` is
-   * true.
+   * and if the score says otherwise.
+   *
+   * Correcting who won also deletes the games of the game's `laterMatches`. Refused
+   * unless all of those are in `matchesToClear`, the ones the person agreed to, since
+   * another phone may just have recorded one more.
    */
   recordMatch(
     bracketId: string,
     position: MatchPosition,
     result: MatchResult,
+    matchesToClear?: MatchPosition[],
   ): Promise<void>;
   /** Makes the group's invite link, unless it already has one. */
   createInvite(): Promise<void>;
@@ -581,6 +587,21 @@ export function createGroupSession({
   async function change<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
     const userId = await storage.signIn();
     await untilShown(storage.update(record, { ...changes, ...changedBy(userId) }));
+  }
+
+  /** Like `change`, for several games: either all of them change or none do. */
+  async function changeGames(
+    updates: { record: GameRecord; changes: RecordChanges<GameRecord> }[],
+  ) {
+    const changed = changedBy(await storage.signIn());
+    await untilShown(
+      storage.updateTogether(
+        updates.map(({ record, changes }) => ({
+          record,
+          changes: { ...changes, ...changed },
+        })),
+      ),
+    );
   }
 
   /**
@@ -1011,7 +1032,7 @@ export function createGroupSession({
       const game = requireGame(gameId);
       const { brackets, games } = requireOpenGroup();
       const bracket = brackets.find(({ id }) => id === game.bracketMatch?.bracketId);
-      if (bracket && isSettled(game, arrangeBracket(bracket, games))) {
+      if (bracket && listGamesAfter(game, arrangeBracket(bracket, games)).length > 0) {
         throw new Error('A later match in the bracket has been played');
       }
       await change(game, { deleted: true });
@@ -1067,7 +1088,7 @@ export function createGroupSession({
       });
     },
 
-    async recordMatch(bracketId, { round, slot }, { date, ...result }) {
+    async recordMatch(bracketId, { round, slot }, { date, ...result }, matchesToClear = []) {
       const { group, games } = requireOpenGroup();
       const rounds = arrangeBracket(requireBracket(bracketId), games);
       const match = rounds[round]?.[slot];
@@ -1081,12 +1102,24 @@ export function createGroupSession({
       const sides = { a: a.playerIds, b: b.playerIds };
       const { game } = match;
       if (game) {
-        if (result.winner !== game.result && isSettled(game, rounds)) {
-          throw new Error('A later match in the bracket has been played');
-        }
+        const toClear = result.winner === game.result ? [] : listGamesAfter(game, rounds);
+        const isAgreed = toClear
+          .map(positionOf)
+          .every((later) =>
+            matchesToClear.some((agreed) => isSamePosition(agreed, later)),
+          );
+        if (!isAgreed) throw new Error('Later matches would be cleared');
         // With its sides, so that this can't decide a match that is between other
         // teams by the time it arrives.
-        return change(game, { ...fields, sides });
+        return changeGames([
+          { record: game, changes: { ...fields, sides } },
+          // Also with their sides, so that the database refuses all of this if one was
+          // played again by other teams meanwhile.
+          ...toClear.map((record) => ({
+            record,
+            changes: { deleted: true, sides: record.sides },
+          })),
+        ]);
       }
       const userId = await storage.signIn();
       await untilShown(
@@ -1329,25 +1362,28 @@ function arrangeBracket(
   return arrangeRounds(teams, ({ round, slot }, { a, b }) =>
     played.find(
       ({ bracketMatch, sides }) =>
-        bracketMatch?.round === round &&
-        bracketMatch.slot === slot &&
+        bracketMatch !== undefined &&
+        isSamePosition(bracketMatch, { round, slot }) &&
         areSameSides(sides, { a: a.playerIds, b: b.playerIds }),
     ),
   );
 }
 
-/** Whether the winner of a game has played a later match in its bracket. */
-function isSettled(
+/** The games of the later matches in its bracket that depend on who won the given one. */
+function listGamesAfter(
   game: GameRecord,
   rounds: BracketMatch<BracketTeam, GameRecord>[][],
-): boolean {
-  if (!game.bracketMatch) return false;
+): GameRecord[] {
+  if (!game.bracketMatch) return [];
   const { round, slot } = game.bracketMatch;
-  const next = nextPosition({ round, slot });
-  return (
-    rounds[round]?.[slot]?.game === game &&
-    rounds[next.round]?.[next.slot].game !== undefined
-  );
+  // It decides nothing if an earlier result changed who plays in its match.
+  if (rounds[round]?.[slot]?.game !== game) return [];
+  return listLaterGames(rounds, { round, slot });
+}
+
+function positionOf({ bracketMatch }: GameRecord): MatchPosition {
+  if (!bracketMatch) throw new Error('The game is not in a bracket');
+  return { round: bracketMatch.round, slot: bracketMatch.slot };
 }
 
 function canReorder({ id }: BracketRecord, games: GameRecord[]): boolean {
@@ -1384,7 +1420,9 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
           bracketName: inBracket.bracket.name,
           roundCount: inBracket.rounds.length,
         },
-      isSettled: inBracket !== undefined && isSettled(game, inBracket.rounds),
+      laterMatches: inBracket
+        ? listGamesAfter(game, inBracket.rounds).map(positionOf)
+        : [],
     };
   };
   const viewTeam = ({ id, name, playerIds }: BracketTeam): BracketTeamView => ({

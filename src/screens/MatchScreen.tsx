@@ -23,6 +23,7 @@ import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
+import { Warning } from './Warning';
 
 type MatchScreenProps = {
   session: GroupSession;
@@ -49,6 +50,7 @@ export function MatchScreen(props: MatchScreenProps) {
   const [tapped, setTapped] = useState(opened.winner);
   const [points, setPoints] = useState(opened.points);
   const [date, setDate] = useState(opened.date);
+  const [isAsking, setIsAsking] = useState(false);
   const saving = useSaving();
 
   const hasPoints = points.a !== '' || points.b !== '';
@@ -57,7 +59,7 @@ export function MatchScreen(props: MatchScreenProps) {
   const isLevel = scoreResult === 'tie';
   // A score that isn't level decides by itself.
   const winner = scoreResult && scoreResult !== 'tie' ? scoreResult : tapped;
-  const isSettled = game?.isSettled ?? false;
+  const laterMatches = game?.laterMatches ?? [];
 
   const missing = describeMissing();
   const isResultChanged =
@@ -65,6 +67,9 @@ export function MatchScreen(props: MatchScreenProps) {
     points.a !== opened.points.a ||
     points.b !== opened.points.b;
   const isDateChanged = date !== opened.date;
+  // What the warning lists, since nothing else may be cleared.
+  const matchesToClear = isResultChanged && winner !== game?.result ? laterMatches : [];
+  const needsWarning = winner !== undefined && matchesToClear.length > 0;
   const canSave =
     !saving.isSaving &&
     missing === undefined &&
@@ -78,9 +83,6 @@ export function MatchScreen(props: MatchScreenProps) {
     }
     if (hasPoints && !score) return 'Enter both scores, or neither.';
     if (!winner) return isLevel ? 'The score is level. Tap who won.' : 'Tap who won.';
-    if (game && isSettled && winner !== game.result) {
-      return 'The next match has been played, so who won this one can’t change.';
-    }
     if (date === '') return 'Choose the date.';
     return undefined;
   }
@@ -91,13 +93,27 @@ export function MatchScreen(props: MatchScreenProps) {
       // Only what was changed here, so that the rest stays as another phone left it.
       game && !isResultChanged
         ? session.editGame(game.id, { date })
-        : session.recordMatch(bracket.id, position, {
-            winner,
-            score,
-            date: game && !isDateChanged ? undefined : date,
-          }),
+        : session.recordMatch(
+            bracket.id,
+            position,
+            { winner, score, date: game && !isDateChanged ? undefined : date },
+            matchesToClear,
+          ),
     );
     if (isSaved) onDone();
+  }
+
+  function describeClearing(winningSide: SideKey): string {
+    const matches = matchesToClear.map((later) => {
+      const { sides } = bracket.rounds[later.round][later.slot];
+      const name = nameMatch(later, bracket.rounds.length);
+      return `• ${name}: ${sides.a!.name} against ${sides.b!.name}`;
+    });
+    return [
+      `${teams[winningSide].name} will go on instead, so these results will be cleared:`,
+      ...matches,
+      'They stop counting for everyone, and the matches can be played again.',
+    ].join('\n');
   }
 
   async function deleteResult({ id }: GameView) {
@@ -109,7 +125,7 @@ export function MatchScreen(props: MatchScreenProps) {
       <Choice
         label={teams[side].name}
         isChosen={winner === side}
-        disabled={isSettled || (hasPoints && !isLevel)}
+        disabled={hasPoints && !isLevel}
         onPress={() => setTapped(side)}
       />
     </View>
@@ -154,7 +170,7 @@ export function MatchScreen(props: MatchScreenProps) {
           </View>
         </View>
         <DateField label="Date" value={date} onChange={setDate} />
-        {game && !isSettled && (
+        {game && laterMatches.length === 0 && (
           <ButtonWithWarning
             label="Delete result"
             warning="Delete this result? It stops counting for everyone, and the match can be played again."
@@ -177,16 +193,27 @@ export function MatchScreen(props: MatchScreenProps) {
         {missing}
       </Text>
       <SavingProblem saving={saving} failure="The result wasn’t saved." />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save'}
-            disabled={!canSave}
-            onPress={save}
-          />
-        }
-      />
+      {isAsking && needsWarning ? (
+        <Warning
+          warning={describeClearing(winner)}
+          confirmLabel="Yes, change who won"
+          canConfirm={canSave}
+          canCancel={!saving.isSaving}
+          onConfirm={save}
+          onCancel={() => setIsAsking(false)}
+        />
+      ) : (
+        <ButtonPair
+          left={<Button label="Back" look="plain" onPress={onBack} />}
+          right={
+            <Button
+              label={saving.isSaving ? 'Saving…' : 'Save'}
+              disabled={!canSave}
+              onPress={needsWarning ? () => setIsAsking(true) : save}
+            />
+          }
+        />
+      )}
     </View>
   );
 }

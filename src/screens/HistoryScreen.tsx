@@ -64,7 +64,7 @@ export function HistoryScreen(props: HistoryScreenProps) {
               onPress={() => onOpen(game)}
               // Not asked again, since it takes a swipe and a tap and can be undone.
               onDelete={
-                game.isSettled
+                game.laterMatches.length > 0
                   ? undefined
                   : () => saving.save(() => session.deleteGame(game.id))
               }

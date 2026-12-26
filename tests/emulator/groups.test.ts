@@ -839,6 +839,55 @@ test.concurrent('two phones recording the same match end with one game', async (
     ({ group }) => group.finishedBrackets.length === 1,
   );
   expect(finishedBrackets[0].champion).toEqual(finishedBrackets[0].teams[0]);
+
+  // Correcting who won the semifinal clears the final along with it.
+  await creator.recordMatch(id, semifinal, { winner: 'b' }, [final]);
+  const { deletedGames, brackets } = await untilGroup(
+    member,
+    ({ group }) => group.deletedGames.length === 1,
+  );
+  expect(deletedGames).toMatchObject([{ bracketMatch: final }]);
+  expect(brackets[0].rounds[0][1].game?.result).toBe('b');
+  expect(brackets[0].champion).toBeUndefined();
+  await untilGroup(creator, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(creator.getState()).toMatchObject({ wasChangeRefused: false });
+});
+
+test.concurrent('a late correction can’t clear a match that was played again', async () => {
+  const { storage, firestore } = connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const creator = openSession(storage);
+  const { session: member } = await connectMember(storage, groupId);
+  const pat = await member.addPlayer('Pat');
+  const { players } = await untilGroup(member, ({ group }) =>
+    group.players.some(({ id }) => id === pat),
+  );
+  const id = await member.createBracket({
+    name: 'Christmas Cup',
+    teams: players.map((player) => ({ name: player.name, playerIds: [player.id] })),
+  });
+  const semifinal = { round: 0, slot: 1 };
+  const final = { round: 1, slot: 0 };
+  await member.recordMatch(id, semifinal, { winner: 'a' });
+  await member.recordMatch(id, final, { winner: 'a' });
+  await untilGroup(creator, ({ group }) => group.finishedBrackets.length === 1);
+
+  // Without signal, the creator doesn't see that the member corrects it first, and
+  // that the final is played again.
+  await disableNetwork(firestore);
+  await creator.recordMatch(id, semifinal, { winner: 'b' }, [final]);
+  await member.recordMatch(id, semifinal, { winner: 'b' }, [final]);
+  await member.recordMatch(id, final, { winner: 'b' });
+  await untilGroup(member, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  await enableNetwork(firestore);
+
+  // The creator is told that the correction was refused, and sees the new final.
+  await untilGroup(creator, ({ wasChangeRefused }) => wasChangeRefused);
+  const { finishedBrackets } = await untilGroup(
+    creator,
+    ({ group }) => group.finishedBrackets[0]?.rounds[1][0].game?.result === 'b',
+  );
+  expect(finishedBrackets[0].rounds[0][1].game?.result).toBe('b');
 });
 
 test.concurrent('the access rules refuse match games that would break a bracket', async () => {
