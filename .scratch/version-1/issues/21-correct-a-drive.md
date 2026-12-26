@@ -28,3 +28,7 @@
 - Drives of a forfeited matchup can be corrected too. If that settles it, the result counts instead of the forfeit.
 - A correction made without signal is refused if the matchup's result was deleted meanwhile, and the phone says so.
 - Known gap: if two phones correct different drives of a matchup, one without signal, the drives can end up deciding it without a result. The matchup then offers "End matchup", and nobody goes on until someone taps it.
+
+**2026-12-26: published**
+
+- Live at https://sybowl-650fe.web.app, with the new access rules. The published files were checked to be the ones built here, and the first page opens, but no drive was corrected there. Nothing has been tried on a real phone.
