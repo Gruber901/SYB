@@ -31,3 +31,7 @@
 - Known gap: sideways, Teams, a matchup and a new bracket are taller than the screen, so the whole page scrolls to reach the main button, and Back scrolls away with it.
 - For ticket 03: "Reshuffle" has a row to itself since Back left, so fewer players fit on Play until it is redesigned.
 - For ticket 06: while correcting a drive, "Cancel" is still under the save button, which isn't in the shared main button's place.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

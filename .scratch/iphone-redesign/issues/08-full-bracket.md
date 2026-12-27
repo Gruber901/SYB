@@ -33,3 +33,7 @@
   - The tabs are hidden only when the window is wider than it is tall and under 500 tall, so they stay on a computer.
 - Known gap: the names of the rounds scroll away with the page when there are more than eight teams.
 - For other tickets: `<Page isWide>` uses the whole width, and `shared.titleRow` with `shared.besideButton` puts a button beside a title. In `GroupScreen.tsx`, the bracket's place has `start` (a match) in place of `startRound`, and `isFull`.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

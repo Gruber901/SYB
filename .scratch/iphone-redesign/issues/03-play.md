@@ -31,3 +31,7 @@
 - For ticket 04: `TeamBlock` takes a team's `number` and `players`. With `onPress`, the whole block is one button with a near-black outline. Without `onPress` or `playerButtons`, it is only shown. It has no chosen state yet: add one for the winner, with a word or mark besides color. Put blocks in a `<View style={shared.grid}>`, which has two equal columns.
 - For ticket 04: Play's button says "Record game", but the page it opens still says "New game", and the line after saving is unchanged.
 - For ticket 10: `AttendanceList` is now a grid of `Choice` buttons with a count and "Clear all". `TeamCount` is used only on "Who showed up?".
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

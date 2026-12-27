@@ -33,3 +33,7 @@
 - Known gap: long names without a space to break at are split within a word in the two columns.
 - Known gap: at 667 x 375, the warning for leaving a bowl is taller than the screen, so the whole page scrolls to reach "Cancel".
 - For other tickets: `PlayerChoices` is the two columns of players to tap, and `AttendanceList` uses it too.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

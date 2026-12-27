@@ -24,3 +24,7 @@
 - Decided, since the spec didn't say: History opens on Games. Coming back from a finished bracket shows finished brackets again, and tapping the History tab starts at Games.
 - "Recently deleted" is after the last row under both headings, so it scrolls with the list. It is still left out when nothing is deleted.
 - In Recently deleted, "Restore" is now beside each item. Games keep their date there, since they are in the order they were deleted.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

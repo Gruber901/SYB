@@ -30,3 +30,7 @@
 - Known gap: the app doesn't follow the iPhone's own text size setting, since sizes are in fixed points. It does follow the browser's zoom.
 - For ticket 02: a main button is 60 tall and "Back" beside it 48, so they look uneven until Back moves.
 - For ticket 05: `colors.you` is ready, but your row isn't highlighted yet.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

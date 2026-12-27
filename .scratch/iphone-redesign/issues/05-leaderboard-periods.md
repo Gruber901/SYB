@@ -25,3 +25,7 @@
 - Decided, since the spec didn't say: the dates read "Sun, Dec 20, 2026 to today", and "All games and starting totals" for all time. The choices stay at the bottom, above the tabs. Your row is cyan and says "(you)". Losses, ties, win percentage and games played are now 15 points, so that wins stand out and fit.
 - The leaderboard and starting totals parts of the version 1 spec are updated. "Starting totals" now says they count only in "All time".
 - If the leaderboard is left open past midnight, it shows the new day from the next tap or change, not at midnight itself.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

@@ -32,3 +32,7 @@
 - For ticket 06: `Foldout` is one line that opens, for earlier drives. `DateFoldout` is the date on such a line. `MatchupScreen` still uses `DateField`.
 - For ticket 09: the button on History still says "New game". The spec's name is "Record game". "✓ Game saved" shows at the top of History after recording or editing.
 - `TeamChoice` is a whole team to tap, with a chosen state. It is separate from `TeamBlock`, whose rows are taller because players are tapped there.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

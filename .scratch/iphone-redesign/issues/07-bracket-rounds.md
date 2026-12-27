@@ -28,3 +28,7 @@
   - "More" is at the end of the page and opens in place.
   - The list of brackets says "Bowl, 7 players", since "Steve Young Bowl" didn't fit on a line.
 - For ticket 08: `bracket.playing` is the position of the matchup being played, and is missing when there is none. The bracket's name is in a row of its own in `BracketScreen.tsx` (`styles.header`), where the button goes beside it. The rounds are chosen with `<Choice isCompact>`, and four of them just fit at 375.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

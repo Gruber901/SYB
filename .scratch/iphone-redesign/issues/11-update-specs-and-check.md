@@ -52,3 +52,7 @@
 - Noticed and left:
   - On a new bracket, tapping "Teams" while it is already chosen opens the bowl, and the other way around.
   - If a matchup is deleted on another phone after someone on its offense left, its open page shows only the score. Back leads to "Pick sides".
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.

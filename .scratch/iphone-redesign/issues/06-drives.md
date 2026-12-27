@@ -29,3 +29,7 @@
 - Back and the main button now stay in view sideways, which closes ticket 02's gap for matchups.
 - Known gap: on a 375 x 667 phone with 16 players, some catchers have to be scrolled to.
 - For ticket 07: `MatchupSides` didn't change.
+
+**2026-12-27: published**
+
+- Live at https://sybowl-650fe.web.app, after the owner tried the same build at a temporary address and said it looks good. The published files were checked to be the ones built here. The access rules did not change. What the owner tried, and on which phone, was not reported.
