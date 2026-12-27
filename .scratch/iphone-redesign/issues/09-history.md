@@ -20,8 +20,7 @@
 - Checked against local emulators in a desktop browser at 390 x 844, 375 x 667 and 667 x 375: games entered out of order on four days, a tie, scores, long names, bracket matches, a finished bracket, both headings while empty, opening a game and a bracket and coming back, deleting games and a bracket, and restoring them. Nothing went past the edge. Nothing has been tried on a real phone.
 - Deleting was checked by pressing the delete button from a script, not by swiping. The swipe itself didn't change.
 - No tests were added, since only screens changed. The access rules didn't change.
+- Not opened since merging ticket 04, which changed the message on History to "✓ Game saved". The tests and typecheck pass on the merge.
 - Decided, since the spec didn't say: History opens on Games. Coming back from a finished bracket shows finished brackets again, and tapping the History tab starts at Games.
 - "Recently deleted" is after the last row under both headings, so it scrolls with the list. It is still left out when nothing is deleted.
 - In Recently deleted, "Restore" is now beside each item. Games keep their date there, since they are in the order they were deleted.
-- For ticket 04: the message after recording a game is unchanged ("The game was saved."), and is still passed to `HistoryScreen` as `isGameSaved`.
-- For ticket 04: on "New game", the title and "Save" are still the old names, since only the button on History changed here.
