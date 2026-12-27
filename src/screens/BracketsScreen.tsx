@@ -27,7 +27,7 @@ export function BracketsScreen({ brackets, onOpen, onCreate }: BracketsScreenPro
                 champion
                   ? `Won by ${champion.players.map((player) => player.name).join(', ')}`
                   : isBowl
-                    ? `Steve Young Bowl, ${teams.length} players`
+                    ? `Bowl, ${teams.length} players`
                     : `${teams.length} teams`
               }
               onPress={() => onOpen(id)}

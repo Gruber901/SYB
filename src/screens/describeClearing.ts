@@ -16,7 +16,7 @@ export function describeClearing(
 ): string {
   const matches = cleared.map((later) => {
     const { sides } = rounds[later.round][later.slot];
-    return `• ${nameMatch(later, rounds.length)}: ${sides.a!.name} against ${sides.b!.name}`;
+    return `• ${nameMatch(later, rounds.length)}: ${sides.a!.name} VS ${sides.b!.name}`;
   });
   return [
     intro,

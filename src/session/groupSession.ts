@@ -266,6 +266,11 @@ export type BracketView = {
    * neighbouring matches meet in the next round.
    */
   rounds: BracketMatchView[][];
+  /**
+   * The matchup being played: the first with a drive but no result or forfeit. Always
+   * missing between teams, since only their results are recorded.
+   */
+  playing?: MatchPosition;
   /** Missing until the final is played or forfeited. */
   champion?: BracketTeamView;
   /**
@@ -2110,6 +2115,13 @@ function listCountedDrives(data: GroupData): DriveRecord[] {
     );
 }
 
+function findPlaying(rounds: BracketMatchView[][]): MatchPosition | undefined {
+  return rounds
+    .flatMap((matches, round) => matches.map((match, slot) => ({ match, round, slot })))
+    .filter(({ match }) => !match.game && !match.forfeitWinner && match.matchup?.drives.length)
+    .map(({ round, slot }) => ({ round, slot }))[0];
+}
+
 /**
  * What has happened in a match of a bowl, once both quarterbacks are known. Nothing has
  * if it was forfeited before its first drive.
@@ -2289,6 +2301,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       isBowl,
       teams: bracket.teams.map((team) => viewTeam(team, bracket)),
       rounds,
+      playing: findPlaying(rounds),
       champion,
       finishedOn: champion && (final.game?.date ?? findLastDate(bracket, games)),
       canReorder: canReorder(bracket, data),
