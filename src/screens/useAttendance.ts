@@ -8,6 +8,7 @@ export type Attendance = {
   /** Those chosen who are still on the active list. */
   present: PlayerView[];
   toggle(playerId: string): void;
+  clear(): void;
   newName: string;
   setNewName(name: string): void;
   adding: Saving;
@@ -36,6 +37,7 @@ export function useAttendance(
         return next;
       });
     },
+    clear: () => setChosenIds(new Set()),
     newName: name,
     setNewName: setName,
     adding: saving,

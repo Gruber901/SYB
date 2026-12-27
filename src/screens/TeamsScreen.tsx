@@ -1,29 +1,31 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import {
-  type CurrentTeamsView,
-  type GroupSession,
-  MIN_TEAMS,
-  type Sides,
-  type TeamView,
+import type {
+  BracketView,
+  CurrentTeamsView,
+  GroupSession,
+  Sides,
+  TeamView,
 } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
-import { ListRow } from './ListRow';
+import { Missing } from './Missing';
+import { OpenBracketLine } from './OpenBracketLine';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
-import { colors, shared, targets, teamColor } from './style';
-import { TeamCount } from './TeamCount';
+import { shared } from './style';
+import { TeamBlock } from './TeamBlock';
 import { useSaving } from './useSaving';
 
 type TeamsScreenProps = {
   session: GroupSession;
   currentTeams: CurrentTeamsView;
+  brackets: BracketView[];
   /** Whether to say that a game was just saved, so that it isn't recorded twice. */
   isGameSaved: boolean;
   onChoosePlayers: () => void;
-  onStartOver: () => void;
+  onOpenBracket: (bracketId: string) => void;
   /** Starts a game between two teams. */
   onPlay: (teams: Sides<TeamView>) => void;
   /** Asks which teams played, when there are more than two. */
@@ -31,14 +33,18 @@ type TeamsScreenProps = {
   groupLink: PageLink;
 };
 
-/** Shows the current teams. Tapping a player and then a team moves the player. */
+/**
+ * Play, once there are teams. With two, tapping a player moves them to the other. With
+ * more, a team has to be tapped after the player.
+ */
 export function TeamsScreen(props: TeamsScreenProps) {
   const {
     session,
     currentTeams,
+    brackets,
     isGameSaved,
     onChoosePlayers,
-    onStartOver,
+    onOpenBracket,
     onPlay,
     onPickTeams,
     groupLink,
@@ -46,20 +52,21 @@ export function TeamsScreen(props: TeamsScreenProps) {
   const { teams, playable, canReshuffle } = currentTeams;
   const [movingId, setMovingId] = useState<string>();
   const saving = useSaving();
-  const everyone = teams.flatMap(({ players }) => players);
+  const isTwoTeams = teams.length === 2;
   // Missing if another phone has since taken the player off the teams.
-  const moving = everyone.find(({ id }) => id === movingId);
+  const moving = teams
+    .flatMap(({ players }) => players)
+    .find(({ id }) => id === movingId);
 
-  async function moveTo(teamNumber: number) {
-    if (!moving) return;
-    if (await saving.save(() => session.movePlayer(moving.id, teamNumber))) {
+  async function move(playerId: string, teamNumber: number) {
+    if (await saving.save(() => session.movePlayer(playerId, teamNumber))) {
       setMovingId(undefined);
     }
   }
 
-  function reshuffle(teamCount = teams.length) {
+  function reshuffle() {
     setMovingId(undefined);
-    saving.save(() => session.reshuffleTeams(teamCount));
+    saving.save(() => session.reshuffleTeams());
   }
 
   function startGame() {
@@ -67,102 +74,76 @@ export function TeamsScreen(props: TeamsScreenProps) {
     else onPlay({ a: playable[0], b: playable[1] });
   }
 
+  function describeMoving(): string {
+    if (moving) return `Now tap a team for ${moving.name}.`;
+    if (isGameSaved) return 'The game was saved. The teams are kept for another.';
+    return isTwoTeams
+      ? 'Tap a player to change their team.'
+      : 'To move a player, tap them and then a team.';
+  }
+
   return (
     <Page
       group={groupLink}
       main={
-        <Button
-          label="New game"
-          disabled={playable.length < 2 || saving.isSaving}
-          onPress={startGame}
-        />
+        playable.length < 2 ? (
+          <Missing text="Two teams need players for a game" />
+        ) : (
+          <Button label="Record game" disabled={saving.isSaving} onPress={startGame} />
+        )
       }
     >
       <PageScroll title="Teams">
         <Text role="status" style={shared.body}>
-          {moving
-            ? `Now tap a team to move ${moving.name} there.`
-            : isGameSaved
-              ? 'The game was saved. The teams are kept for another.'
-              : 'To move someone, tap their name and then a team.'}
+          {describeMoving()}
         </Text>
-        {teams.map(({ number, players }) => {
-          const canMoveHere =
-            moving !== undefined && !players.includes(moving) && !saving.isSaving;
-          return (
-            <View key={number}>
-              <Pressable
-                role="button"
-                disabled={!canMoveHere}
-                onPress={() => moveTo(number)}
-                style={[styles.team, { backgroundColor: teamColor(number) }, canMoveHere && styles.target]}
-              >
-                <Text style={shared.heading}>Team {number}</Text>
-                <Text style={shared.body}>
-                  {canMoveHere ? 'Move here' : countPlayers(players.length)}
-                </Text>
-              </Pressable>
-              {players.map(({ id, name, isYou }) => (
-                <ListRow
-                  key={id}
-                  name={name}
-                  note={isYou ? 'You' : undefined}
-                  isChosen={id === moving?.id}
-                  disabled={saving.isSaving}
-                  onPress={() => setMovingId(id === moving?.id ? undefined : id)}
-                />
-              ))}
-            </View>
-          );
-        })}
+        <View style={[shared.grid, styles.teams]}>
+          {teams.map(({ number, players }) => {
+            const canMoveHere =
+              moving !== undefined && !players.includes(moving) && !saving.isSaving;
+            const otherNumber = number === 1 ? 2 : 1;
+            return (
+              <TeamBlock
+                key={number}
+                number={number}
+                players={players}
+                onPress={canMoveHere ? () => move(moving.id, number) : undefined}
+                playerButtons={
+                  canMoveHere
+                    ? undefined
+                    : {
+                        chosenId: moving?.id,
+                        hint: isTwoTeams ? `move to Team ${otherNumber}` : undefined,
+                        disabled: saving.isSaving,
+                        onPress: (id) =>
+                          isTwoTeams
+                            ? move(id, otherNumber)
+                            : setMovingId(id === moving?.id ? undefined : id),
+                      }
+                }
+              />
+            );
+          })}
+        </View>
       </PageScroll>
       <SavingProblem saving={saving} failure="The teams weren’t changed." />
-      <TeamCount
-        teamCount={teams.length}
-        playerCount={everyone.length}
-        label={`${teams.length} teams of ${describeSizes(teams)}`}
-        disabled={saving.isSaving || everyone.length < MIN_TEAMS}
-        // Players hidden since can leave fewer people than teams.
-        onChange={(teamCount) => reshuffle(Math.min(teamCount, everyone.length))}
-      />
+      <OpenBracketLine brackets={brackets} onOpen={onOpenBracket} />
       <ButtonPair
-        left={<Button label="Who’s here" look="plain" onPress={onChoosePlayers} />}
-        right={<Button label="Start over" look="plain" onPress={onStartOver} />}
-      />
-      <Button
-        label={saving.isSaving ? 'Saving…' : 'Reshuffle'}
-        look="plain"
-        disabled={!canReshuffle || saving.isSaving}
-        onPress={() => reshuffle()}
+        left={
+          <Button
+            label="Reshuffle"
+            look="plain"
+            disabled={!canReshuffle || saving.isSaving}
+            onPress={reshuffle}
+          />
+        }
+        right={<Button label="Who’s here" look="plain" onPress={onChoosePlayers} />}
       />
     </Page>
   );
 }
 
-/** Such as "5", or "5–6" when sizes differ. */
-function describeSizes(teams: TeamView[]): string {
-  const sizes = teams.map(({ players }) => players.length);
-  const smallest = Math.min(...sizes);
-  const largest = Math.max(...sizes);
-  return smallest === largest ? `${smallest}` : `${smallest}–${largest}`;
-}
-
-function countPlayers(count: number): string {
-  return count === 1 ? '1 player' : `${count} players`;
-}
-
 const styles = StyleSheet.create({
-  team: {
-    minHeight: targets.playing,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 16,
-    borderWidth: 2,
-    borderColor: colors.border,
-    borderRadius: 12,
-  },
-  // The thicker border takes its room from the padding, so the text stays put.
-  target: { borderColor: colors.action, borderWidth: 4, paddingHorizontal: 10 },
+  // Fills the room above the buttons, however few players there are.
+  teams: { flexGrow: 1, alignContent: 'stretch' },
 });

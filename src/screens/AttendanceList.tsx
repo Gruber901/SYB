@@ -1,10 +1,11 @@
-import { View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type { PlayerView } from '../session/groupSession';
 import { Button } from './Button';
-import { ListRow } from './ListRow';
+import { Choice } from './Choice';
 import { NameField } from './NameField';
 import { SavingProblem } from './SavingProblem';
+import { shared } from './style';
 import type { Attendance } from './useAttendance';
 
 type AttendanceListProps = {
@@ -15,19 +16,34 @@ type AttendanceListProps = {
 
 /** The players to tap as present, and a field to add someone new. */
 export function AttendanceList({ players, attendance }: AttendanceListProps) {
-  const { present, toggle, newName, setNewName, adding, canAdd, addNew } = attendance;
+  const { present, toggle, clear, newName, setNewName, adding, canAdd, addNew } = attendance;
   return (
     <>
-      <View>
-        {players.map((player) => (
-          <ListRow
-            key={player.id}
-            name={player.name}
-            note={player.isYou ? 'You' : undefined}
-            isChosen={present.includes(player)}
-            onPress={() => toggle(player.id)}
-          />
-        ))}
+      <View style={styles.count}>
+        <Text role="status" style={shared.heading}>
+          {present.length} here
+        </Text>
+        <Button
+          label="Clear all"
+          look="plain"
+          disabled={present.length === 0}
+          onPress={clear}
+        />
+      </View>
+      <View style={shared.grid}>
+        {players.map((player) => {
+          const isPresent = present.includes(player);
+          const name = player.isYou ? `${player.name} (you)` : player.name;
+          return (
+            <Choice
+              key={player.id}
+              label={isPresent ? `✓ ${name}` : name}
+              accessibleLabel={name}
+              isChosen={isPresent}
+              onPress={() => toggle(player.id)}
+            />
+          );
+        })}
       </View>
       <NameField
         label="Someone new"
@@ -47,3 +63,12 @@ export function AttendanceList({ players, attendance }: AttendanceListProps) {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  count: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+});

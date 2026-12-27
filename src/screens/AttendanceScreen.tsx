@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Text } from 'react-native';
 
 import { type GroupSession, type GroupView, MIN_TEAMS } from '../session/groupSession';
 import { AttendanceList } from './AttendanceList';
 import { Button } from './Button';
+import { Missing } from './Missing';
+import { OpenBracketLine } from './OpenBracketLine';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
+import { shared } from './style';
 import { TeamCount } from './TeamCount';
 import { useAttendance } from './useAttendance';
 import { useSaving } from './useSaving';
@@ -12,25 +16,33 @@ import { useSaving } from './useSaving';
 type AttendanceScreenProps = {
   session: GroupSession;
   group: GroupView;
-  /** Whether to begin with nobody chosen, rather than everyone on the current teams. */
-  startsOver: boolean;
   onMade: () => void;
-  /** Missing when it is the first page of Play, which has the group’s name instead. */
+  /** Missing when it is the first page of Play. */
   back?: PageLink;
-  groupLink?: PageLink;
+  /** Given when it is the first page of Play, as it is until there are teams. */
+  play?: {
+    groupLink: PageLink;
+    /** Called once there is something here to lose, and again on each change. */
+    onChoosing: () => void;
+    onOpenBracket: (bracketId: string) => void;
+  };
 };
 
 /** Where an organizer taps who showed up and chooses how many teams to make. */
 export function AttendanceScreen(props: AttendanceScreenProps) {
-  const { session, group, startsOver, onMade, back, groupLink } = props;
-  const lastTeams = startsOver ? undefined : group.currentTeams?.teams;
+  const { session, group, onMade, back, play } = props;
+  const lastTeams = group.currentTeams?.teams;
   // Starts from the last teams, since mostly the same people are still there.
   const attendance = useAttendance(session, group, lastTeams);
-  const { present, adding } = attendance;
+  const { present, newName, adding } = attendance;
   const [teamCount, setTeamCount] = useState(lastTeams?.length ?? MIN_TEAMS);
   const making = useSaving();
 
-  const canMake = !making.isSaving && !adding.isSaving && present.length >= teamCount;
+  const hasChoices = present.length > 0 || newName !== '' || teamCount !== MIN_TEAMS;
+  // Runs on every render, since tapping the Play tab forgets it but leaves this open.
+  useEffect(() => {
+    if (hasChoices) play?.onChoosing();
+  });
 
   async function make() {
     const presentIds = present.map(({ id }) => id);
@@ -40,22 +52,33 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
   return (
     <Page
       back={back}
-      group={groupLink}
+      group={play?.groupLink}
       main={
-        <Button
-          label={making.isSaving ? 'Making teams…' : 'Make teams'}
-          disabled={!canMake}
-          onPress={make}
-        />
+        present.length < teamCount ? (
+          <Missing text={`Tap at least ${teamCount} players to make ${teamCount} teams`} />
+        ) : (
+          <Button
+            label={making.isSaving ? 'Making teams…' : 'Make teams'}
+            disabled={making.isSaving || adding.isSaving}
+            onPress={make}
+          />
+        )
       }
     >
       <PageScroll title="Who showed up?">
+        {play && group.currentTeams && !making.isSaving && (
+          <Text role="status" style={shared.body}>
+            Teams were just made on another phone. Tap Play to see them. Making teams here
+            replaces them.
+          </Text>
+        )}
         <AttendanceList players={group.players} attendance={attendance} />
       </PageScroll>
+      {play && <OpenBracketLine brackets={group.brackets} onOpen={play.onOpenBracket} />}
       <TeamCount
         teamCount={teamCount}
         playerCount={present.length}
-        label={`${teamCount} teams, ${present.length} here`}
+        label={`${teamCount} teams`}
         onChange={setTeamCount}
       />
       <SavingProblem saving={making} failure="The teams weren’t made." />
