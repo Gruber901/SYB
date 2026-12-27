@@ -7,7 +7,7 @@ import { shared } from './style';
 export function ProblemScreen({ problem }: { problem: string }) {
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="alert" style={shared.problem}>
           {problem}
         </Text>

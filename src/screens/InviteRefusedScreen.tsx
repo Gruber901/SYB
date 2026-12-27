@@ -7,7 +7,7 @@ import { shared } from './style';
 export function InviteRefusedScreen({ session }: { session: GroupSession }) {
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           This invite doesn’t work
         </Text>

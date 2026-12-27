@@ -1,7 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 
-import { colors } from './style';
+import { colors, targets } from './style';
 
 type SwipeToDeleteProps = {
   /** Read aloud for the delete button, which only shows a trash can. */
@@ -41,7 +41,7 @@ export function SwipeToDelete(props: SwipeToDeleteProps) {
     if (!element) return;
     // Any change to the page would otherwise snap the row open again midway.
     element.style.scrollSnapType = 'none';
-    element.scrollTo({ left: 0, behavior: 'smooth' });
+    element.scrollTo({ left: 0, behavior: prefersLessMotion() ? 'instant' : 'smooth' });
     setTimeout(() => {
       // In case a slow phone hasn't finished, which would snap it open again.
       element.scrollLeft = 0;
@@ -71,6 +71,11 @@ export function SwipeToDelete(props: SwipeToDeleteProps) {
       )}
     </div>
   );
+}
+
+/** Whether the phone's Reduce Motion setting is on. */
+function prefersLessMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function TrashCan() {
@@ -105,7 +110,7 @@ const rowStyle: CSSProperties = {
   scrollbarWidth: 'none',
   // Keeps a swipe from also going back a page.
   overscrollBehaviorX: 'contain',
-  borderBottom: `1px solid ${colors.border}`,
+  borderBottom: `1px solid ${colors.line}`,
 };
 const contentStyle: CSSProperties = { flex: '0 0 100%', scrollSnapAlign: 'start' };
 const deleteStyle: CSSProperties = {
@@ -117,7 +122,7 @@ const deleteStyle: CSSProperties = {
 };
 
 const styles = StyleSheet.create({
-  content: { width: '100%', minHeight: 48, paddingVertical: 8, gap: 2 },
+  content: { width: '100%', minHeight: targets.playing, paddingVertical: 8, gap: 2 },
   delete: {
     width: 48,
     height: 48,

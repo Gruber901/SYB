@@ -33,7 +33,7 @@ export function LeaveBowlScreen({ session, bowl, onDone, onBack }: LeaveBowlScre
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           Who has to leave?
         </Text>

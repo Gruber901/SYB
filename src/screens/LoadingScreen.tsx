@@ -16,7 +16,7 @@ export function LoadingScreen({ session, state }: LoadingScreenProps) {
   const isSlow = useIsSlow(true);
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text style={shared.body}>Loading…</Text>
         {isSlow && (
           <Text role="alert" style={shared.problem}>

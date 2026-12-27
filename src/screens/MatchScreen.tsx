@@ -136,7 +136,7 @@ export function MatchScreen(props: MatchScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
         <Text role="heading" style={shared.title}>
           {nameMatch(position, bracket.rounds.length)}
         </Text>

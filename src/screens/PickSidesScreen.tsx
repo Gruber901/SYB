@@ -57,7 +57,7 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           {nameMatch(position, bowl.rounds.length)}
         </Text>

@@ -21,7 +21,7 @@ export function SharingNotice(props: SharingNoticeProps) {
   return (
     <View style={styles.notice}>
       {isWaiting && (
-        <Text role="status" style={styles.text}>
+        <Text role="status" style={[shared.body, styles.text]}>
           Not shared yet. Your changes are saved on this phone and will be sent when the app
           is open and has signal.
         </Text>
@@ -50,5 +50,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: 2,
     borderColor: colors.border,
   },
-  text: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: colors.text },
+  text: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
 });

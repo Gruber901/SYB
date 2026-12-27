@@ -12,6 +12,6 @@ export function ButtonPair({ left, right }: { left: ReactNode; right: ReactNode 
 }
 
 const styles = StyleSheet.create({
-  pair: { flexDirection: 'row', gap: 12 },
+  pair: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   half: { flex: 1 },
 });

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { colors, shared } from './style';
+import { colors, shared, targets } from './style';
 
 type ListRowProps = {
   name: string;
@@ -34,18 +34,18 @@ export function ListRow({ name, note, isChosen, disabled, onPress }: ListRowProp
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 48,
+    minHeight: targets.playing,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
     borderBottomWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.line,
   },
   choice: { paddingHorizontal: 12 },
   chosen: { backgroundColor: colors.action },
   chosenText: { color: colors.actionText },
   name: { flexShrink: 1, fontWeight: '700' },
   // Long notes, such as everyone on a team, wrap within the row.
-  note: { flexShrink: 1, textAlign: 'right' },
+  note: { flexShrink: 1, textAlign: 'right', color: colors.secondary },
 });

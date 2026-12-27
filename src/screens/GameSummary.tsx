@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { GameView, SideKey } from '../session/groupSession';
 import { describeDate } from './calendarDate';
 import { nameMatch } from './matchNames';
-import { colors, shared } from './style';
+import { shared } from './style';
 
 /** A game's date, sides and result, as shown in a list of games. */
 export function GameSummary({ game }: { game: GameView }) {
@@ -21,7 +21,7 @@ export function GameSummary({ game }: { game: GameView }) {
   );
   return (
     <>
-      <Text style={styles.date}>
+      <Text style={shared.small}>
         {describeDate(date)}
         {result === 'tie' && ' · Tie'}
         {bracketMatch &&
@@ -34,7 +34,6 @@ export function GameSummary({ game }: { game: GameView }) {
 }
 
 const styles = StyleSheet.create({
-  date: { fontSize: 15, color: colors.text },
   side: { flexDirection: 'row', justifyContent: 'space-between', gap: 16 },
   names: { flexShrink: 1 },
   winner: { fontWeight: '800' },

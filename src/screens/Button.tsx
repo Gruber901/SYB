@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { colors, shared } from './style';
+import { colors, shared, targets } from './style';
 
 type ButtonProps = {
   label: string;
@@ -28,7 +28,7 @@ export function Button(props: ButtonProps) {
 }
 
 const looks = StyleSheet.create({
-  main: {},
+  main: { minHeight: targets.main },
   plain: {
     borderWidth: 1.5,
     borderColor: colors.border,

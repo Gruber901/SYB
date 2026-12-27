@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useSyncExternalStore } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { openGroupSession } from './src/openGroupSession';
 import { registerServiceWorker } from './src/registerServiceWorker';
@@ -11,7 +11,7 @@ import { JoinScreen } from './src/screens/JoinScreen';
 import { LoadingScreen } from './src/screens/LoadingScreen';
 import { ProblemScreen } from './src/screens/ProblemScreen';
 import { SharingNotice } from './src/screens/SharingNotice';
-import { colors } from './src/screens/style';
+import { shared } from './src/screens/style';
 
 const session = openGroupSession();
 session.openInviteLink(window.location.href);
@@ -28,7 +28,7 @@ export default function App() {
   }, [isInviteDone]);
 
   return (
-    <View style={styles.app}>
+    <View style={shared.app}>
       <StatusBar style="dark" />
       {state.status === 'loading' && <LoadingScreen session={session} state={state} />}
       {state.status === 'failed' && (
@@ -73,7 +73,3 @@ export default function App() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: colors.background },
-});

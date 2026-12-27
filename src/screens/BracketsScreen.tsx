@@ -17,7 +17,7 @@ type BracketsScreenProps = {
 export function BracketsScreen({ brackets, onOpen, onCreate, onBack }: BracketsScreenProps) {
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           Brackets
         </Text>

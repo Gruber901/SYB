@@ -12,7 +12,7 @@ import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { ListRow } from './ListRow';
 import { SavingProblem } from './SavingProblem';
-import { colors, shared } from './style';
+import { colors, shared, targets, teamColor } from './style';
 import { TeamCount } from './TeamCount';
 import { useSaving } from './useSaving';
 
@@ -68,7 +68,7 @@ export function TeamsScreen(props: TeamsScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           Teams
         </Text>
@@ -88,7 +88,7 @@ export function TeamsScreen(props: TeamsScreenProps) {
                 role="button"
                 disabled={!canMoveHere}
                 onPress={() => moveTo(number)}
-                style={[styles.team, canMoveHere && styles.target]}
+                style={[styles.team, { backgroundColor: teamColor(number) }, canMoveHere && styles.target]}
               >
                 <Text style={shared.heading}>Team {number}</Text>
                 <Text style={shared.body}>
@@ -156,7 +156,7 @@ function countPlayers(count: number): string {
 
 const styles = StyleSheet.create({
   team: {
-    minHeight: 48,
+    minHeight: targets.playing,
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',

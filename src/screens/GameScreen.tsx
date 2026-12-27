@@ -139,7 +139,7 @@ export function GameScreen(props: GameScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
         <Text role="heading" style={shared.title}>
           {game ? 'Edit game' : 'New game'}
         </Text>

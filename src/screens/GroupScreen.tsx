@@ -425,7 +425,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   );
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           {group.name}
         </Text>

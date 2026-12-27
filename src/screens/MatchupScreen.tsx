@@ -23,7 +23,7 @@ import { ListRow } from './ListRow';
 import { nameMatch } from './matchNames';
 import { MatchupSides } from './MatchupSides';
 import { SavingProblem } from './SavingProblem';
-import { colors, shared } from './style';
+import { shared } from './style';
 import { useSaving } from './useSaving';
 
 type MatchupScreenProps = {
@@ -53,7 +53,7 @@ export function MatchupScreen(props: MatchupScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           {nameMatch(position, bowl.rounds.length)}
         </Text>
@@ -64,7 +64,7 @@ export function MatchupScreen(props: MatchupScreenProps) {
         {touchdowns && (
           <View>
             <Text style={shared.heading}>Touchdowns</Text>
-            <Text style={styles.score}>
+            <Text style={[shared.number, styles.score]}>
               {quarterbacks.a.name} {touchdowns.a}, {quarterbacks.b.name} {touchdowns.b}
             </Text>
           </View>
@@ -227,5 +227,5 @@ function Result({ session, bowl, game }: ResultProps) {
 }
 
 const styles = StyleSheet.create({
-  score: { fontSize: 24, fontWeight: '800', color: colors.text },
+  score: { fontSize: 24, lineHeight: 28 },
 });

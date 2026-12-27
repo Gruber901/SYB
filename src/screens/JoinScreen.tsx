@@ -67,7 +67,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
     const { player, from } = step;
     return (
       <View style={shared.screen}>
-        <ScrollView contentContainerStyle={shared.content}>
+        <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
           <Text role="heading" style={shared.title}>
             Is this you?
           </Text>
@@ -95,7 +95,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
   if (step.name === 'choose-name') {
     return (
       <View style={shared.screen}>
-        <ScrollView contentContainerStyle={shared.content}>
+        <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
           <Text role="heading" style={shared.title}>
             Choose your name
           </Text>
@@ -122,7 +122,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
         <Text role="heading" style={shared.title}>
           Join {groupName}
         </Text>

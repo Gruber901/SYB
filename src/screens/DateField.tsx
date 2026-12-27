@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 
-import { shared } from './style';
+import { fontFamily, shared } from './style';
 
 type DateFieldProps = {
   label: string;
@@ -30,7 +30,7 @@ export function DateField({ label, value, onChange }: DateFieldProps) {
 // Together these match `shared.input`, which only React Native's own fields can use.
 // The border and padding are on a box around the field, because iPhones add a date
 // field's own to its width, which pushes it off the screen.
-const { fontSize, color, ...boxStyle } = shared.input;
+const { fontFamily: _, fontSize, color, ...boxStyle } = shared.input;
 
 const inputStyle = {
   appearance: 'none',
@@ -45,5 +45,5 @@ const inputStyle = {
   backgroundColor: 'transparent',
   fontSize,
   color,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily,
 } as const;

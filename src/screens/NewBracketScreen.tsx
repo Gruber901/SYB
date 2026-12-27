@@ -111,7 +111,7 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
         <Text role="heading" style={shared.title}>
           New bracket
         </Text>

@@ -48,7 +48,7 @@ export function StartingTotalsScreen({ session, player, onDone }: StartingTotals
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
         <Text role="heading" style={shared.title}>
           Starting totals for {player.name}
         </Text>

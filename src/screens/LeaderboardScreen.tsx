@@ -19,7 +19,7 @@ import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
-import { colors, shared } from './style';
+import { colors, shared, targets } from './style';
 
 /**
  * What the leaderboard covers. The dates are kept while they aren't used. One is
@@ -49,7 +49,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
 
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           Leaderboard
         </Text>
@@ -128,7 +128,7 @@ type HeadingProps = {
 
 function Heading({ label, spokenLabel, style }: HeadingProps) {
   return (
-    <Text role="columnheader" aria-label={spokenLabel} style={[styles.heading, style]}>
+    <Text role="columnheader" aria-label={spokenLabel} style={[shared.small, styles.strong, style]}>
       {label}
     </Text>
   );
@@ -141,7 +141,7 @@ function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
       <Cell style={styles.rank}>{rank}</Cell>
       <View role="cell" style={[styles.name, styles.unpositioned]}>
         <Pressable role="button" onPress={onOpen} style={styles.unpositioned}>
-          <Text style={[styles.cell, styles.strong]}>
+          <Text style={[shared.body, styles.strong]}>
             {player.name}
             {player.isYou && ' (you)'}
           </Text>
@@ -159,7 +159,7 @@ function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
 
 function Cell({ style, children }: { style: StyleProp<TextStyle>; children: ReactNode }) {
   return (
-    <Text role="cell" style={[styles.cell, style]}>
+    <Text role="cell" style={[shared.body, styles.cell, style]}>
       {children}
     </Text>
   );
@@ -167,16 +167,15 @@ function Cell({ style, children }: { style: StyleProp<TextStyle>; children: Reac
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 48,
+    minHeight: targets.playing,
     paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     borderBottomWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.line,
   },
-  heading: { fontSize: 15, fontWeight: '700', color: colors.text },
-  cell: { fontSize: 17, color: colors.text, fontVariant: ['tabular-nums'] },
+  cell: { fontVariant: ['tabular-nums'] },
   strong: { fontWeight: '700' },
   // Lets what fills the button spread over the whole row, above the other cells, so
   // that the row can be tapped anywhere.

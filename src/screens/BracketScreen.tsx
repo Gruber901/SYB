@@ -172,19 +172,19 @@ export function BracketScreen(props: BracketScreenProps) {
   const step = describeStep();
   return (
     <View style={shared.screen}>
-      <ScrollView contentContainerStyle={shared.content}>
+      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
         <Text role="heading" style={shared.title}>
           {bracket.name}
         </Text>
         {champion && (
           <View role="status" style={styles.champion}>
-            <Text style={[shared.heading, styles.chosenText]}>Champion: {champion.name}</Text>
+            <Text style={shared.heading}>Champion: {champion.name}</Text>
             {!isBowl && (
-              <Text style={[shared.body, styles.chosenText]}>
+              <Text style={shared.body}>
                 {champion.players.map(({ name }) => name).join(', ')}
               </Text>
             )}
-            <Text style={[shared.body, styles.chosenText]}>
+            <Text style={shared.body}>
               Won on {describeDate(finishedOn!)}
             </Text>
           </View>
@@ -382,9 +382,9 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   team: { flexShrink: 1 },
-  divider: { height: 1, backgroundColor: colors.border },
-  action: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.border },
+  divider: { height: 1, backgroundColor: colors.line },
+  action: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.line },
   chosen: { backgroundColor: colors.action },
   chosenText: { color: colors.actionText },
-  champion: { padding: 12, borderRadius: 12, backgroundColor: colors.action },
+  champion: { padding: 12, borderRadius: 12, backgroundColor: colors.champion },
 });
