@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { GroupSession, PlayerView, StartingTotals } from '../session/groupSession';
 import { Button } from './Button';
+import { Missing } from './Missing';
 import { NumberInput } from './NumberInput';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -51,11 +52,15 @@ export function StartingTotalsScreen({ session, player, onDone, back }: Starting
     <Page
       back={back}
       main={
-        <Button
-          label={saving.isSaving ? 'Saving…' : 'Save'}
-          disabled={!canSave}
-          onPress={save}
-        />
+        isChanged ? (
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Save totals'}
+            disabled={!canSave}
+            onPress={save}
+          />
+        ) : (
+          <Missing text="Enter new totals to save them" />
+        )
       }
     >
       <PageScroll title={`Starting totals for ${player.name}`}>

@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import type { GroupSession, ListedPlayer } from '../session/groupSession';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -125,7 +126,13 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
 
   return (
     <Page
-      main={<Button label={isBusy ? 'Joining…' : 'Join'} disabled={!canJoin} onPress={join} />}
+      main={
+        name.trim() === '' ? (
+          <Missing text="Type your name to join" />
+        ) : (
+          <Button label={isBusy ? 'Joining…' : 'Join'} disabled={!canJoin} onPress={join} />
+        )
+      }
     >
       <PageScroll title={`Join ${groupName}`}>
         {step.name === 'type-name' && step.refusedName !== undefined && (

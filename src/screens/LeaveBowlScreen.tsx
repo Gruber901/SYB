@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import type { BracketView, GroupSession } from '../session/groupSession';
-import { ListRow } from './ListRow';
+import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
+import { PlayerChoices } from './PlayerChoices';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -32,32 +33,33 @@ export function LeaveBowlScreen({ session, bowl, onDone, back }: LeaveBowlScreen
   }
 
   return (
-    <Page back={back}>
+    <Page
+      back={back}
+      main={
+        chosen ? (
+          <Warning
+            warning={`Take ${chosen.name} out of the bowl? They can’t come back into it. If they are still in as a quarterback, their opponent goes on without a win. Finished matchups keep their results.`}
+            confirmLabel={`Yes, ${chosen.name} left`}
+            canConfirm={!saving.isSaving}
+            canCancel={!saving.isSaving}
+            onConfirm={() => leave(chosen.id)}
+            onCancel={() => setChosenId(undefined)}
+          />
+        ) : (
+          <Missing text="Tap who has to leave" />
+        )
+      }
+    >
       <PageScroll title="Who has to leave?">
         <Text style={shared.heading}>{bowl.name}</Text>
-        <View>
-          {playing.map(({ id, name }) => (
-            <ListRow
-              key={id}
-              name={name}
-              isChosen={id === chosenId}
-              disabled={saving.isSaving}
-              onPress={() => setChosenId(id === chosenId ? undefined : id)}
-            />
-          ))}
-        </View>
+        <PlayerChoices
+          players={playing}
+          isChosen={({ id }) => id === chosenId}
+          isDisabled={() => saving.isSaving}
+          onPress={(id) => setChosenId(id === chosenId ? undefined : id)}
+        />
       </PageScroll>
       <SavingProblem saving={saving} failure="Nobody was taken out of the bowl." />
-      {chosen && (
-        <Warning
-          warning={`Take ${chosen.name} out of the bowl? They can’t come back into it. If they are still in as a quarterback, their opponent goes on without a win. Finished matchups keep their results.`}
-          confirmLabel={`Yes, ${chosen.name} left`}
-          canConfirm={!saving.isSaving}
-          canCancel={!saving.isSaving}
-          onConfirm={() => leave(chosen.id)}
-          onCancel={() => setChosenId(undefined)}
-        />
-      )}
     </Page>
   );
 }

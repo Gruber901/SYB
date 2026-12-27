@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   canMakeBracket,
@@ -11,8 +11,10 @@ import {
 import { BracketKind } from './BracketKind';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
+import { PlayerChoices } from './PlayerChoices';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -58,10 +60,14 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
 
   function describeMissing(): string | undefined {
     if (!canMakeBracket(teams.length)) {
-      return `A bracket needs ${MIN_BRACKET_TEAMS} to ${MAX_BRACKET_TEAMS} teams. This has ${teams.length}.`;
+      return `Make ${MIN_BRACKET_TEAMS} to ${MAX_BRACKET_TEAMS} teams (${teams.length} so far)`;
     }
-    if (picked.length > 0) return 'Add the players you tapped as a team, or untap them.';
-    if (name.trim() === '') return 'Name the bracket.';
+    if (picked.length > 0) {
+      return teams.length < MAX_BRACKET_TEAMS
+        ? 'Add the players you tapped as a team, or untap them'
+        : `A bracket has at most ${MAX_BRACKET_TEAMS} teams, so untap the players`;
+    }
+    if (name.trim() === '') return 'Name the bracket to create it';
     return undefined;
   }
 
@@ -113,11 +119,15 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
     <Page
       back={back}
       main={
-        <Button
-          label={saving.isSaving ? 'Creating…' : 'Create bracket'}
-          disabled={!canCreate}
-          onPress={create}
-        />
+        missing !== undefined ? (
+          <Missing text={missing} />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Creating…' : 'Create bracket'}
+            disabled={!canCreate}
+            onPress={create}
+          />
+        )
       }
     >
       <PageScroll title="New bracket">
@@ -142,7 +152,7 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
         )}
         {teams.length > 0 && (
           <View>
-            <Text style={shared.heading}>Teams</Text>
+            <Text role="heading" style={shared.heading}>Teams</Text>
             <Text style={shared.body}>Tap a team to take it apart.</Text>
             {teams.map(({ number, players }) => (
               <ListRow
@@ -157,34 +167,40 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
           </View>
         )}
         {free.length > 0 && (
-          <View>
-            <Text style={shared.heading}>Build a team</Text>
-            <Text style={shared.body}>Tap one or more players, then “Add team”.</Text>
-            {free.map((player) => (
-              <ListRow
-                key={player.id}
-                name={player.name}
-                note={player.isYou ? 'You' : undefined}
-                isChosen={picked.includes(player)}
-                disabled={saving.isSaving}
-                onPress={() => toggle(player.id)}
-              />
-            ))}
+          <View style={styles.build}>
+            <View>
+              <Text role="heading" style={shared.heading}>
+                Build a team
+              </Text>
+              <Text style={shared.body}>Tap one or more players, then “Add team”.</Text>
+            </View>
+            <PlayerChoices
+              players={free}
+              isChosen={(player) => picked.includes(player)}
+              isDisabled={() => saving.isSaving}
+              onPress={toggle}
+            />
           </View>
         )}
       </PageScroll>
-      <Text role="status" style={shared.body}>
-        {missing ?? 'The order is drawn at random. You can change it afterwards.'}
-      </Text>
+      {missing === undefined && (
+        <Text style={shared.body}>
+          The order is drawn at random. You can change it afterwards.
+        </Text>
+      )}
       <SavingProblem saving={saving} failure="The bracket wasn’t created." />
-      <Button
-        label="Add team"
-        look="plain"
-        disabled={
-          picked.length === 0 || teams.length >= MAX_BRACKET_TEAMS || saving.isSaving
-        }
-        onPress={addTeam}
-      />
+      {free.length > 0 && (
+        <Button
+          label="Add team"
+          look="plain"
+          disabled={
+            picked.length === 0 || teams.length >= MAX_BRACKET_TEAMS || saving.isSaving
+          }
+          onPress={addTeam}
+        />
+      )}
     </Page>
   );
 }
+
+const styles = StyleSheet.create({ build: { gap: 10 } });

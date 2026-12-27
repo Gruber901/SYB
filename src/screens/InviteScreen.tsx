@@ -5,6 +5,7 @@ import { Image, StyleSheet, Text } from 'react-native';
 import type { GroupSession, GroupView } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
+import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { type ShareResult, shareLink } from './shareLink';
@@ -46,7 +47,11 @@ export function InviteScreen({ session, group, back }: InviteScreenProps) {
       back={back}
       main={
         inviteLink === undefined ? (
-          <Button label="Try again" disabled={!saving.hasFailed} onPress={prepare} />
+          saving.hasFailed ? (
+            <Button label="Try again" onPress={prepare} />
+          ) : (
+            <Missing text="Preparing the invite…" />
+          )
         ) : (
           <Button
             label="Share link"
@@ -57,9 +62,7 @@ export function InviteScreen({ session, group, back }: InviteScreenProps) {
       }
     >
       <PageScroll title="Invite friends">
-        {inviteLink === undefined ? (
-          !saving.hasFailed && <Text style={shared.body}>Preparing the invite…</Text>
-        ) : (
+        {inviteLink !== undefined && (
           <>
             <Text style={shared.body}>
               Point a phone’s camera at this code, or share the link. Anyone who has it can

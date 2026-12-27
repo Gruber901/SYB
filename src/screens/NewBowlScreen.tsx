@@ -12,6 +12,7 @@ import { AttendanceList } from './AttendanceList';
 import { BracketKind } from './BracketKind';
 import { Button } from './Button';
 import { count } from './count';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -42,9 +43,9 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
 
   function describeMissing(): string | undefined {
     if (!canStartBowl(present.length)) {
-      return `A bowl needs ${MIN_BOWL_PLAYERS} to ${MAX_BOWL_PLAYERS} players. This has ${present.length}.`;
+      return `Tap ${MIN_BOWL_PLAYERS} to ${MAX_BOWL_PLAYERS} players to start a bowl`;
     }
-    if (name.trim() === '') return 'Name the bowl.';
+    if (name.trim() === '') return 'Name the bowl to start it';
     return undefined;
   }
 
@@ -63,11 +64,15 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
     <Page
       back={back}
       main={
-        <Button
-          label={starting.isSaving ? 'Starting…' : 'Start bowl'}
-          disabled={!canStart}
-          onPress={start}
-        />
+        missing !== undefined ? (
+          <Missing text={missing} />
+        ) : (
+          <Button
+            label={starting.isSaving ? 'Starting…' : 'Start bowl'}
+            disabled={!canStart}
+            onPress={start}
+          />
+        )
       }
     >
       <PageScroll title="New bracket">
@@ -79,15 +84,19 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
           autoComplete="off"
         />
         <View>
-          <Text style={shared.heading}>Who showed up?</Text>
+          <Text role="heading" style={shared.heading}>
+            Who showed up?
+          </Text>
           <Text style={shared.body}>Everyone you tap is entered as a quarterback.</Text>
         </View>
         <AttendanceList players={group.players} attendance={attendance} />
       </PageScroll>
-      <Text role="status" style={shared.body}>
-        {missing ??
-          `${count(present.length, 'quarterback')}. The order is drawn at random. You can change it afterwards.`}
-      </Text>
+      {missing === undefined && (
+        <Text style={shared.body}>
+          {count(present.length, 'quarterback')}. The order is drawn at random. You can change
+          it afterwards.
+        </Text>
+      )}
       <SavingProblem saving={starting} failure="The bowl wasn’t started." />
     </Page>
   );

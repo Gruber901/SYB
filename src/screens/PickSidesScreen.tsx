@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type {
   BracketTeamView,
@@ -10,9 +10,10 @@ import type {
   Sides,
 } from '../session/groupSession';
 import { Button } from './Button';
-import { ListRow } from './ListRow';
 import { nameMatch } from './matchNames';
+import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
+import { PlayerChoices } from './PlayerChoices';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -59,11 +60,17 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
     <Page
       back={back}
       main={
-        <Button
-          label={saving.isSaving ? 'Saving…' : 'Save sides'}
-          disabled={left !== 0 || saving.isSaving}
-          onPress={save}
-        />
+        left !== 0 ? (
+          <Missing
+            text={`Tap ${left}${picked.length > 0 ? ' more' : ''} for the offense. The rest go to defense.`}
+          />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Save sides'}
+            disabled={saving.isSaving}
+            onPress={save}
+          />
+        )
       }
     >
       <PageScroll title={nameMatch(position, bowl.rounds.length)}>
@@ -76,39 +83,36 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
             stays the same for both quarterbacks.
           </Text>
         </View>
-        <View>
-          <Text style={shared.heading}>Offense</Text>
+        <View style={styles.offense}>
+          <Text role="heading" style={shared.heading}>
+            Offense
+          </Text>
           {available.length === 0 && (
             <Text style={shared.body}>
               Everyone else has left, so the two quarterbacks play alone.
             </Text>
           )}
-          {available.map((player) => {
-            const isPicked = picked.includes(player);
-            return (
-              <ListRow
-                key={player.id}
-                name={player.name}
-                note={left > 0 || isPicked ? undefined : 'Defense'}
-                isChosen={isPicked}
-                disabled={saving.isSaving || (left === 0 && !isPicked)}
-                onPress={() => toggle(player.id)}
-              />
-            );
-          })}
+          <PlayerChoices
+            players={available}
+            isChosen={(player) => picked.includes(player)}
+            isDisabled={(player) => saving.isSaving || (left === 0 && !picked.includes(player))}
+            onPress={toggle}
+          />
         </View>
+        {hasExtraReceiver && (
+          <Text style={shared.body}>
+            Offense has one more, so a receiver sits out each play.
+          </Text>
+        )}
       </PageScroll>
-      {hasExtraReceiver && (
-        <Text style={shared.body}>
-          Offense has one more, so a receiver sits out each play.
+      {left === 0 && (
+        <Text role="status" style={shared.body}>
+          Defense: {defense.map(({ name }) => name).join(', ') || 'nobody'}
         </Text>
       )}
-      <Text role="status" style={shared.body}>
-        {left > 0
-          ? `Tap ${left}${picked.length > 0 ? ' more' : ''} for the offense. The rest go to defense.`
-          : `Defense: ${defense.map(({ name }) => name).join(', ') || 'nobody'}`}
-      </Text>
       <SavingProblem saving={saving} failure="The sides weren’t saved." />
     </Page>
   );
 }
+
+const styles = StyleSheet.create({ offense: { gap: 10 } });

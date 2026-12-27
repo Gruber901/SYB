@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { GroupSession, GroupView } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -21,7 +22,14 @@ export function GroupSettingsScreen(props: GroupSettingsScreenProps) {
   const { session, group, onDone, back } = props;
   const [name, setName] = useState(group.name);
   const saving = useSaving();
-  const canRename = !saving.isSaving && name.trim() !== '' && name.trim() !== group.name;
+  const missing = describeMissing();
+  const canRename = !saving.isSaving && missing === undefined;
+
+  function describeMissing(): string | undefined {
+    if (name.trim() === '') return 'Type a name for the group';
+    if (name.trim() === group.name) return 'Change the name to save it';
+    return undefined;
+  }
 
   async function rename() {
     if (canRename && (await saving.save(() => session.renameGroup(name)))) onDone();
@@ -31,11 +39,16 @@ export function GroupSettingsScreen(props: GroupSettingsScreenProps) {
     <Page
       back={back}
       main={
-        <Button
-          label={saving.isSaving ? 'Saving…' : 'Save name'}
-          disabled={!canRename}
-          onPress={rename}
-        />
+        // The new name can arrive before saving ends.
+        missing !== undefined && !saving.isSaving ? (
+          <Missing text={missing} />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Save name'}
+            disabled={!canRename}
+            onPress={rename}
+          />
+        )
       }
     >
       <PageScroll title="Group settings">

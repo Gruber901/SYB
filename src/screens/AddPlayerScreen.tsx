@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 
 import type { GroupSession } from '../session/groupSession';
 import { Button } from './Button';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -26,11 +27,15 @@ export function AddPlayerScreen({ session, back }: AddPlayerScreenProps) {
     <Page
       back={back}
       main={
-        <Button
-          label={saving.isSaving ? 'Adding…' : 'Add player'}
-          disabled={!canAdd}
-          onPress={addAndSay}
-        />
+        name.trim() === '' ? (
+          <Missing text="Type a name to add a player" />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Adding…' : 'Add player'}
+            disabled={!canAdd}
+            onPress={addAndSay}
+          />
+        )
       }
     >
       <PageScroll title="Add a player">

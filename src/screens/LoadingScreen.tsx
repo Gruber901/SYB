@@ -17,8 +17,7 @@ export function LoadingScreen({ session, state }: LoadingScreenProps) {
   const isSlow = useIsSlow(true);
   return (
     <Page>
-      <PageScroll>
-        <Text style={shared.body}>Loading…</Text>
+      <PageScroll title="Loading…">
         {isSlow && (
           <Text role="alert" style={shared.problem}>
             {isOpeningInvite

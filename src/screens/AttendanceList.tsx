@@ -2,8 +2,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { PlayerView } from '../session/groupSession';
 import { Button } from './Button';
-import { Choice } from './Choice';
 import { NameField } from './NameField';
+import { PlayerChoices } from './PlayerChoices';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import type { Attendance } from './useAttendance';
@@ -30,21 +30,11 @@ export function AttendanceList({ players, attendance }: AttendanceListProps) {
           onPress={clear}
         />
       </View>
-      <View style={shared.grid}>
-        {players.map((player) => {
-          const isPresent = present.includes(player);
-          const name = player.isYou ? `${player.name} (you)` : player.name;
-          return (
-            <Choice
-              key={player.id}
-              label={isPresent ? `✓ ${name}` : name}
-              accessibleLabel={name}
-              isChosen={isPresent}
-              onPress={() => toggle(player.id)}
-            />
-          );
-        })}
-      </View>
+      <PlayerChoices
+        players={players}
+        isChosen={(player) => present.includes(player)}
+        onPress={toggle}
+      />
       <NameField
         label="Someone new"
         value={newName}

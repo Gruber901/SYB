@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   type GroupSession,
@@ -11,6 +11,7 @@ import {
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { count } from './count';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -36,8 +37,14 @@ export function PlayerScreen(props: PlayerScreenProps) {
   const saving = useSaving();
   const touchdowns = session.touchdownTotals(player.id);
   const hasTotals = hasStartingTotals(player.startingTotals);
-  const canRename =
-    !saving.isSaving && name.trim() !== '' && name.trim() !== player.name;
+  const missing = describeMissing();
+  const canRename = !saving.isSaving && missing === undefined;
+
+  function describeMissing(): string | undefined {
+    if (name.trim() === '') return 'Type a name for the player';
+    if (name.trim() === player.name) return 'Change the name to save it';
+    return undefined;
+  }
 
   async function saveAndLeave(action: () => Promise<void>) {
     if (await saving.save(action)) onDone();
@@ -65,19 +72,28 @@ export function PlayerScreen(props: PlayerScreenProps) {
     <Page
       back={back}
       main={
-        <Button
-          label={saving.isSaving ? 'Saving…' : 'Save name'}
-          disabled={!canRename}
-          onPress={rename}
-        />
+        // The new name can arrive before saving ends.
+        missing !== undefined && !saving.isSaving ? (
+          <Missing text={missing} />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Save name'}
+            disabled={!canRename}
+            onPress={rename}
+          />
+        )
       }
     >
       <PageScroll title={player.name}>
         <View>
-          <Text style={shared.heading}>All-time record</Text>
+          <Text role="heading" style={shared.heading}>All-time record</Text>
           {record ? (
             <>
-              <Text style={shared.body}>{describeResults(record)}</Text>
+              <View style={styles.numbers}>
+                <LabeledNumber label="Wins" value={record.wins} />
+                <LabeledNumber label="Losses" value={record.losses} />
+                <LabeledNumber label="Ties" value={record.ties} />
+              </View>
               <Text style={shared.body}>
                 {record.winPercentage.toFixed(1)}% wins in {count(record.gamesPlayed, 'game')}
               </Text>
@@ -93,9 +109,11 @@ export function PlayerScreen(props: PlayerScreenProps) {
           )}
         </View>
         <View>
-          <Text style={shared.heading}>Bowl touchdowns</Text>
-          <Text style={shared.body}>{touchdowns.asQuarterback} as quarterback</Text>
-          <Text style={shared.body}>{touchdowns.caught} caught</Text>
+          <Text role="heading" style={shared.heading}>Bowl touchdowns</Text>
+          <View style={styles.numbers}>
+            <LabeledNumber label="As quarterback" value={touchdowns.asQuarterback} />
+            <LabeledNumber label="Caught" value={touchdowns.caught} />
+          </View>
         </View>
         <Button
           label={hasTotals ? 'Change starting totals' : 'Add starting totals'}
@@ -159,6 +177,20 @@ export function PlayerScreen(props: PlayerScreenProps) {
   );
 }
 
+function LabeledNumber({ label, value }: { label: string; value: number }) {
+  return (
+    <View style={styles.number}>
+      <Text style={shared.small}>{label}</Text>
+      <Text style={shared.number}>{value}</Text>
+    </View>
+  );
+}
+
 function describeResults({ wins, losses, ties }: StartingTotals): string {
   return [count(wins, 'win'), count(losses, 'loss', 'losses'), count(ties, 'tie')].join(', ');
 }
+
+const styles = StyleSheet.create({
+  numbers: { flexDirection: 'row', gap: 12, paddingVertical: 6 },
+  number: { flex: 1 },
+});

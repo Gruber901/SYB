@@ -33,12 +33,12 @@ export function GroupPageScreen(props: GroupPageScreenProps) {
     <Page back={back} main={<Button label="Invite friends" onPress={onInvite} />}>
       <PageScroll title={group.name}>
         <View>
-          <Text style={shared.heading}>Players</Text>
+          <Text role="heading" style={shared.heading}>Players</Text>
           {group.players.map(row)}
         </View>
         {group.hiddenPlayers.length > 0 && (
           <View>
-            <Text style={shared.heading}>Hidden players</Text>
+            <Text role="heading" style={shared.heading}>Hidden players</Text>
             {group.hiddenPlayers.map(row)}
           </View>
         )}

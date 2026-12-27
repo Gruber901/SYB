@@ -8,7 +8,7 @@ import { shared } from './style';
 export function ProblemScreen({ problem }: { problem: string }) {
   return (
     <Page main={<Button label="Try again" onPress={() => window.location.reload()} />}>
-      <PageScroll>
+      <PageScroll title="The app can’t open yet">
         <Text role="alert" style={shared.problem}>
           {problem}
         </Text>

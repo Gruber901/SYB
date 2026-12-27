@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 
 import type { GroupSession } from '../session/groupSession';
 import { Button } from './Button';
+import { Missing } from './Missing';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -25,7 +26,14 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
 
   // Once created, the new group is about to open in place of this screen.
   const isBusy = saving.isSaving || isCreated;
-  const canCreate = !isBusy && groupName.trim() !== '' && playerName.trim() !== '';
+  const missing = describeMissing();
+  const canCreate = !isBusy && missing === undefined;
+
+  function describeMissing(): string | undefined {
+    if (groupName.trim() === '') return 'Name the group to create it';
+    if (playerName.trim() === '') return 'Type your name to create the group';
+    return undefined;
+  }
 
   async function create() {
     if (!canCreate) return;
@@ -41,11 +49,15 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
     <Page
       back={back && { ...back, disabled: isBusy && !saving.isSlow }}
       main={
-        <Button
-          label={isBusy ? 'Creating group…' : 'Create group'}
-          disabled={!canCreate}
-          onPress={create}
-        />
+        missing !== undefined ? (
+          <Missing text={missing} />
+        ) : (
+          <Button
+            label={isBusy ? 'Creating group…' : 'Create group'}
+            disabled={!canCreate}
+            onPress={create}
+          />
+        )
       }
     >
       <PageScroll title="Create a group">
