@@ -20,9 +20,9 @@
 
 **2026-12-27: built, not published**
 
-- Checked against local emulators in a desktop browser, with 2, 3 and 6 teams. Eight players on two teams fit at 390 x 844 and 375 x 667 without scrolling, with an unfinished bowl's line showing. Moving players, reshuffling into another number of teams from "Who's here", "Clear all", adding players, and opening a bowl and going back were tried. A new bowl was started with the new grid. Nothing has been tried on a real phone.
+- Checked against local emulators in a desktop browser, with 2, 3 and 6 teams. Eight players on two teams fit at 390 x 844 and 375 x 667 without scrolling, with an unfinished bowl's line showing. Moving players, "Reshuffle", changing to another number of teams from "Who's here", "Clear all", adding players, and opening a bowl and going back were tried. A new bowl was started with the new grid. Nothing has been tried on a real phone.
 - Two browser profiles in one group checked the gap from ticket 02. Teams made on the other phone no longer discard choices on "Who showed up?". A line says that there are teams now, that tapping Play shows them, and that making teams replaces them. If nothing was chosen, the teams show at once, as before.
-- Not tried: the "Reshuffle" button itself, and what shows when a change to the teams fails.
+- Not tried: what shows when a change to the teams fails.
 - No tests were added, since only screens changed. The access rules didn't change.
 - Decided, since the spec didn't say: the bracket line also shows on "Who showed up?" when it is Play's first page, since a bowl doesn't need teams. "Clear all" is in the new bowl's list too. What is missing takes the place of "Make teams" and "Record game".
 - With three or more teams, once a player is tapped, the whole of every other team is one button. To choose another player from one of those, tap the first player again.
