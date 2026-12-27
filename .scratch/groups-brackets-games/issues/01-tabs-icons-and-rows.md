@@ -20,3 +20,7 @@
 **2026-12-27: built, not published**
 
 - Checked in a desktop browser with sample data kept in memory, at 390 x 844, 320 x 568 and 667 x 375. Nothing was tried on a real phone or against Firebase.
+
+**2026-12-27: published**
+
+- Merged in pull request 1. The owner published it and says it is live at https://sybowl-650fe.web.app. The published files were not checked from here. The access rules did not change. Whether it was tried on a real phone was not reported.
