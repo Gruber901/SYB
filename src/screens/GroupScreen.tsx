@@ -52,12 +52,12 @@ type Place =
         | 'groups'
         | 'create-group'
         | 'group-settings'
+        | 'attendance'
         | 'pick-teams'
         | 'new-bracket'
         | 'new-bowl'
         | 'recently-deleted';
     }
-  | { name: 'attendance'; startsOver: boolean }
   /** `teams` are the ones that played, when it is recorded from Play. */
   | { name: 'new-game'; teams?: Sides<TeamView> }
   | { name: 'game'; gameId: string }
@@ -76,6 +76,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
 
   /** Whether the open page says that a game was just recorded. */
   const [isGameSaved, setIsGameSaved] = useState(false);
+  /** Whether someone is saying who showed up on Play. Teams made elsewhere wait for them. */
+  const [isChoosing, setIsChoosing] = useState(false);
 
   const place = path[path.length - 1];
   const replace = (...places: Place[]) => setPath([...path.slice(0, -1), ...places]);
@@ -88,11 +90,13 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   function open(next: Place) {
     setPath([...path, next]);
     setIsGameSaved(false);
+    setIsChoosing(false);
   }
 
   function openTab(name: Tab) {
     setPath([{ name }]);
     setIsGameSaved(false);
+    setIsChoosing(false);
   }
 
   /** What Back calls a page. */
@@ -125,6 +129,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     return [...group.hiddenPlayers, ...group.players].find(({ id }) => id === playerId);
   }
 
+  const openBracket = (bracketId: string) => open({ name: 'bracket', bracketId });
+
   function openFromHistory({ id, bracketMatch }: GameView) {
     if (!bracketMatch) return open({ name: 'game', gameId: id });
     const { bracketId, round, slot } = bracketMatch;
@@ -140,14 +146,17 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   function renderPage() {
     switch (place.name) {
       case 'play':
-        if (!group.currentTeams) {
+        if (!group.currentTeams || isChoosing) {
           return (
             <AttendanceScreen
               session={session}
               group={group}
-              startsOver={false}
               onMade={() => openTab('play')}
-              groupLink={groupLink}
+              play={{
+                groupLink,
+                onChoosing: () => setIsChoosing(true),
+                onOpenBracket: openBracket,
+              }}
             />
           );
         }
@@ -156,8 +165,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             session={session}
             currentTeams={group.currentTeams}
             isGameSaved={isGameSaved}
-            onChoosePlayers={() => open({ name: 'attendance', startsOver: false })}
-            onStartOver={() => open({ name: 'attendance', startsOver: true })}
+            brackets={group.brackets}
+            onChoosePlayers={() => open({ name: 'attendance' })}
+            onOpenBracket={openBracket}
             onPlay={(teams) => open({ name: 'new-game', teams })}
             onPickTeams={() => open({ name: 'pick-teams' })}
             groupLink={groupLink}
@@ -169,7 +179,6 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
           <AttendanceScreen
             session={session}
             group={group}
-            startsOver={place.startsOver}
             onMade={() => openTab('play')}
             back={back}
           />
@@ -225,7 +234,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         return (
           <BracketsScreen
             brackets={group.brackets}
-            onOpen={(bracketId) => open({ name: 'bracket', bracketId })}
+            onOpen={openBracket}
             onCreate={() => open({ name: 'new-bracket' })}
           />
         );
@@ -353,7 +362,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             isGameSaved={isGameSaved}
             hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
             onOpen={openFromHistory}
-            onOpenBracket={(bracketId) => open({ name: 'bracket', bracketId })}
+            onOpenBracket={openBracket}
             onOpenDeleted={() => open({ name: 'recently-deleted' })}
             onRecord={() => open({ name: 'new-game' })}
           />
