@@ -16,7 +16,7 @@ export function BracketKind({ isBowl, disabled, onChange }: BracketKindProps) {
       label={label}
       isChosen={isBowl === isBowlKind}
       disabled={disabled}
-      onPress={() => onChange(isBowlKind)}
+      onPress={() => isBowl !== isBowlKind && onChange(isBowlKind)}
     />
   );
   return (
