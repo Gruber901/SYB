@@ -42,13 +42,15 @@ type MatchupScreenProps = {
 /** Where a recorder follows a matchup in a bowl drive by drive, and sees its result. */
 export function MatchupScreen(props: MatchupScreenProps) {
   const { session, bowl, position, quarterbacks, matchup, game, forfeitWinner, back } = props;
-  const { sides, drives, next, winnerIfEnded, canSwapFirst } = matchup;
+  const { sides, needsCatcher, drives, next, winnerIfEnded, canSwapFirst } = matchup;
   const saving = useSaving();
   /** The order of the drive being corrected. */
   const [correcting, setCorrecting] = useState<number>();
   /** Missing until it is tapped. */
   const [isListOpen, setIsListOpen] = useState<boolean>();
   const corrected = correcting === undefined ? undefined : drives[correcting];
+  // Another phone deleted it. A later drive in its place isn't the one to correct.
+  if (correcting !== undefined && !corrected) setCorrecting(undefined);
   // A result from before the app had drives has none to count.
   const touchdowns = game && drives.length === 0 ? game.score : matchup.touchdowns;
   const winner = game && game.result !== 'tie' ? quarterbacks[game.result] : undefined;
@@ -94,6 +96,7 @@ export function MatchupScreen(props: MatchupScreenProps) {
         back={back}
         isTry={corrected.overtimeRound !== undefined}
         offense={sides.offense}
+        needsCatcher={needsCatcher}
         disabled={saving.isSaving}
         correction={{
           drive: corrected,
@@ -157,6 +160,7 @@ export function MatchupScreen(props: MatchupScreenProps) {
         back={back}
         isTry={next.overtimeRound !== undefined}
         offense={sides.offense}
+        needsCatcher={needsCatcher}
         disabled={saving.isSaving}
         footer={
           <>

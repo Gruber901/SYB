@@ -22,6 +22,8 @@ type HistoryScreenProps = {
   showsBrackets: boolean;
   /** Whether to say that a game was just recorded, so that it isn’t recorded twice. */
   isGameSaved: boolean;
+  /** Called when something else is done here, so that this isn't said any more. */
+  onHideSaved: () => void;
   /** Whether there is anything to see in Recently deleted. */
   hasDeleted: boolean;
   onShowBrackets: (showsBrackets: boolean) => void;
@@ -37,8 +39,14 @@ type HistoryScreenProps = {
  */
 export function HistoryScreen(props: HistoryScreenProps) {
   const { session, games, finishedBrackets, showsBrackets, isGameSaved, hasDeleted } = props;
-  const { onShowBrackets, onOpen, onOpenBracket, onOpenDeleted, onRecord } = props;
+  const { onHideSaved, onShowBrackets, onOpen, onOpenBracket, onOpenDeleted, onRecord } = props;
   const saving = useSaving();
+
+  function deleteGame({ id }: GameView) {
+    onHideSaved();
+    saving.save(() => session.deleteGame(id));
+  }
+
   return (
     <Page main={<Button label="Record game" onPress={onRecord} />}>
       <PageScroll title="History">
@@ -93,7 +101,7 @@ export function HistoryScreen(props: HistoryScreenProps) {
                     onDelete={
                       game.laterMatches.length > 0
                         ? undefined
-                        : () => saving.save(() => session.deleteGame(game.id))
+                        : () => deleteGame(game)
                     }
                   >
                     <GameSummary game={game} />

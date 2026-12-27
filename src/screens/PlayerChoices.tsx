@@ -15,19 +15,15 @@ type PlayerChoicesProps = {
 export function PlayerChoices({ players, isChosen, isDisabled, onPress }: PlayerChoicesProps) {
   return (
     <View style={shared.grid}>
-      {players.map((player) => {
-        const name = player.isYou ? `${player.name} (you)` : player.name;
-        return (
-          <Choice
-            key={player.id}
-            label={isChosen(player) ? `✓ ${name}` : name}
-            accessibleLabel={name}
-            isChosen={isChosen(player)}
-            disabled={isDisabled?.(player)}
-            onPress={() => onPress(player.id)}
-          />
-        );
-      })}
+      {players.map((player) => (
+        <Choice
+          key={player.id}
+          label={player.isYou ? `${player.name} (you)` : player.name}
+          isChosen={isChosen(player)}
+          disabled={isDisabled?.(player)}
+          onPress={() => onPress(player.id)}
+        />
+      ))}
     </View>
   );
 }

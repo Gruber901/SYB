@@ -207,6 +207,11 @@ export type MatchupView = {
   hasExtraReceiver: boolean;
   /** Who plays with and against both quarterbacks, by name. Missing until picked. */
   sides?: OffenseAndDefense<PlayerView>;
+  /**
+   * Whether a touchdown has to name who caught it, which it does while someone on offense
+   * is still in the bowl.
+   */
+  needsCatcher: boolean;
   /** Whether the sides can be picked or changed, which they can until the first drive. */
   canPickSides: boolean;
   /** Whether who drives first can change: once sides are picked, until the first drive. */
@@ -232,7 +237,7 @@ export type MatchupView = {
 
 export type DriveView = Drive & {
   /**
-   * Missing without a touchdown, if nobody was on offense, or if it was recorded when the
+   * Missing without a touchdown, if nobody was left on offense, or if it was recorded when the
    * app didn't ask for a catch.
    */
   caughtBy?: PlayerView;
@@ -245,7 +250,7 @@ export type DriveResult =
   | { isTouchdown: false }
   | {
       isTouchdown: true;
-      /** The ID of someone on offense. Left out only if nobody is. */
+      /** The ID of someone on offense. Can be left out only without a `needsCatcher`. */
       caughtBy?: string;
     };
 
@@ -547,7 +552,7 @@ export type GroupSession = {
    * just recorded isn't taken for the one after it. A matchup level after its drives goes
    * on to overtime, whose tries are drives too. The drive that decides it also ends the
    * matchup, and the winner advances. Refused unless a touchdown was caught by someone on
-   * offense, if anyone is.
+   * offense, if any of them are left.
    */
   recordDrive(
     bracketId: string,
@@ -558,7 +563,7 @@ export type GroupSession = {
   /**
    * Corrects a drive that was recorded, given its `order`. The score, and who won, follow,
    * and a matchup left level goes on to overtime. Refused unless a touchdown was caught by
-   * someone on offense, if anyone is.
+   * someone on offense, if any of them are left. It can be someone who has left since.
    *
    * Refused too if it removes more tries or clears other matches than in `agreed`, which
    * is what `checkDriveChange` returned and the person agreed to.
@@ -823,10 +828,11 @@ export function createGroupSession({
   ) {
     const data = requireOpenGroup();
     const bracket = requireBracket(bracketId);
-    const { quarterbacks, record, drives, game } = requireMatchup(bracketId, position);
+    const matchup = requireMatchup(bracketId, position);
+    const { quarterbacks, record, drives, game } = matchup;
     const drive = drives[order];
     if (!record || !drive) throw new Error(`There is no drive ${order} to correct`);
-    const outcome = readDriveResult(result, record);
+    const outcome = readDriveResult(result, record, matchup.needsCatcher);
     const corrected = drives.map((each) => (each === drive ? { ...each, ...outcome } : each));
     const kept = dropAfterDecided(corrected);
     // One that was ended early stays over while the other still can't draw level.
@@ -1516,11 +1522,12 @@ export function createGroupSession({
 
     async recordDrive(bracketId, position, order, result) {
       const { drives: allDrives } = requireOpenGroup();
-      const { quarterbacks, record, drives, next } = requireMatchup(bracketId, position);
+      const matchup = requireMatchup(bracketId, position);
+      const { quarterbacks, record, drives, next } = matchup;
       if (!record) throw new Error('A matchup needs its sides before its drives');
       if (!next) throw new Error('The matchup is over');
       if (order !== next.order) throw new Error(`Drive ${order} isn’t the next one`);
-      const outcome = readDriveResult(result, record);
+      const outcome = readDriveResult(result, record, matchup.needsCatcher);
       const userId = await storage.signIn();
       const drive = newDrive(userId, record, {
         order,
@@ -1758,17 +1765,18 @@ function readOutcome(outcome: GameResult | Score): Pick<GameRecord, 'result' | '
 
 /**
  * Refuses a catch by anyone who isn't on offense in the matchup, and a touchdown without
- * a catch unless nobody is.
+ * a catch if it needs one.
  */
 function readDriveResult(
   result: DriveResult,
   { sides }: MatchupRecord,
+  needsCatcher: boolean,
 ): Pick<DriveRecord, 'isTouchdown' | 'caughtBy'> {
   const caughtBy = (result.isTouchdown && result.caughtBy) || null;
   if (caughtBy !== null && !sides.offense.includes(caughtBy)) {
     throw new Error('Only someone on offense can catch a touchdown');
   }
-  if (result.isTouchdown && caughtBy === null && sides.offense.length > 0) {
+  if (result.isTouchdown && caughtBy === null && needsCatcher) {
     throw new Error('A touchdown needs whoever caught it');
   }
   return { isTouchdown: result.isTouchdown, caughtBy };
@@ -2193,6 +2201,8 @@ function readMatchup(
       order: drives.length,
       overtimeRound: overtimeRoundOf(drives.length),
     },
+    needsCatcher:
+      record?.sides.offense.some((id) => !listLeftIds(bracket).includes(id)) ?? false,
     canPickSides: !isUnderway,
     canSwapFirst: record !== undefined && !isUnderway,
     winnerIfEnded: isOver ? undefined : winnerAfter(drives),
@@ -2290,6 +2300,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
         offense: viewPlayers(record.sides.offense),
         defense: viewPlayers(record.sides.defense),
       },
+      needsCatcher: matchup.needsCatcher,
       canPickSides: matchup.canPickSides,
       canSwapFirst: matchup.canSwapFirst,
       drives: drives.map(({ side, isTouchdown, caughtBy, order }) => ({

@@ -24,6 +24,8 @@ type TeamsScreenProps = {
   brackets: BracketView[];
   /** Whether to say that a game was just saved, so that it isn't recorded twice. */
   isGameSaved: boolean;
+  /** Called when the teams are changed, so that this isn't said any more. */
+  onHideSaved: () => void;
   onChoosePlayers: () => void;
   onOpenBracket: (bracketId: string) => void;
   /** Starts a game between two teams. */
@@ -43,6 +45,7 @@ export function TeamsScreen(props: TeamsScreenProps) {
     currentTeams,
     brackets,
     isGameSaved,
+    onHideSaved,
     onChoosePlayers,
     onOpenBracket,
     onPlay,
@@ -59,12 +62,14 @@ export function TeamsScreen(props: TeamsScreenProps) {
     .find(({ id }) => id === movingId);
 
   async function move(playerId: string, teamNumber: number) {
+    onHideSaved();
     if (await saving.save(() => session.movePlayer(playerId, teamNumber))) {
       setMovingId(undefined);
     }
   }
 
   function reshuffle() {
+    onHideSaved();
     setMovingId(undefined);
     saving.save(() => session.reshuffleTeams());
   }

@@ -218,7 +218,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Regulation is two drives each, alternating. The other quarterback plays defense during each drive.
 - The matchup may be ended early only when the quarterback with a drive left cannot draw level.
 - Overtime is played in rounds of one try each. It ends after a complete round in which exactly one quarterback scores. Tries keep alternating, so whoever had the first drive goes first in each round. **(default)**
-- A touchdown names who caught it, unless nobody is on offense because everyone but the two quarterbacks has left. One the quarterback ran in is recorded as a catch too.
+- A touchdown names who caught it while anyone on offense is still in the bowl. Sides stay as they were after the first drive, so everyone on offense can leave during a matchup. After that, a touchdown is recorded without asking who caught it. Correcting an earlier drive still offers everyone who was on offense, but doesn't require an answer. One the quarterback ran in is recorded as a catch too.
 - Touchdowns recorded without a catch before this rule are kept and count for the quarterback.
 - A defensive touchdown is recorded as "No touchdown" for the drive.
 - Overtime touchdowns count in player touchdown totals.

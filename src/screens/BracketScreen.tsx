@@ -28,6 +28,10 @@ type BracketScreenProps = {
   bracket: BracketView;
   /** The match whose round to show first. Unless given, the round being played. */
   start?: MatchPosition;
+  /** Whether to say that a match was just saved from its page. */
+  isGameSaved: boolean;
+  /** Called when something else is done here, so that this isn't said any more. */
+  onHideSaved: () => void;
   /** Opens a match to give it a score or correct it, or in a bowl to record its drives. */
   onOpenMatch: (position: MatchPosition) => void;
   /** Opens a match in a bowl to pick its sides. */
@@ -47,7 +51,8 @@ type BracketScreenProps = {
  * While the order is being changed, tapping two teams in the first round swaps them.
  */
 export function BracketScreen(props: BracketScreenProps) {
-  const { session, bracket, start, onOpenMatch, onPickSides } = props;
+  const { session, bracket, start, isGameSaved, onHideSaved } = props;
+  const { onOpenMatch, onPickSides } = props;
   const { onLeave, onShowFull, onDeleted, back } = props;
   const { isBowl, rounds, playing, teams, champion, finishedOn, canReorder } = bracket;
   const [round, setRound] = useState(
@@ -99,6 +104,17 @@ export function BracketScreen(props: BracketScreenProps) {
     if (await deleting.save(() => session.deleteBracket(bracket.id))) onDeleted();
   }
 
+  function showRound(index: number) {
+    onHideSaved();
+    setRound(index);
+  }
+
+  /** The match shows its result at once, so nothing else says that it was saved. */
+  function recordWinner(position: MatchPosition, winner: SideKey) {
+    onHideSaved();
+    saving.save(() => session.recordMatch(bracket.id, position, { winner }));
+  }
+
   function describeDeleting(): string {
     const { gameCount } = bracket;
     const effect =
@@ -115,6 +131,7 @@ export function BracketScreen(props: BracketScreenProps) {
         ? `Now tap the ${teamWord} to swap with ${moving.name}.`
         : `To swap two ${teamWord}s, tap one and then the other.`;
     }
+    if (isGameSaved) return '✓ Game saved';
     if (rounds[round].some(isPlayable)) return 'Tap the team that won.';
     return !playingMatchup && rounds[round].some(needsSides)
       ? 'Pick the sides of a matchup to play it.'
@@ -172,11 +189,7 @@ export function BracketScreen(props: BracketScreenProps) {
         aria-pressed={isReordering ? isMoving : undefined}
         aria-label={isReordering ? undefined : `${team.name} won`}
         disabled={saving.isSaving}
-        onPress={() =>
-          isReordering
-            ? move(team)
-            : saving.save(() => session.recordMatch(bracket.id, position, { winner: key }))
-        }
+        onPress={() => (isReordering ? move(team) : recordWinner(position, key))}
         style={[styles.side, styles.tappable, isMoving && styles.chosen]}
       >
         {contents}
@@ -220,7 +233,7 @@ export function BracketScreen(props: BracketScreenProps) {
                   label={nameRound(index, rounds.length)}
                   isChosen={index === round}
                   isCompact
-                  onPress={() => setRound(index)}
+                  onPress={() => showRound(index)}
                 />
               </View>
             ))}

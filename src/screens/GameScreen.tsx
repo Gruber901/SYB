@@ -179,7 +179,7 @@ export function GameScreen(props: GameScreenProps) {
           {winnerChoice('b')}
         </View>
         <Choice
-          label={result === 'tie' ? '✓ Tie' : 'Tie'}
+          label="Tie"
           isChosen={result === 'tie'}
           disabled={hasPoints}
           onPress={() => setWinner('tie')}

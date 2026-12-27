@@ -89,30 +89,28 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
 
   const { width, height } = useWindowDimensions();
   const place = path[path.length - 1];
-  const replace = (...places: Place[]) => setPath([...path.slice(0, -1), ...places]);
-  const goBack = () => setPath(path.slice(0, -1));
+  const open = (next: Place) => show([...path, next]);
+  const replace = (...places: Place[]) => show([...path.slice(0, -1), ...places]);
+  const openTab = (name: Tab) => show([{ name }]);
+  const goBack = () => show(path.slice(0, -1));
 
   // Every page that isn't a tab's first has one before it.
   const back: PageLink = { label: nameOf(path[path.length - 2]), onPress: goBack };
   const groupLink: PageLink = { label: group.name, onPress: () => open({ name: 'group' }) };
 
-  /** Goes back after saving a game. A bracket shows its result, so only History says so. */
+  function show(places: Place[]) {
+    setPath(places);
+    setIsGameSaved(false);
+    setIsChoosing(false);
+  }
+
+  /** Goes back after saving a game, to History or a bracket, which then says so. */
   function goBackSaved() {
     goBack();
-    setIsGameSaved(path[path.length - 2].name === 'history');
+    setIsGameSaved(true);
   }
 
-  function open(next: Place) {
-    setPath([...path, next]);
-    setIsGameSaved(false);
-    setIsChoosing(false);
-  }
-
-  function openTab(name: Tab) {
-    setPath([{ name }]);
-    setIsGameSaved(false);
-    setIsChoosing(false);
-  }
+  const hideSaved = () => setIsGameSaved(false);
 
   /** What Back calls a page. */
   function nameOf(opened: Place | undefined): string {
@@ -180,6 +178,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             session={session}
             currentTeams={group.currentTeams}
             isGameSaved={isGameSaved}
+            onHideSaved={hideSaved}
             brackets={group.brackets}
             onChoosePlayers={() => open({ name: 'attendance' })}
             onOpenBracket={openBracket}
@@ -297,6 +296,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             <FullBracketScreen
               bracket={bracket}
               start={place.start}
+              isGameSaved={isGameSaved}
               onOpenMatch={(position) => openMatch('match', position)}
               onPickSides={(position) => openMatch('pick-sides', position)}
               onShowRounds={() => replace({ name: 'bracket', bracketId })}
@@ -309,6 +309,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             session={session}
             bracket={bracket}
             start={place.start}
+            isGameSaved={isGameSaved}
+            onHideSaved={hideSaved}
             onOpenMatch={(position) => openMatch('match', position)}
             onPickSides={(position) => openMatch('pick-sides', position)}
             // Coming back shows the round being played, which may be another by then.
@@ -398,6 +400,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             showsBrackets={place.showsBrackets ?? false}
             onShowBrackets={(showsBrackets) => replace({ name: 'history', showsBrackets })}
             isGameSaved={isGameSaved}
+            onHideSaved={hideSaved}
             hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
             onOpen={openFromHistory}
             onOpenBracket={openBracket}

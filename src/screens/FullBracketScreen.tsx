@@ -17,6 +17,8 @@ type FullBracketScreenProps = {
   bracket: BracketView;
   /** The match to show first. Unless given, the one being played or next, or the champion. */
   start?: MatchPosition;
+  /** Whether to say that a match was just saved from its page. */
+  isGameSaved: boolean;
   /** Opens a match to give it a score or correct it, or in a bowl to record its drives. */
   onOpenMatch: (position: MatchPosition) => void;
   /** Opens a match in a bowl to pick its sides. */
@@ -27,7 +29,7 @@ type FullBracketScreenProps = {
 
 /** Shows a whole bracket, with a column for each round and lines from match to match. */
 export function FullBracketScreen(props: FullBracketScreenProps) {
-  const { bracket, start, onOpenMatch, onPickSides, onShowRounds, back } = props;
+  const { bracket, start, isGameSaved, onOpenMatch, onPickSides, onShowRounds, back } = props;
   const { name, rounds, playing, champion } = bracket;
   // Kept, so that the page doesn't move by itself when a result comes in.
   const [first] = useState(() => start ?? findStart(bracket));
@@ -97,6 +99,12 @@ export function FullBracketScreen(props: FullBracketScreenProps) {
           )}
         </ScrollView>
       </PageScroll>
+      {/* In view however far down the bracket opens. */}
+      {isGameSaved && (
+        <Text role="status" style={shared.body}>
+          ✓ Game saved
+        </Text>
+      )}
     </Page>
   );
 }

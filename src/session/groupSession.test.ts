@@ -3239,6 +3239,51 @@ test('a touchdown has to say who on offense caught it', async () => {
   ]);
 });
 
+/** Opens a group with a bowl of 5, and a drive in its matchup with two on offense. */
+async function openAppWithTwoReceivers() {
+  const { session, id } = await openAppWithBowl(5);
+  const slot = bracketIn(session, id).rounds[0].findIndex(({ isBye }) => !isBye);
+  const position = { round: 0, slot };
+  const [first, second] = await pickSides(session, id, position);
+  await session.recordDrive(id, position, 0, NO_TOUCHDOWN);
+  return { session, id, position, first, second };
+}
+
+test('nobody has to catch a touchdown once everyone on offense left during the matchup', async () => {
+  const { session, id, position, first, second } = await openAppWithTwoReceivers();
+  const { sides } = matchupIn(session, id, position);
+
+  await session.leaveBowl(id, first.id);
+  expect(matchupIn(session, id, position).needsCatcher).toBe(true);
+  await expect(session.recordDrive(id, position, 1, NO_CATCH)).rejects.toThrow(/caught/);
+
+  await session.leaveBowl(id, second.id);
+  expect(matchupIn(session, id, position)).toMatchObject({ needsCatcher: false, sides });
+  await session.recordDrive(id, position, 1, NO_CATCH);
+  const [, drive] = matchupIn(session, id, position).drives;
+  expect(drive).toMatchObject({ isTouchdown: true, caughtBy: undefined });
+});
+
+test('a corrected drive can name someone who left, and has to name one only while one stays', async () => {
+  const { session, id, position, first, second } = await openAppWithTwoReceivers();
+  const { defense } = matchupIn(session, id, position).sides!;
+  const correctTo = (caughtBy?: string) =>
+    session.changeDrive(id, position, 0, { isTouchdown: true, caughtBy });
+  const catcher = () => matchupIn(session, id, position).drives[0].caughtBy;
+
+  await session.leaveBowl(id, first.id);
+  await expect(correctTo()).rejects.toThrow(/caught/);
+  await correctTo(first.id);
+  expect(catcher()).toEqual(first);
+
+  await session.leaveBowl(id, second.id);
+  await expect(correctTo(defense[0].id)).rejects.toThrow(/offense/);
+  await correctTo(second.id);
+  expect(catcher()).toEqual(second);
+  await correctTo();
+  expect(catcher()).toBeUndefined();
+});
+
 test('a matchup can end early once the quarterback with a drive left can’t draw level', async () => {
   const { session, id, captain } = await openAppWithMatchup();
   const winnerNow = () => matchupIn(session, id, FIRST).winnerIfEnded;
@@ -3708,7 +3753,8 @@ test('a matchup underway keeps its sides when a receiver leaves', async () => {
 
   await session.leaveBowl(id, receiver.id);
 
-  expect(matchupIn(session, id, FIRST)).toEqual(before);
+  // Nobody is left on offense to catch a touchdown.
+  expect(matchupIn(session, id, FIRST)).toEqual({ ...before, needsCatcher: false });
 });
 
 test('a matchup can be played with one other player left, or none', async () => {

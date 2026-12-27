@@ -185,8 +185,9 @@ Team 1 and Team 2 keep the same name and color everywhere. The colors are bright
 - Teams in a team bracket don't get team colors, so that these can't be confused with green, red and yellow. **(default)**
 
 ### Drives
-- A touchdown must name who caught it whenever anyone is on offense. The group session refuses one without a catch, both when recording and when correcting. The type of a drive's result still allows a missing catcher, for the next case.
-- If nobody is on offense, because everyone but the two quarterbacks has left, a touchdown is saved without a catcher and the question isn't asked.
+- A touchdown must name who caught it while anyone on offense is still in the bowl. The group session refuses one without a catch, both when recording and when correcting. The type of a drive's result still allows a missing catcher, for the next case.
+- If nobody is left on offense, a touchdown is saved without a catcher and the question isn't asked. That is so when everyone but the two quarterbacks has left, and when everyone on offense left after the first drive, since the sides then stay as they were.
+- Correcting an earlier drive still offers everyone who was on offense, since someone who has left may have caught it. An answer is required only while one of them is still in the bowl.
 - Touchdowns recorded earlier without a catch are kept, counted for the quarterback, and shown as "Touchdown, no catch". Correcting one that stays a touchdown requires choosing who caught it.
 - The access rules keep accepting a touchdown without a catch. They have to for the case above, and a phone with an older copy of the app may still send one. No stored data is changed.
 - "Who caught it?" appears under the touchdown choice, and choices already on screen don't move.

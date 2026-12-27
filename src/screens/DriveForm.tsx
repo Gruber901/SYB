@@ -22,6 +22,8 @@ type DriveFormProps = {
   /** Whether it is one of overtime's tries. */
   isTry: boolean;
   offense: PlayerView[];
+  /** Whether a touchdown has to say who caught it. */
+  needsCatcher: boolean;
   disabled: boolean;
   /** Given to correct a drive that was recorded, rather than record the next one. */
   correction?: {
@@ -37,13 +39,16 @@ type DriveFormProps = {
 
 /** A page that asks how a drive ended and then who caught it. Or corrects one. */
 export function DriveForm(props: DriveFormProps) {
-  const { title, back, children, footer, isTry, offense, disabled, correction, onSave } = props;
+  const { title, back, children, footer, isTry, offense, needsCatcher, disabled } = props;
+  const { correction, onSave } = props;
   const recorded = correction?.drive;
   const [isTouchdown, setIsTouchdown] = useState(recorded?.isTouchdown);
   const [catcherId, setCatcherId] = useState(recorded?.caughtBy?.id);
   const [isAsking, setIsAsking] = useState(false);
   const saving = useSaving();
   const isBusy = disabled || saving.isSaving;
+  // An earlier drive may have been caught by someone who has since left.
+  const asksCatcher = needsCatcher || (correction !== undefined && offense.length > 0);
   const turn = isTry ? 'try' : 'drive';
   const result = readResult();
   const missing = describeMissing();
@@ -51,14 +56,14 @@ export function DriveForm(props: DriveFormProps) {
   const warning = change && correction?.describe(change);
   const save = () => result && saving.save(() => onSave(result, change));
 
-  /** Missing until every question is answered. */
+  /** Missing until every question that needs an answer has one. */
   function readResult(): DriveResult | undefined {
     if (isTouchdown === undefined) return undefined;
-    if (!isTouchdown) return { isTouchdown };
-    if (offense.length === 0) return { isTouchdown };
+    if (!isTouchdown || !asksCatcher) return { isTouchdown };
     // Another phone may have changed the sides since the catcher was tapped.
     const catcher = offense.find(({ id }) => id === catcherId);
-    return catcher && { isTouchdown, caughtBy: catcher.id };
+    if (!catcher && needsCatcher) return undefined;
+    return { isTouchdown, caughtBy: catcher?.id };
   }
 
   function describeMissing(): string | undefined {
@@ -111,7 +116,7 @@ export function DriveForm(props: DriveFormProps) {
             right={outcome('No touchdown', false)}
           />
         </View>
-        {isTouchdown && offense.length > 0 && (
+        {isTouchdown && asksCatcher && (
           <View role="group" aria-label="Who caught it?" style={styles.question}>
             <Text style={shared.heading}>Who caught it?</Text>
             <View style={styles.catchers}>
