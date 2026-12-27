@@ -4,16 +4,18 @@ import { fontFamily, shared } from './style';
 
 type DateFieldProps = {
   label: string;
+  /** Whether what is around it already shows the label. It is still read aloud. */
+  hidesLabel?: boolean;
   /** Such as "2026-12-25", or empty while the date is incomplete. */
   value: string;
   onChange: (date: string) => void;
 };
 
 /** Opens the phone's own calendar. React Native has no date field, so this is the browser's. */
-export function DateField({ label, value, onChange }: DateFieldProps) {
+export function DateField({ label, hidesLabel, value, onChange }: DateFieldProps) {
   return (
     <View style={{ gap: 8 }}>
-      <Text style={shared.heading}>{label}</Text>
+      {!hidesLabel && <Text style={shared.heading}>{label}</Text>}
       <View style={boxStyle}>
         <input
           type="date"

@@ -96,6 +96,12 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   const back: PageLink = { label: nameOf(path[path.length - 2]), onPress: goBack };
   const groupLink: PageLink = { label: group.name, onPress: () => open({ name: 'group' }) };
 
+  /** Goes back after saving a game. A bracket shows its result, so only History says so. */
+  function goBackSaved() {
+    goBack();
+    setIsGameSaved(path[path.length - 2].name === 'history');
+  }
+
   function open(next: Place) {
     setPath([...path, next]);
     setIsGameSaved(false);
@@ -210,10 +216,11 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             group={group}
             teams={place.teams}
             // From Play, back to the teams, so that a rematch takes few taps.
-            onDone={() => {
+            onSaved={() => {
               openTab(place.teams ? 'play' : 'history');
               setIsGameSaved(true);
             }}
+            onDeleted={goBack}
             back={back}
           />
         );
@@ -224,7 +231,14 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         // opening again by itself if someone restores it.
         if (!game) break;
         return (
-          <GameScreen session={session} group={group} game={game} onDone={goBack} back={back} />
+          <GameScreen
+            session={session}
+            group={group}
+            game={game}
+            onSaved={goBackSaved}
+            onDeleted={goBack}
+            back={back}
+          />
         );
       }
 
@@ -368,7 +382,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             position={position}
             match={match}
             teams={teams}
-            onDone={goBack}
+            onSaved={goBackSaved}
+            onDeleted={goBack}
             back={back}
           />
         );
