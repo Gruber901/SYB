@@ -39,6 +39,24 @@ export function isWithin(date: string, { from, to }: DateRange): boolean {
   return from <= date && date <= to;
 }
 
+/** What the leaderboard can cover: everything, or up to today from this long ago. */
+export type Period = 'all' | 'week' | 'month' | 'year';
+
+/**
+ * The first date of a period that ends today: the same day a week, month or year
+ * earlier, or the last day of that month if it is too short.
+ */
+export function startOfPeriod(period: Exclude<Period, 'all'>, today: string): string {
+  const [year, month, day] = today.split('-').map(Number);
+  // In UTC, so that a clock change can't move it to another day.
+  const write = (time: number) => new Date(time).toISOString().slice(0, 10);
+  if (period === 'week') return write(Date.UTC(year, month - 1, day - 7));
+  const startMonth = month - 1 - (period === 'month' ? 1 : 12);
+  // Day 0 is the last day of the month before.
+  const lastDay = new Date(Date.UTC(year, startMonth + 1, 0)).getUTCDate();
+  return write(Date.UTC(year, startMonth, Math.min(day, lastDay)));
+}
+
 /** Whether both sides have whole numbers of points, from 0 up. */
 export function isValidScore({ a, b }: Score): boolean {
   return [a, b].every(isCount);
