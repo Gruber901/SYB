@@ -1301,62 +1301,125 @@ test('a game counts for everyone on both sides, and correcting who played moves 
   ]);
 });
 
-/** Alex loses to Sam the day before and on both days of a weekend, and to Jo the day after. */
-async function openAppAroundWeekend() {
-  const opened = await openAppWithFourPlayers();
-  const { session, sam, alex, jo } = opened;
-  for (const date of ['2026-12-18', '2026-12-19', '2026-12-20']) {
-    await session.recordGame({ date, sides: { a: [sam], b: [alex] }, outcome: 'a' });
-  }
-  await session.recordGame({
-    date: '2026-12-21',
-    sides: { a: [jo], b: [alex] },
-    outcome: 'a',
+/**
+ * Opens a group where Sam beat Alex on each date, on a phone where it is `today`
+ * until `setToday` is called.
+ */
+async function openAppWithGamesOn(dates: string[], today: string) {
+  let date = today;
+  const session = openApp(undefined, undefined, undefined, undefined, {
+    now: () => new Date(`${date}T12:00:00`),
   });
-  return opened;
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  const sam = playerNamed(session, 'Sam').id;
+  const alex = await session.addPlayer('Alex');
+  await session.addPlayer('Jo');
+  for (const played of dates) {
+    await session.recordGame({ date: played, sides: { a: [sam], b: [alex] }, outcome: 'a' });
+  }
+  const setToday = (next: string) => {
+    date = next;
+  };
+  return { session, alex, setToday };
 }
 
-test('a date range counts games on both end dates, and none outside them', async () => {
-  const { session } = await openAppAroundWeekend();
+test('the past week counts games from the same weekday last week to today', async () => {
+  const { session } = await openAppWithGamesOn(
+    ['2026-12-19', '2026-12-20', '2026-12-27', '2026-12-28'],
+    '2026-12-27',
+  );
 
-  const weekend = session.leaderboardBetween({ from: '2026-12-19', to: '2026-12-20' });
+  const { rows, from } = session.leaderboardFor('week');
 
-  // Jo only played the day after, so isn't listed.
-  expect(withNames(weekend)).toEqual([
+  expect(from).toBe('2026-12-20');
+  // Jo has no games, so isn't listed.
+  expect(withNames(rows)).toEqual([
     { name: 'Sam', rank: 1, wins: 2, losses: 0, ties: 0, gamesPlayed: 2, winPercentage: 100 },
     { name: 'Alex', rank: 2, wins: 0, losses: 2, ties: 0, gamesPlayed: 2, winPercentage: 0 },
   ]);
-  expect(leaderboardIn(session)).toMatchObject([
-    { name: 'Sam', wins: 3 },
-    { name: 'Jo', wins: 1 },
-    { name: 'Alex', gamesPlayed: 4 },
-  ]);
 });
 
-test('a date range can be one day, and lists nobody when it has no games', async () => {
-  const { session } = await openAppAroundWeekend();
+test.each([
+  ['week', '2026-12-27', '2026-12-20', '2026-12-19'],
+  ['month', '2026-12-27', '2026-11-27', '2026-11-26'],
+  ['year', '2026-12-27', '2025-12-27', '2025-12-26'],
+  // Across a new year.
+  ['week', '2027-01-03', '2026-12-27', '2026-12-26'],
+  ['month', '2027-01-15', '2026-12-15', '2026-12-14'],
+  // The day doesn't exist, so the last one of that month is used.
+  ['month', '2026-03-31', '2026-02-28', '2026-02-27'],
+  ['month', '2028-03-31', '2028-02-29', '2028-02-28'],
+  ['month', '2026-07-31', '2026-06-30', '2026-06-29'],
+  ['year', '2028-02-29', '2027-02-28', '2027-02-27'],
+] as const)(
+  'the past %s on %s starts on %s, and leaves out the day before',
+  async (period, today, first, dayBefore) => {
+    const { session } = await openAppWithGamesOn([dayBefore, first, today], today);
 
-  const monday = session.leaderboardBetween({ from: '2026-12-21', to: '2026-12-21' });
+    const { rows, from } = session.leaderboardFor(period);
 
-  expect(withNames(monday)).toMatchObject([{ name: 'Jo' }, { name: 'Alex' }]);
-  expect(session.leaderboardBetween({ from: '2026-12-22', to: '2026-12-31' })).toEqual([]);
+    expect(from).toBe(first);
+    expect(withNames(rows)).toMatchObject([
+      { name: 'Sam', wins: 2 },
+      { name: 'Alex', losses: 2 },
+    ]);
+  },
+);
+
+test('games dated later than today count only in all time', async () => {
+  const { session } = await openAppWithGamesOn(['2026-12-28'], '2026-12-27');
+
+  for (const period of ['week', 'month', 'year'] as const) {
+    expect(session.leaderboardFor(period).rows).toEqual([]);
+  }
+  const allTime = session.leaderboardFor('all');
+  expect(allTime.from).toBeUndefined();
+  expect(allTime.rows).toEqual(groupIn(session).leaderboard);
+  expect(withNames(allTime.rows)).toMatchObject([{ name: 'Sam', wins: 1 }, { name: 'Alex' }]);
 });
 
-test('a date range lists hidden players and leaves out deleted games', async () => {
-  const { session, jo } = await openAppAroundWeekend();
-  const range = { from: '2026-12-20', to: '2026-12-21' };
-  await session.hidePlayer(jo);
-  const sunday = groupIn(session).games.find(({ date }) => date === '2026-12-20')!;
+test('a period without games lists nobody, and still says when it starts', async () => {
+  const { session } = await openAppWithGamesOn(['2026-12-01'], '2026-12-27');
 
-  await session.deleteGame(sunday.id);
+  expect(session.leaderboardFor('week')).toEqual({ rows: [], from: '2026-12-20' });
+});
 
-  expect(withNames(session.leaderboardBetween(range))).toMatchObject([
-    { name: 'Jo', wins: 1 },
+test('a period moves on when a new day starts while the app is open', async () => {
+  const { session, setToday } = await openAppWithGamesOn(
+    ['2026-12-20', '2026-12-28'],
+    '2026-12-27',
+  );
+  expect(session.leaderboardFor('week').from).toBe('2026-12-20');
+
+  setToday('2026-12-28');
+
+  const { rows, from } = session.leaderboardFor('week');
+  expect(from).toBe('2026-12-21');
+  // The game of the new day counts, and the one a week before the old day doesn't.
+  expect(withNames(rows)).toMatchObject([
+    { name: 'Sam', wins: 1 },
     { name: 'Alex', losses: 1 },
   ]);
 });
 
-test('starting totals count in all time, but not in a date range', async () => {
+test('a period lists hidden players and leaves out deleted games', async () => {
+  const { session, alex } = await openAppWithGamesOn(
+    ['2026-12-25', '2026-12-26'],
+    '2026-12-27',
+  );
+  await session.hidePlayer(alex);
+
+  await session.deleteGame(groupIn(session).games[0].id);
+
+  expect(withNames(session.leaderboardFor('week').rows)).toMatchObject([
+    { name: 'Sam', wins: 1 },
+    { name: 'Alex', losses: 1 },
+  ]);
+});
+
+test('starting totals count in all time, but not in a period', async () => {
   const { session, sam, alex, jo } = await openAppWithFourPlayers();
   await recordResults(session, sam, alex, ['a']);
 
@@ -1369,8 +1432,7 @@ test('starting totals count in all time, but not in a date range', async () => {
     { name: 'Sam', rank: 2, wins: 1, losses: 0, ties: 0, gamesPlayed: 1, winPercentage: 100 },
     { name: 'Jo', rank: 3, wins: 0, losses: 3, ties: 0, gamesPlayed: 3, winPercentage: 0 },
   ]);
-  const thatDay = session.leaderboardBetween({ from: '2026-12-25', to: '2026-12-25' });
-  expect(withNames(thatDay)).toEqual([
+  expect(withNames(session.leaderboardFor('week').rows)).toEqual([
     { name: 'Sam', rank: 1, wins: 1, losses: 0, ties: 0, gamesPlayed: 1, winPercentage: 100 },
     { name: 'Alex', rank: 2, wins: 0, losses: 1, ties: 0, gamesPlayed: 1, winPercentage: 0 },
   ]);
@@ -2342,8 +2404,11 @@ test('deleting a bracket takes its games with it, and any member can restore bot
     { name: 'Sam', wins: 1, losses: 0 },
     { name: 'Alex', wins: 0, losses: 1 },
   ]);
-  const today = { from: '2026-12-25', to: '2026-12-25' };
-  expect(session.leaderboardBetween(today)).toEqual([]);
+  // Only the other game is left.
+  expect(withNames(session.leaderboardFor('week').rows)).toMatchObject([
+    { name: 'Sam', gamesPlayed: 1 },
+    { name: 'Alex', gamesPlayed: 1 },
+  ]);
 
   await friend.restoreBracket(id);
 

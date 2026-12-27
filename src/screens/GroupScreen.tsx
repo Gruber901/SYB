@@ -6,6 +6,7 @@ import type {
   GroupSummary,
   GroupView,
   MatchPosition,
+  Period,
   PlayerView,
   Sides,
   TeamView,
@@ -21,7 +22,7 @@ import { GroupSettingsScreen } from './GroupSettingsScreen';
 import { GroupsScreen } from './GroupsScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
-import { LeaderboardScreen, type Period } from './LeaderboardScreen';
+import { LeaderboardScreen } from './LeaderboardScreen';
 import { LeaveBowlScreen } from './LeaveBowlScreen';
 import { MatchScreen } from './MatchScreen';
 import { MatchupScreen } from './MatchupScreen';
@@ -72,7 +73,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   /** The open page last, after the ones Back leads through. The first is a tab's. */
   const [path, setPath] = useState<Place[]>([{ name: 'play' }]);
   // Kept here, so that coming back from a player shows the same leaderboard.
-  const [period, setPeriod] = useState<Period>({ isAllTime: true });
+  const [period, setPeriod] = useState<Period>('all');
 
   /** Whether the open page says that a game was just recorded. */
   const [isGameSaved, setIsGameSaved] = useState(false);
@@ -214,7 +215,6 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         return (
           <LeaderboardScreen
             session={session}
-            group={group}
             period={period}
             onChangePeriod={setPeriod}
             onOpenPlayer={(playerId) => open({ name: 'player', playerId })}

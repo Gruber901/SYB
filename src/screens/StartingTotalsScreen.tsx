@@ -60,8 +60,8 @@ export function StartingTotalsScreen({ session, player, onDone, back }: Starting
     >
       <PageScroll title={`Starting totals for ${player.name}`}>
         <Text style={shared.body}>
-          Enter results from before you used this app. They count in “All time” on the
-          leaderboard, but not in a date range.
+          Enter results from before you used this app. On the leaderboard, they
+          count only in “All time”.
         </Text>
         <View style={styles.fields}>
           {field('wins', 'Wins')}
