@@ -26,14 +26,16 @@ import { useSaving } from './useSaving';
 type BracketScreenProps = {
   session: GroupSession;
   bracket: BracketView;
-  /** The round to show first. Unless given, the one being played. */
-  startRound?: number;
+  /** The match whose round to show first. Unless given, the round being played. */
+  start?: MatchPosition;
   /** Opens a match to give it a score or correct it, or in a bowl to record its drives. */
   onOpenMatch: (position: MatchPosition) => void;
   /** Opens a match in a bowl to pick its sides. */
   onPickSides: (position: MatchPosition) => void;
   /** Opens the list of who can leave a bowl. */
   onLeave: () => void;
+  /** Shows the whole bracket instead. */
+  onShowFull: () => void;
   /** Called once the bracket is deleted. */
   onDeleted: () => void;
   back: PageLink;
@@ -45,11 +47,11 @@ type BracketScreenProps = {
  * While the order is being changed, tapping two teams in the first round swaps them.
  */
 export function BracketScreen(props: BracketScreenProps) {
-  const { session, bracket, startRound, onOpenMatch, onPickSides } = props;
-  const { onLeave, onDeleted, back } = props;
+  const { session, bracket, start, onOpenMatch, onPickSides } = props;
+  const { onLeave, onShowFull, onDeleted, back } = props;
   const { isBowl, rounds, playing, teams, champion, finishedOn, canReorder } = bracket;
   const [round, setRound] = useState(
-    () => startRound ?? playing?.round ?? findCurrentRound(rounds),
+    () => start?.round ?? playing?.round ?? findCurrentRound(rounds),
   );
   const [isReordering, setIsReordering] = useState(false);
   const [movingId, setMovingId] = useState<string>();
@@ -204,11 +206,11 @@ export function BracketScreen(props: BracketScreenProps) {
     >
       {/* Back to the top when the order starts or stops being changed. */}
       <PageScroll key={String(isReordering)}>
-        {/* A row, so that a button fits beside the name. */}
-        <View style={styles.header}>
-          <Text role="heading" style={[shared.title, styles.title]}>
+        <View style={shared.titleRow}>
+          <Text role="heading" style={[shared.title, shared.besideButton]}>
             {bracket.name}
           </Text>
+          {!isReordering && <Button label="Full bracket" look="plain" onPress={onShowFull} />}
         </View>
         {!isReordering && (
           <View role="group" aria-label="Rounds" style={styles.rounds}>
@@ -469,8 +471,6 @@ function findCurrentRound(rounds: BracketMatchView[][]): number {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { flex: 1 },
   // Wraps with enlarged text.
   rounds: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   round: { flexGrow: 1 },
