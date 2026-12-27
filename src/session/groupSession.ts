@@ -231,7 +231,10 @@ export type MatchupView = {
 };
 
 export type DriveView = Drive & {
-  /** Missing without a touchdown or a catch. */
+  /**
+   * Missing without a touchdown, if nobody was on offense, or if it was recorded when the
+   * app didn't ask for a catch.
+   */
   caughtBy?: PlayerView;
   /** Counts from 1. Missing in regulation. */
   overtimeRound?: number;
@@ -242,7 +245,7 @@ export type DriveResult =
   | { isTouchdown: false }
   | {
       isTouchdown: true;
-      /** The ID of someone on offense. Left out if there was no catch. */
+      /** The ID of someone on offense. Left out only if nobody is. */
       caughtBy?: string;
     };
 
@@ -538,7 +541,8 @@ export type GroupSession = {
    * Saves the next drive of a matchup, given its `order` so that one that another phone
    * just recorded isn't taken for the one after it. A matchup level after its drives goes
    * on to overtime, whose tries are drives too. The drive that decides it also ends the
-   * matchup, and the winner advances. Refused unless the catcher is on offense.
+   * matchup, and the winner advances. Refused unless a touchdown was caught by someone on
+   * offense, if anyone is.
    */
   recordDrive(
     bracketId: string,
@@ -548,7 +552,8 @@ export type GroupSession = {
   ): Promise<void>;
   /**
    * Corrects a drive that was recorded, given its `order`. The score, and who won, follow,
-   * and a matchup left level goes on to overtime. Refused unless the catcher is on offense.
+   * and a matchup left level goes on to overtime. Refused unless a touchdown was caught by
+   * someone on offense, if anyone is.
    *
    * Refused too if it removes more tries or clears other matches than in `agreed`, which
    * is what `checkDriveChange` returned and the person agreed to.
@@ -1746,7 +1751,10 @@ function readOutcome(outcome: GameResult | Score): Pick<GameRecord, 'result' | '
   return { result: resultOfScore(outcome), score: { a: outcome.a, b: outcome.b } };
 }
 
-/** Refuses a catch by anyone who isn't on offense in the matchup. */
+/**
+ * Refuses a catch by anyone who isn't on offense in the matchup, and a touchdown without
+ * a catch unless nobody is.
+ */
 function readDriveResult(
   result: DriveResult,
   { sides }: MatchupRecord,
@@ -1754,6 +1762,9 @@ function readDriveResult(
   const caughtBy = (result.isTouchdown && result.caughtBy) || null;
   if (caughtBy !== null && !sides.offense.includes(caughtBy)) {
     throw new Error('Only someone on offense can catch a touchdown');
+  }
+  if (result.isTouchdown && caughtBy === null && sides.offense.length > 0) {
+    throw new Error('A touchdown needs whoever caught it');
   }
   return { isTouchdown: result.isTouchdown, caughtBy };
 }
