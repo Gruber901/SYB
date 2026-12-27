@@ -40,7 +40,7 @@ export function HistoryScreen(props: HistoryScreenProps) {
       <PageScroll title="History">
         {isGameSaved && (
           <Text role="status" style={shared.body}>
-            The game was saved.
+            ✓ Game saved
           </Text>
         )}
         {games.length === 0 && <Text style={shared.body}>No games yet.</Text>}

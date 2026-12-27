@@ -4,10 +4,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import {
   bothSides,
   type GameChanges,
-  type GameResult,
   type GameView,
   type GroupSession,
   type GroupView,
+  type PlayerView,
   resultOfScore,
   type SideKey,
   type Sides,
@@ -16,13 +16,16 @@ import {
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
-import { DateField } from './DateField';
+import { count } from './count';
+import { DateFoldout } from './DateFoldout';
+import { Foldout } from './Foldout';
 import { Missing } from './Missing';
-import { NumberInput } from './NumberInput';
 import { Page, type PageLink, PageScroll } from './Page';
 import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
-import { shared } from './style';
+import { ScoreFields } from './ScoreFields';
+import { shared, teamColor } from './style';
+import { TeamChoice } from './TeamChoice';
 import { useSaving } from './useSaving';
 
 type GameScreenProps = {
@@ -32,14 +35,14 @@ type GameScreenProps = {
   game?: GameView;
   /** The current teams that played, to fill in the sides of a new game. */
   teams?: Sides<TeamView>;
-  /** Called once the game is saved or deleted. */
-  onDone: () => void;
+  onSaved: () => void;
+  onDeleted: () => void;
   back: PageLink;
 };
 
 /** Records a game, or edits one that is saved. */
 export function GameScreen(props: GameScreenProps) {
-  const { session, group, game, teams, onDone, back } = props;
+  const { session, group, game, teams, onSaved, onDeleted, back } = props;
   // What was there on opening. Only what differs from it is saved, so that
   // changes made meanwhile on another phone aren't undone.
   const [opened] = useState(() => readGame(game, teams, session.today()));
@@ -47,6 +50,7 @@ export function GameScreen(props: GameScreenProps) {
   const [sideOf, setSideOf] = useState(opened.sideOf);
   const [winner, setWinner] = useState(opened.winner);
   const [points, setPoints] = useState(opened.points);
+  const [arePlayersOpen, setArePlayersOpen] = useState(!game && !teams);
   const saving = useSaving();
 
   // Players who aren't active are listed only if they are in the game, or were
@@ -66,18 +70,21 @@ export function GameScreen(props: GameScreenProps) {
   const result = hasPoints ? score && resultOfScore(score) : winner;
   const outcome = hasPoints ? score : winner;
 
-  const missing = describeMissing();
+  // A saved game doesn't keep the numbers its teams had.
+  const numbers = opened.teamNumbers ?? { a: 1, b: 2 };
+  const names = { a: `Team ${numbers.a}`, b: `Team ${numbers.b}` };
+
   const changes = listChanges();
-  const canSave =
-    !saving.isSaving && missing === undefined && Object.keys(changes).length > 0;
+  const missing = describeMissing();
 
   function describeMissing(): string | undefined {
     if (sides.a.length === 0 || sides.b.length === 0) {
-      return 'Pick at least one player for each side.';
+      return 'Pick players for both teams';
     }
-    if (hasPoints && !score) return 'Enter both scores, or neither.';
-    if (!outcome) return 'Tap who won, or “Tie”.';
-    if (date === '') return 'Choose the date.';
+    if (hasPoints && !score) return 'Enter both scores, or neither';
+    if (!outcome) return 'Tap who won to save';
+    if (date === '') return 'Choose the date to save';
+    if (Object.keys(changes).length === 0) return 'Nothing has changed yet';
     return undefined;
   }
 
@@ -109,31 +116,39 @@ export function GameScreen(props: GameScreenProps) {
         ? session.editGame(game.id, changes)
         : session.recordGame({ date, sides, outcome }),
     );
-    if (isSaved) onDone();
+    if (isSaved) onSaved();
   }
 
   async function deleteGame({ id }: GameView) {
-    if (await saving.save(() => session.deleteGame(id))) onDone();
+    if (await saving.save(() => session.deleteGame(id))) onDeleted();
   }
 
-  const winnerChoice = (value: GameResult, label: string) => (
-    <View style={styles.third}>
-      <Choice
-        label={label}
-        isChosen={result === value}
-        // A score decides by itself.
-        disabled={hasPoints}
-        onPress={() => setWinner(value)}
-      />
-    </View>
+  /** Only counts them above the open list, which would otherwise move with every tap. */
+  function describePlayers(side: SideKey): string[] {
+    if (sides[side].length === 0) return [];
+    if (arePlayersOpen) return [count(sides[side].length, 'player')];
+    return selectable.filter(({ id }) => sideOf[id] === side).map(({ name }) => name);
+  }
+
+  const winnerChoice = (side: SideKey) => (
+    <TeamChoice
+      name={names[side]}
+      players={describePlayers(side)}
+      color={teamColor(numbers[side])}
+      isChosen={result === side}
+      // A score decides by itself.
+      disabled={hasPoints}
+      onPress={() => setWinner(side)}
+    />
   );
-  const pointsField = (side: SideKey, label: string) => (
-    <View style={styles.third}>
-      <Text style={shared.body}>{label}</Text>
-      <NumberInput
-        accessibleLabel={`${label} score`}
-        value={points[side]}
-        onChange={(digits) => enterPoints(side, digits)}
+  const sideChoice = ({ id, name }: PlayerView, side: SideKey) => (
+    <View style={styles.pick}>
+      <Choice
+        label={names[side]}
+        accessibleLabel={`${name} on ${names[side]}`}
+        isCompact
+        isChosen={sideOf[id] === side}
+        onPress={() => toggle(id, side)}
       />
     </View>
   );
@@ -146,57 +161,52 @@ export function GameScreen(props: GameScreenProps) {
           <Missing text={missing} />
         ) : (
           <Button
-            label={saving.isSaving ? 'Saving…' : 'Save'}
-            disabled={!canSave}
+            label={saving.isSaving ? 'Saving…' : 'Save game'}
+            disabled={saving.isSaving}
             onPress={save}
           />
         )
       }
     >
-      <PageScroll title={game ? 'Edit game' : 'New game'}>
+      <PageScroll title="Who won?">
         {opened.lastChangedBy && (
-          <Text style={shared.body}>
+          <Text style={shared.small}>
             Last changed by {opened.lastChangedBy.isYou ? 'you' : opened.lastChangedBy.name}
           </Text>
         )}
-        {opened.teamNumbers && (
-          <Text style={shared.body}>
-            Side A starts as Team {opened.teamNumbers.a}, and side B as Team{' '}
-            {opened.teamNumbers.b}.
-          </Text>
-        )}
-        <View style={styles.list}>
-          <Text style={shared.heading}>Who played?</Text>
-          {selectable.map(({ id, name }) => (
-            <View key={id} style={styles.row}>
-              <View style={styles.pick}>
-                <Choice
-                  label="A"
-                  accessibleLabel={`${name} on side A`}
-                  isChosen={sideOf[id] === 'a'}
-                  onPress={() => toggle(id, 'a')}
-                />
-              </View>
-              <Text style={[shared.body, styles.name]}>{name}</Text>
-              <View style={styles.pick}>
-                <Choice
-                  label="B"
-                  accessibleLabel={`${name} on side B`}
-                  isChosen={sideOf[id] === 'b'}
-                  onPress={() => toggle(id, 'b')}
-                />
-              </View>
-            </View>
-          ))}
+        <View style={shared.grid}>
+          {winnerChoice('a')}
+          {winnerChoice('b')}
         </View>
-        <View style={styles.list}>
-          <Text style={shared.heading}>Score (optional)</Text>
-          <View style={styles.row}>
-            {pointsField('a', 'Side A')}
-            {pointsField('b', 'Side B')}
-          </View>
+        <Choice
+          label={result === 'tie' ? '✓ Tie' : 'Tie'}
+          isChosen={result === 'tie'}
+          disabled={hasPoints}
+          onPress={() => setWinner('tie')}
+        />
+        <ScoreFields
+          names={names}
+          points={points}
+          isDeciding={hasPoints}
+          onChange={enterPoints}
+        />
+        <View>
+          <DateFoldout date={date} onChange={setDate} />
+          <Foldout
+            label="Players"
+            value={`${sides.a.length} on ${sides.b.length}`}
+            isOpen={arePlayersOpen}
+            onToggle={() => setArePlayersOpen(!arePlayersOpen)}
+          >
+            {selectable.map((player) => (
+              <View key={player.id} style={styles.row}>
+                {sideChoice(player, 'a')}
+                <Text style={[shared.body, styles.name]}>{player.name}</Text>
+                {sideChoice(player, 'b')}
+              </View>
+            ))}
+          </Foldout>
         </View>
-        <DateField label="Date" value={date} onChange={setDate} />
         {game && (
           <ButtonWithWarning
             label="Delete game"
@@ -207,16 +217,6 @@ export function GameScreen(props: GameScreenProps) {
           />
         )}
       </PageScroll>
-      <View style={styles.list}>
-        <Text style={shared.heading}>
-          {hasPoints ? 'Who won? Set by the score' : 'Who won?'}
-        </Text>
-        <View style={styles.row}>
-          {winnerChoice('a', 'Side A')}
-          {winnerChoice('tie', 'Tie')}
-          {winnerChoice('b', 'Side B')}
-        </View>
-      </View>
       <SavingProblem
         saving={saving}
         failure={game ? 'The change wasn’t saved.' : 'The game wasn’t saved.'}
@@ -247,9 +247,7 @@ function readGame(
 }
 
 const styles = StyleSheet.create({
-  list: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  pick: { width: 64 },
-  third: { flex: 1 },
+  pick: { width: 80 },
   name: { flex: 1, textAlign: 'center', fontWeight: '700' },
 });
