@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type {
   BracketTeamView,
@@ -10,9 +10,9 @@ import type {
   Sides,
 } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ListRow } from './ListRow';
 import { nameMatch } from './matchNames';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -25,7 +25,7 @@ type PickSidesScreenProps = {
   matchup: MatchupView;
   /** Called once the sides are saved. */
   onDone: () => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /**
@@ -33,7 +33,7 @@ type PickSidesScreenProps = {
  * goes to defense.
  */
 export function PickSidesScreen(props: PickSidesScreenProps) {
-  const { session, bowl, position, quarterbacks, matchup, onDone, onBack } = props;
+  const { session, bowl, position, quarterbacks, matchup, onDone, back } = props;
   const { captain, available, offenseSize, hasExtraReceiver, sides } = matchup;
   const [pickedIds, setPickedIds] = useState<readonly string[]>(
     () => sides?.offense.map(({ id }) => id) ?? [],
@@ -56,11 +56,17 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          {nameMatch(position, bowl.rounds.length)}
-        </Text>
+    <Page
+      back={back}
+      main={
+        <Button
+          label={saving.isSaving ? 'Saving…' : 'Save sides'}
+          disabled={left !== 0 || saving.isSaving}
+          onPress={save}
+        />
+      }
+    >
+      <PageScroll title={nameMatch(position, bowl.rounds.length)}>
         <View>
           <Text style={shared.heading}>
             {quarterbacks.a.name} against {quarterbacks.b.name}
@@ -91,7 +97,7 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
             );
           })}
         </View>
-      </ScrollView>
+      </PageScroll>
       {hasExtraReceiver && (
         <Text style={shared.body}>
           Offense has one more, so a receiver sits out each play.
@@ -103,16 +109,6 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
           : `Defense: ${defense.map(({ name }) => name).join(', ') || 'nobody'}`}
       </Text>
       <SavingProblem saving={saving} failure="The sides weren’t saved." />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save sides'}
-            disabled={left !== 0 || saving.isSaving}
-            onPress={save}
-          />
-        }
-      />
-    </View>
+    </Page>
   );
 }

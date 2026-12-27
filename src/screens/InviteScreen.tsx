@@ -1,19 +1,20 @@
 import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text } from 'react-native';
 
 import type { GroupSession, GroupView } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { type ShareResult, shareLink } from './shareLink';
 import { shared } from './style';
 import { useSaving } from './useSaving';
 
-type InviteScreenProps = { session: GroupSession; group: GroupView; onDone: () => void };
+type InviteScreenProps = { session: GroupSession; group: GroupView; back: PageLink };
 
 /** Shows the group's invite as a QR code and a link to share. */
-export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
+export function InviteScreen({ session, group, back }: InviteScreenProps) {
   const { inviteLink } = group;
   const [shareResult, setShareResult] = useState<ShareResult>();
   /** The link that was reset here. The new one can take a moment to arrive. */
@@ -41,11 +42,21 @@ export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          Invite friends
-        </Text>
+    <Page
+      back={back}
+      main={
+        inviteLink === undefined ? (
+          <Button label="Try again" disabled={!saving.hasFailed} onPress={prepare} />
+        ) : (
+          <Button
+            label="Share link"
+            disabled={isResetting}
+            onPress={() => share(inviteLink)}
+          />
+        )
+      }
+    >
+      <PageScroll title="Invite friends">
         {inviteLink === undefined ? (
           !saving.hasFailed && <Text style={shared.body}>Preparing the invite…</Text>
         ) : (
@@ -69,7 +80,7 @@ export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
             />
           </>
         )}
-      </ScrollView>
+      </PageScroll>
       {inviteLink === undefined && (
         <SavingProblem saving={saving} failure="The invite wasn’t made." />
       )}
@@ -89,17 +100,7 @@ export function InviteScreen({ session, group, onDone }: InviteScreenProps) {
           The link couldn’t be shared. Select it above and copy it.
         </Text>
       )}
-      <Button label="Back to players" look="plain" onPress={onDone} />
-      {inviteLink === undefined ? (
-        <Button label="Try again" disabled={!saving.hasFailed} onPress={prepare} />
-      ) : (
-        <Button
-          label="Share link"
-          disabled={isResetting}
-          onPress={() => share(inviteLink)}
-        />
-      )}
-    </View>
+    </Page>
   );
 }
 

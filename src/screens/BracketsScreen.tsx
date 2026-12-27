@@ -1,9 +1,9 @@
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { BracketView } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ListRow } from './ListRow';
+import { Page, PageScroll } from './Page';
 import { shared } from './style';
 
 type BracketsScreenProps = {
@@ -11,16 +11,12 @@ type BracketsScreenProps = {
   brackets: BracketView[];
   onOpen: (bracketId: string) => void;
   onCreate: () => void;
-  onBack: () => void;
 };
 
-export function BracketsScreen({ brackets, onOpen, onCreate, onBack }: BracketsScreenProps) {
+export function BracketsScreen({ brackets, onOpen, onCreate }: BracketsScreenProps) {
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          Brackets
-        </Text>
+    <Page main={<Button label="New bracket" onPress={onCreate} />}>
+      <PageScroll title="Brackets">
         {brackets.length === 0 && <Text style={shared.body}>No brackets yet.</Text>}
         <View>
           {brackets.map(({ id, name, isBowl, teams, champion }) => (
@@ -38,11 +34,7 @@ export function BracketsScreen({ brackets, onOpen, onCreate, onBack }: BracketsS
             />
           ))}
         </View>
-      </ScrollView>
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={<Button label="New bracket" onPress={onCreate} />}
-      />
-    </View>
+      </PageScroll>
+    </Page>
   );
 }

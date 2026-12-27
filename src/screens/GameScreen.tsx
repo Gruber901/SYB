@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   bothSides,
@@ -14,11 +14,12 @@ import {
   type TeamView,
 } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
+import { Missing } from './Missing';
 import { NumberInput } from './NumberInput';
+import { Page, type PageLink, PageScroll } from './Page';
 import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
@@ -33,12 +34,12 @@ type GameScreenProps = {
   teams?: Sides<TeamView>;
   /** Called once the game is saved or deleted. */
   onDone: () => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /** Records a game, or edits one that is saved. */
 export function GameScreen(props: GameScreenProps) {
-  const { session, group, game, teams, onDone, onBack } = props;
+  const { session, group, game, teams, onDone, back } = props;
   // What was there on opening. Only what differs from it is saved, so that
   // changes made meanwhile on another phone aren't undone.
   const [opened] = useState(() => readGame(game, teams, session.today()));
@@ -138,11 +139,21 @@ export function GameScreen(props: GameScreenProps) {
   );
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          {game ? 'Edit game' : 'New game'}
-        </Text>
+    <Page
+      back={back}
+      main={
+        missing !== undefined ? (
+          <Missing text={missing} />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Save'}
+            disabled={!canSave}
+            onPress={save}
+          />
+        )
+      }
+    >
+      <PageScroll title={game ? 'Edit game' : 'New game'}>
         {opened.lastChangedBy && (
           <Text style={shared.body}>
             Last changed by {opened.lastChangedBy.isYou ? 'you' : opened.lastChangedBy.name}
@@ -195,7 +206,7 @@ export function GameScreen(props: GameScreenProps) {
             onConfirm={() => deleteGame(game)}
           />
         )}
-      </ScrollView>
+      </PageScroll>
       <View style={styles.list}>
         <Text style={shared.heading}>
           {hasPoints ? 'Who won? Set by the score' : 'Who won?'}
@@ -206,24 +217,11 @@ export function GameScreen(props: GameScreenProps) {
           {winnerChoice('b', 'Side B')}
         </View>
       </View>
-      <Text role="status" style={[shared.body, styles.missing]}>
-        {missing}
-      </Text>
       <SavingProblem
         saving={saving}
         failure={game ? 'The change wasn’t saved.' : 'The game wasn’t saved.'}
       />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save'}
-            disabled={!canSave}
-            onPress={save}
-          />
-        }
-      />
-    </View>
+    </Page>
   );
 }
 
@@ -253,7 +251,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   pick: { width: 64 },
   third: { flex: 1 },
-  // Keeps its line when empty, so that the buttons don't move as they are tapped.
-  missing: { minHeight: shared.body.lineHeight },
   name: { flex: 1, textAlign: 'center', fontWeight: '700' },
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type {
   DeletedBracketView,
@@ -11,6 +11,7 @@ import type {
 import { Button } from './Button';
 import { count } from './count';
 import { GameSummary } from './GameSummary';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { colors, shared } from './style';
 import { useSaving } from './useSaving';
@@ -21,7 +22,7 @@ type RecentlyDeletedScreenProps = {
   games: GameView[];
   /** The last one deleted first. */
   brackets: DeletedBracketView[];
-  onBack: () => void;
+  back: PageLink;
 };
 
 const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
@@ -36,7 +37,7 @@ const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
 
 /** Lists deleted brackets and games, each with a button that restores it. */
 export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
-  const { session, games, brackets, onBack } = props;
+  const { session, games, brackets, back } = props;
   const [restored, setRestored] = useState<string>();
   const saving = useSaving();
 
@@ -52,11 +53,8 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
   const hasBoth = games.length > 0 && brackets.length > 0;
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          Recently deleted
-        </Text>
+    <Page back={back}>
+      <PageScroll title="Recently deleted">
         <Text style={shared.body}>
           {games.length === 0 && brackets.length === 0
             ? 'Nothing here.'
@@ -114,15 +112,14 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </PageScroll>
       {restored && (
         <Text role="status" style={shared.body}>
           {restored}
         </Text>
       )}
       <SavingProblem saving={saving} failure="It wasn’t restored." />
-      <Button label="Back to History" look="plain" onPress={onBack} />
-    </View>
+    </Page>
   );
 }
 

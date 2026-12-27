@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
 
 import type {
   GameView,
@@ -15,26 +14,26 @@ import { AddPlayerScreen } from './AddPlayerScreen';
 import { AttendanceScreen } from './AttendanceScreen';
 import { BracketScreen } from './BracketScreen';
 import { BracketsScreen } from './BracketsScreen';
-import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { CreateGroupScreen } from './CreateGroupScreen';
 import { GameScreen } from './GameScreen';
+import { GroupPageScreen } from './GroupPageScreen';
+import { GroupSettingsScreen } from './GroupSettingsScreen';
 import { GroupsScreen } from './GroupsScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen, type Period } from './LeaderboardScreen';
 import { LeaveBowlScreen } from './LeaveBowlScreen';
-import { ListRow } from './ListRow';
 import { MatchScreen } from './MatchScreen';
 import { MatchupScreen } from './MatchupScreen';
 import { NewBowlScreen } from './NewBowlScreen';
 import { NewBracketScreen } from './NewBracketScreen';
+import type { PageLink } from './Page';
 import { PickSidesScreen } from './PickSidesScreen';
 import { PickTeamsScreen } from './PickTeamsScreen';
 import { PlayerScreen } from './PlayerScreen';
 import { RecentlyDeletedScreen } from './RecentlyDeletedScreen';
 import { StartingTotalsScreen } from './StartingTotalsScreen';
-import { shared } from './style';
+import { type Tab, Tabs } from './Tabs';
 import { TeamsScreen } from './TeamsScreen';
 
 type GroupScreenProps = {
@@ -43,264 +42,261 @@ type GroupScreenProps = {
   groups: GroupSummary[];
 };
 
-/** Places that need nothing else to be known about them. */
-type SimplePlace =
-  | 'players'
-  | 'add-player'
-  | 'invite'
-  | 'groups'
-  | 'create-group'
-  | 'teams'
-  | 'pick-teams'
-  | 'leaderboard'
-  | 'brackets'
-  | 'new-bracket'
-  | 'new-bowl'
-  | 'history'
-  | 'recently-deleted';
-
 type Place =
-  /** `isGameSaved` is for the teams, on coming back from recording their game. */
-  | { name: SimplePlace; isGameSaved?: boolean }
-  | { name: 'new-game'; cameFrom: 'players' | 'history' }
-  | { name: 'new-game'; cameFrom: 'teams' | 'pick-teams'; teams: Sides<TeamView> }
-  | { name: 'game'; gameId: string }
-  | BracketPlace
+  | { name: Tab }
   | {
-      name: 'match' | 'pick-sides';
-      bracketId: string;
-      position: MatchPosition;
-      back: Place;
+      name:
+        | 'group'
+        | 'add-player'
+        | 'invite'
+        | 'groups'
+        | 'create-group'
+        | 'group-settings'
+        | 'pick-teams'
+        | 'new-bracket'
+        | 'new-bowl'
+        | 'recently-deleted';
     }
-  | { name: 'leave-bowl'; bracketId: string; back: BracketPlace }
   | { name: 'attendance'; startsOver: boolean }
-  | {
-      name: 'player' | 'starting-totals';
-      playerId: string;
-      cameFrom: 'players' | 'leaderboard';
-    };
+  /** `teams` are the ones that played, when it is recorded from Play. */
+  | { name: 'new-game'; teams?: Sides<TeamView> }
+  | { name: 'game'; gameId: string }
+  /** `startRound` is the round to show first, on coming back from one of its matches. */
+  | { name: 'bracket'; bracketId: string; startRound?: number }
+  | { name: 'match' | 'pick-sides'; bracketId: string; position: MatchPosition }
+  | { name: 'leave-bowl'; bracketId: string }
+  | { name: 'player' | 'starting-totals'; playerId: string };
 
-type BracketPlace = {
-  name: 'bracket';
-  bracketId: string;
-  /** The round to show first, on coming back from one of its matches. */
-  startRound?: number;
-  cameFrom: 'brackets' | 'history';
-};
-
+/** Moves between the pages of an open group. */
 export function GroupScreen({ session, group, groups }: GroupScreenProps) {
-  const [place, setPlace] = useState<Place>({ name: 'players' });
+  /** The open page last, after the ones Back leads through. The first is a tab's. */
+  const [path, setPath] = useState<Place[]>([{ name: 'play' }]);
   // Kept here, so that coming back from a player shows the same leaderboard.
   const [period, setPeriod] = useState<Period>({ isAllTime: true });
-  const goToPlayers = () => setPlace({ name: 'players' });
-  const goToTeams = () => setPlace({ name: 'teams' });
-  const goToAttendance = () => setPlace({ name: 'attendance', startsOver: false });
-  const goToHistory = () => setPlace({ name: 'history' });
-  const goToBrackets = () => setPlace({ name: 'brackets' });
-  const goToGroups = () => setPlace({ name: 'groups' });
 
-  const openNewBracket = (bracketId: string) =>
-    setPlace({ name: 'bracket', bracketId, cameFrom: 'brackets' });
+  /** Whether the open page says that a game was just recorded. */
+  const [isGameSaved, setIsGameSaved] = useState(false);
+
+  const place = path[path.length - 1];
+  const replace = (...places: Place[]) => setPath([...path.slice(0, -1), ...places]);
+  const goBack = () => setPath(path.slice(0, -1));
+
+  // Every page that isn't a tab's first has one before it.
+  const back: PageLink = { label: nameOf(path[path.length - 2]), onPress: goBack };
+  const groupLink: PageLink = { label: group.name, onPress: () => open({ name: 'group' }) };
+
+  function open(next: Place) {
+    setPath([...path, next]);
+    setIsGameSaved(false);
+  }
+
+  function openTab(name: Tab) {
+    setPath([{ name }]);
+    setIsGameSaved(false);
+  }
+
+  /** What Back calls a page. */
+  function nameOf(opened: Place | undefined): string {
+    switch (opened?.name) {
+      case 'play':
+        return 'Play';
+      case 'leaderboard':
+        return 'Leaderboard';
+      case 'brackets':
+        return 'Brackets';
+      case 'history':
+        return 'History';
+      case 'group':
+        return group.name;
+      case 'groups':
+        return 'Your groups';
+      case 'pick-teams':
+        return 'Which teams played?';
+      case 'bracket':
+        return group.brackets.find(({ id }) => id === opened.bracketId)?.name ?? 'Bracket';
+      case 'player':
+        return findPlayer(opened.playerId)?.name ?? 'Player';
+      default:
+        return 'Back';
+    }
+  }
+
+  function findPlayer(playerId: string): PlayerView | undefined {
+    return [...group.hiddenPlayers, ...group.players].find(({ id }) => id === playerId);
+  }
 
   function openFromHistory({ id, bracketMatch }: GameView) {
-    if (!bracketMatch) return setPlace({ name: 'game', gameId: id });
+    if (!bracketMatch) return open({ name: 'game', gameId: id });
     const { bracketId, round, slot } = bracketMatch;
     const bracket = group.brackets.find((b) => b.id === bracketId);
     if (bracket?.rounds[round][slot].game?.id === id) {
-      const back: Place = { name: 'history' };
-      return setPlace({ name: 'match', bracketId, position: { round, slot }, back });
+      return open({ name: 'match', bracketId, position: { round, slot } });
     }
     // An earlier result has changed since, so the match is now between other teams.
-    setPlace({ name: 'bracket', bracketId, startRound: round, cameFrom: 'history' });
+    open({ name: 'bracket', bracketId, startRound: round });
   }
 
-  if (place.name === 'add-player') {
-    return <AddPlayerScreen session={session} onDone={goToPlayers} />;
-  }
-  if (place.name === 'invite') {
-    return <InviteScreen session={session} group={group} onDone={goToPlayers} />;
-  }
-  if (place.name === 'groups') {
-    return (
-      <GroupsScreen
-        session={session}
-        group={group}
-        groups={groups}
-        onCreate={() => setPlace({ name: 'create-group' })}
-        onDone={goToPlayers}
-      />
-    );
-  }
-  if (place.name === 'create-group') {
-    return <CreateGroupScreen session={session} onCancel={goToGroups} />;
-  }
-  if (place.name === 'teams' && group.currentTeams) {
-    return (
-      <TeamsScreen
-        session={session}
-        currentTeams={group.currentTeams}
-        isGameSaved={place.isGameSaved ?? false}
-        onChoosePlayers={goToAttendance}
-        onStartOver={() => setPlace({ name: 'attendance', startsOver: true })}
-        onPlay={(teams) => setPlace({ name: 'new-game', cameFrom: 'teams', teams })}
-        onPickTeams={() => setPlace({ name: 'pick-teams' })}
-        onBack={goToPlayers}
-      />
-    );
-  }
-  if (place.name === 'pick-teams' && group.currentTeams) {
-    return (
-      <PickTeamsScreen
-        playable={group.currentTeams.playable}
-        onPicked={(teams) => setPlace({ name: 'new-game', cameFrom: 'pick-teams', teams })}
-        onBack={goToTeams}
-      />
-    );
-  }
-  if (place.name === 'attendance') {
-    return (
-      <AttendanceScreen
-        session={session}
-        group={group}
-        startsOver={place.startsOver}
-        onMade={goToTeams}
-        onBack={group.currentTeams ? goToTeams : goToPlayers}
-      />
-    );
-  }
-  if (place.name === 'new-game') {
-    const teams = 'teams' in place ? place.teams : undefined;
-    return (
-      <GameScreen
-        session={session}
-        group={group}
-        teams={teams}
-        // Back to the teams, so that a rematch takes few taps.
-        onDone={
-          teams ? () => setPlace({ name: 'teams', isGameSaved: true }) : goToHistory
+  /** The open page, or nothing when what it shows is gone and an earlier one opens. */
+  function renderPage() {
+    switch (place.name) {
+      case 'play':
+        if (!group.currentTeams) {
+          return (
+            <AttendanceScreen
+              session={session}
+              group={group}
+              startsOver={false}
+              onMade={() => openTab('play')}
+              groupLink={groupLink}
+            />
+          );
         }
-        onBack={() => setPlace({ name: place.cameFrom })}
-      />
-    );
-  }
-  const openGame =
-    place.name === 'game' ? group.games.find(({ id }) => id === place.gameId) : undefined;
-  if (openGame) {
-    return (
-      <GameScreen
-        session={session}
-        group={group}
-        game={openGame}
-        onDone={goToHistory}
-        onBack={goToHistory}
-      />
-    );
-  }
-  // The game was deleted, perhaps on another phone. Leaving it here keeps it from
-  // opening again by itself if someone restores it.
-  if (place.name === 'game') {
-    goToHistory();
-    return null;
-  }
-  if (place.name === 'leaderboard') {
-    return (
-      <LeaderboardScreen
-        session={session}
-        group={group}
-        period={period}
-        onChangePeriod={setPeriod}
-        onOpenPlayer={(playerId) =>
-          setPlace({ name: 'player', playerId, cameFrom: 'leaderboard' })
-        }
-        onBack={goToPlayers}
-      />
-    );
-  }
-  if (place.name === 'brackets') {
-    return (
-      <BracketsScreen
-        brackets={group.brackets}
-        onOpen={(bracketId) =>
-          setPlace({ name: 'bracket', bracketId, cameFrom: 'brackets' })
-        }
-        onCreate={() => setPlace({ name: 'new-bracket' })}
-        onBack={goToPlayers}
-      />
-    );
-  }
-  if (place.name === 'new-bracket') {
-    return (
-      <NewBracketScreen
-        session={session}
-        group={group}
-        onChooseBowl={() => setPlace({ name: 'new-bowl' })}
-        onCreated={openNewBracket}
-        onBack={goToBrackets}
-      />
-    );
-  }
-  if (place.name === 'new-bowl') {
-    return (
-      <NewBowlScreen
-        session={session}
-        group={group}
-        onChooseTeams={() => setPlace({ name: 'new-bracket' })}
-        onCreated={openNewBracket}
-        onBack={goToBrackets}
-      />
-    );
-  }
-  if (place.name === 'bracket') {
-    const goBack = () => setPlace({ name: place.cameFrom });
-    const bracket = group.brackets.find(({ id }) => id === place.bracketId);
-    if (bracket) {
-      const openMatch = (name: 'match' | 'pick-sides', position: MatchPosition) =>
-        setPlace({
-          name,
-          bracketId: bracket.id,
-          position,
-          back: { ...place, startRound: position.round },
-        });
-      return (
-        <BracketScreen
-          session={session}
-          bracket={bracket}
-          startRound={place.startRound}
-          onOpenMatch={(position) => openMatch('match', position)}
-          onPickSides={(position) => openMatch('pick-sides', position)}
-          onLeave={() =>
-            setPlace({ name: 'leave-bowl', bracketId: bracket.id, back: place })
-          }
-          onDeleted={goBack}
-          onBack={goBack}
-        />
-      );
-    }
-    // It was deleted, perhaps on another phone, or the database refused it after it
-    // was made here.
-    goBack();
-    return null;
-  }
-  if (place.name === 'leave-bowl') {
-    // Leaving out the round shows the one being played, which may be another now.
-    const goBack = () => setPlace({ ...place.back, startRound: undefined });
-    const bowl = group.brackets.find(({ id }) => id === place.bracketId);
-    if (bowl && !bowl.champion) {
-      return <LeaveBowlScreen session={session} bowl={bowl} onDone={goBack} onBack={goBack} />;
-    }
-    // It was finished or deleted, perhaps on another phone.
-    goBack();
-    return null;
-  }
-  if (place.name === 'match' || place.name === 'pick-sides') {
-    const { position, back } = place;
-    const goBack = () => setPlace(back);
-    const bracket = group.brackets.find(({ id }) => id === place.bracketId);
-    const match = bracket?.rounds[position.round][position.slot];
-    if (bracket && match?.sides.a && match.sides.b) {
-      const teams = { a: match.sides.a, b: match.sides.b };
-      if (place.name === 'pick-sides') {
-        if (match.matchup?.canPickSides) {
+        return (
+          <TeamsScreen
+            session={session}
+            currentTeams={group.currentTeams}
+            isGameSaved={isGameSaved}
+            onChoosePlayers={() => open({ name: 'attendance', startsOver: false })}
+            onStartOver={() => open({ name: 'attendance', startsOver: true })}
+            onPlay={(teams) => open({ name: 'new-game', teams })}
+            onPickTeams={() => open({ name: 'pick-teams' })}
+            groupLink={groupLink}
+          />
+        );
+
+      case 'attendance':
+        return (
+          <AttendanceScreen
+            session={session}
+            group={group}
+            startsOver={place.startsOver}
+            onMade={() => openTab('play')}
+            back={back}
+          />
+        );
+
+      case 'pick-teams':
+        if (!group.currentTeams) break;
+        return (
+          <PickTeamsScreen
+            playable={group.currentTeams.playable}
+            onPicked={(teams) => open({ name: 'new-game', teams })}
+            back={back}
+          />
+        );
+
+      case 'new-game':
+        return (
+          <GameScreen
+            session={session}
+            group={group}
+            teams={place.teams}
+            // From Play, back to the teams, so that a rematch takes few taps.
+            onDone={() => {
+              openTab(place.teams ? 'play' : 'history');
+              setIsGameSaved(true);
+            }}
+            back={back}
+          />
+        );
+
+      case 'game': {
+        const game = group.games.find(({ id }) => id === place.gameId);
+        // It was deleted, perhaps on another phone. Leaving it here keeps it from
+        // opening again by itself if someone restores it.
+        if (!game) break;
+        return (
+          <GameScreen session={session} group={group} game={game} onDone={goBack} back={back} />
+        );
+      }
+
+      case 'leaderboard':
+        return (
+          <LeaderboardScreen
+            session={session}
+            group={group}
+            period={period}
+            onChangePeriod={setPeriod}
+            onOpenPlayer={(playerId) => open({ name: 'player', playerId })}
+          />
+        );
+
+      case 'brackets':
+        return (
+          <BracketsScreen
+            brackets={group.brackets}
+            onOpen={(bracketId) => open({ name: 'bracket', bracketId })}
+            onCreate={() => open({ name: 'new-bracket' })}
+          />
+        );
+
+      case 'new-bracket':
+        return (
+          <NewBracketScreen
+            session={session}
+            group={group}
+            onChooseBowl={() => replace({ name: 'new-bowl' })}
+            onCreated={(bracketId) => replace({ name: 'bracket', bracketId })}
+            back={back}
+          />
+        );
+
+      case 'new-bowl':
+        return (
+          <NewBowlScreen
+            session={session}
+            group={group}
+            onChooseTeams={() => replace({ name: 'new-bracket' })}
+            onCreated={(bracketId) => replace({ name: 'bracket', bracketId })}
+            back={back}
+          />
+        );
+
+      case 'bracket': {
+        const bracket = group.brackets.find(({ id }) => id === place.bracketId);
+        // It was deleted, perhaps on another phone, or the database refused it after it
+        // was made here.
+        if (!bracket) break;
+        const { bracketId } = place;
+        // Coming back from a match shows the round it is in.
+        const openMatch = (name: 'match' | 'pick-sides', position: MatchPosition) =>
+          replace({ ...place, startRound: position.round }, { name, bracketId, position });
+        return (
+          <BracketScreen
+            session={session}
+            bracket={bracket}
+            startRound={place.startRound}
+            onOpenMatch={(position) => openMatch('match', position)}
+            onPickSides={(position) => openMatch('pick-sides', position)}
+            // Coming back shows the round being played, which may be another by then.
+            onLeave={() =>
+              replace({ ...place, startRound: undefined }, { name: 'leave-bowl', bracketId })
+            }
+            onDeleted={goBack}
+            back={back}
+          />
+        );
+      }
+
+      case 'leave-bowl': {
+        const bowl = group.brackets.find(({ id }) => id === place.bracketId);
+        // It was finished or deleted, perhaps on another phone.
+        if (!bowl || bowl.champion) break;
+        return <LeaveBowlScreen session={session} bowl={bowl} onDone={goBack} back={back} />;
+      }
+
+      case 'match':
+      case 'pick-sides': {
+        const { position } = place;
+        const bracket = group.brackets.find(({ id }) => id === place.bracketId);
+        const match = bracket?.rounds[position.round][position.slot];
+        // Another phone took back the result that put a team in it.
+        if (!bracket || !match?.sides.a || !match.sides.b) break;
+        const teams = { a: match.sides.a, b: match.sides.b };
+        if (place.name === 'pick-sides') {
+          // Another phone recorded a drive, or a quarterback left, so the sides can't
+          // change.
+          if (!match.matchup?.canPickSides) break;
           return (
             <PickSidesScreen
               // Starts over if a correction on another phone changes who plays, or if
@@ -312,184 +308,140 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
               quarterbacks={teams}
               matchup={match.matchup}
               onDone={goBack}
-              onBack={goBack}
+              back={back}
             />
           );
         }
-        // Another phone recorded a drive, or a quarterback left, so the sides can't change.
-        goBack();
-        return null;
-      }
-      if (match.matchup) {
+        if (match.matchup) {
+          return (
+            <MatchupScreen
+              key={`${teams.a.id} ${teams.b.id}`}
+              session={session}
+              bowl={bracket}
+              position={position}
+              quarterbacks={teams}
+              matchup={match.matchup}
+              game={match.game}
+              forfeitWinner={match.forfeitWinner}
+              back={back}
+            />
+          );
+        }
+        // A quarterback left before the first drive, so there is nothing to show.
+        if (match.forfeitWinner) break;
         return (
-          <MatchupScreen
+          <MatchScreen
+            // Starts over if a correction on another phone changes who plays.
             key={`${teams.a.id} ${teams.b.id}`}
             session={session}
-            bowl={bracket}
+            bracket={bracket}
             position={position}
-            quarterbacks={teams}
-            matchup={match.matchup}
-            game={match.game}
-            forfeitWinner={match.forfeitWinner}
-            onBack={goBack}
+            match={match}
+            teams={teams}
+            onDone={goBack}
+            back={back}
           />
         );
       }
-      // A quarterback left before the first drive, so there is nothing to show.
-      if (match.forfeitWinner) {
-        goBack();
-        return null;
+
+      case 'history':
+        return (
+          <HistoryScreen
+            session={session}
+            games={group.games}
+            finishedBrackets={group.finishedBrackets}
+            isGameSaved={isGameSaved}
+            hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
+            onOpen={openFromHistory}
+            onOpenBracket={(bracketId) => open({ name: 'bracket', bracketId })}
+            onOpenDeleted={() => open({ name: 'recently-deleted' })}
+            onRecord={() => open({ name: 'new-game' })}
+          />
+        );
+
+      case 'recently-deleted':
+        return (
+          <RecentlyDeletedScreen
+            session={session}
+            games={group.deletedGames}
+            brackets={group.deletedBrackets}
+            back={back}
+          />
+        );
+
+      case 'group':
+        return (
+          <GroupPageScreen
+            group={group}
+            onOpenPlayer={(playerId) => open({ name: 'player', playerId })}
+            onAddPlayer={() => open({ name: 'add-player' })}
+            onInvite={() => open({ name: 'invite' })}
+            onSwitchGroup={() => open({ name: 'groups' })}
+            onOpenSettings={() => open({ name: 'group-settings' })}
+            back={back}
+          />
+        );
+
+      case 'add-player':
+        return <AddPlayerScreen session={session} back={back} />;
+
+      case 'invite':
+        return <InviteScreen session={session} group={group} back={back} />;
+
+      case 'groups':
+        return (
+          <GroupsScreen
+            session={session}
+            group={group}
+            groups={groups}
+            onCreate={() => open({ name: 'create-group' })}
+            back={back}
+          />
+        );
+
+      case 'create-group':
+        return <CreateGroupScreen session={session} back={back} />;
+
+      case 'group-settings':
+        return (
+          <GroupSettingsScreen session={session} group={group} onDone={goBack} back={back} />
+        );
+
+      case 'player': {
+        const player = findPlayer(place.playerId);
+        // Someone else may have deleted the player.
+        if (!player) break;
+        return (
+          <PlayerScreen
+            session={session}
+            player={player}
+            isHidden={group.hiddenPlayers.includes(player)}
+            record={group.leaderboard.find((row) => row.player.id === player.id)}
+            onEditStartingTotals={() => open({ name: 'starting-totals', playerId: player.id })}
+            onDone={goBack}
+            back={back}
+          />
+        );
       }
-      return (
-        <MatchScreen
-          // Starts over if a correction on another phone changes who plays.
-          key={`${teams.a.id} ${teams.b.id}`}
-          session={session}
-          bracket={bracket}
-          position={position}
-          match={match}
-          teams={teams}
-          onDone={goBack}
-          onBack={goBack}
-        />
-      );
+
+      case 'starting-totals': {
+        const player = findPlayer(place.playerId);
+        if (!player) break;
+        return (
+          <StartingTotalsScreen session={session} player={player} onDone={goBack} back={back} />
+        );
+      }
     }
-    // Another phone took back the result that put a team in it.
     goBack();
     return null;
   }
-  if (place.name === 'recently-deleted') {
-    return (
-      <RecentlyDeletedScreen
-        session={session}
-        games={group.deletedGames}
-        brackets={group.deletedBrackets}
-        onBack={goToHistory}
-      />
-    );
-  }
-  if (place.name === 'history') {
-    return (
-      <HistoryScreen
-        session={session}
-        games={group.games}
-        finishedBrackets={group.finishedBrackets}
-        hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
-        onOpen={openFromHistory}
-        onOpenBracket={(bracketId) =>
-          setPlace({ name: 'bracket', bracketId, cameFrom: 'history' })
-        }
-        onOpenDeleted={() => setPlace({ name: 'recently-deleted' })}
-        onRecord={() => setPlace({ name: 'new-game', cameFrom: 'history' })}
-        onBack={goToPlayers}
-      />
-    );
-  }
-  if (place.name === 'player' || place.name === 'starting-totals') {
-    const isSelected = ({ id }: PlayerView) => id === place.playerId;
-    const hiddenPlayer = group.hiddenPlayers.find(isSelected);
-    const player = hiddenPlayer ?? group.players.find(isSelected);
-    if (player && place.name === 'starting-totals') {
-      return (
-        <StartingTotalsScreen
-          session={session}
-          player={player}
-          onDone={() => setPlace({ ...place, name: 'player' })}
-        />
-      );
-    }
-    if (player) {
-      return (
-        <PlayerScreen
-          session={session}
-          player={player}
-          isHidden={hiddenPlayer !== undefined}
-          record={group.leaderboard.find((row) => isSelected(row.player))}
-          onEditStartingTotals={() => setPlace({ ...place, name: 'starting-totals' })}
-          onDone={() => setPlace({ name: place.cameFrom })}
-        />
-      );
-    }
-    // Someone else may have deleted the player.
-    setPlace({ name: place.cameFrom });
-    return null;
-  }
 
-  const row = (player: PlayerView) => (
-    <ListRow
-      key={player.id}
-      name={player.name}
-      note={playerNote(player)}
-      onPress={() => setPlace({ name: 'player', playerId: player.id, cameFrom: 'players' })}
-    />
-  );
+  // Hidden where something is filled in or saved, so that nobody leaves halfway.
+  const showsTabs = path.length === 1 || place.name === 'bracket';
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          {group.name}
-        </Text>
-        <View>
-          <Text style={shared.heading}>Players</Text>
-          {group.players.map(row)}
-        </View>
-        {group.hiddenPlayers.length > 0 && (
-          <View>
-            <Text style={shared.heading}>Hidden players</Text>
-            {group.hiddenPlayers.map(row)}
-          </View>
-        )}
-      </ScrollView>
-      <ButtonPair
-        left={<Button label="Groups" look="plain" onPress={goToGroups} />}
-        right={
-          <Button
-            label="Add player"
-            look="plain"
-            onPress={() => setPlace({ name: 'add-player' })}
-          />
-        }
-      />
-      <ButtonPair
-        left={
-          <Button
-            label="Invite"
-            look="plain"
-            onPress={() => setPlace({ name: 'invite' })}
-          />
-        }
-        right={<Button label="History" look="plain" onPress={goToHistory} />}
-      />
-      <ButtonPair
-        left={
-          <Button
-            label="Leaderboard"
-            look="plain"
-            onPress={() => setPlace({ name: 'leaderboard' })}
-          />
-        }
-        right={<Button label="Brackets" look="plain" onPress={goToBrackets} />}
-      />
-      <ButtonPair
-        left={
-          <Button
-            label="Teams"
-            // Without teams yet, making them starts with who showed up. Decided here,
-            // so that teams made on another phone don't interrupt someone choosing.
-            onPress={group.currentTeams ? goToTeams : goToAttendance}
-          />
-        }
-        right={
-          <Button
-            label="New game"
-            onPress={() => setPlace({ name: 'new-game', cameFrom: 'players' })}
-          />
-        }
-      />
-    </View>
+    <>
+      {renderPage()}
+      {showsTabs && <Tabs current={path[0].name} onOpen={openTab} />}
+    </>
   );
-}
-
-function playerNote({ isYou, isCreator }: PlayerView): string {
-  return [isYou && 'You', isCreator && 'Creator'].filter(Boolean).join(', ');
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   type CurrentTeamsView,
@@ -11,6 +11,7 @@ import {
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { ListRow } from './ListRow';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { colors, shared, targets, teamColor } from './style';
 import { TeamCount } from './TeamCount';
@@ -27,7 +28,7 @@ type TeamsScreenProps = {
   onPlay: (teams: Sides<TeamView>) => void;
   /** Asks which teams played, when there are more than two. */
   onPickTeams: () => void;
-  onBack: () => void;
+  groupLink: PageLink;
 };
 
 /** Shows the current teams. Tapping a player and then a team moves the player. */
@@ -40,7 +41,7 @@ export function TeamsScreen(props: TeamsScreenProps) {
     onStartOver,
     onPlay,
     onPickTeams,
-    onBack,
+    groupLink,
   } = props;
   const { teams, playable, canReshuffle } = currentTeams;
   const [movingId, setMovingId] = useState<string>();
@@ -67,11 +68,17 @@ export function TeamsScreen(props: TeamsScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          Teams
-        </Text>
+    <Page
+      group={groupLink}
+      main={
+        <Button
+          label="New game"
+          disabled={playable.length < 2 || saving.isSaving}
+          onPress={startGame}
+        />
+      }
+    >
+      <PageScroll title="Teams">
         <Text role="status" style={shared.body}>
           {moving
             ? `Now tap a team to move ${moving.name} there.`
@@ -108,7 +115,7 @@ export function TeamsScreen(props: TeamsScreenProps) {
             </View>
           );
         })}
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={saving} failure="The teams weren’t changed." />
       <TeamCount
         teamCount={teams.length}
@@ -122,23 +129,13 @@ export function TeamsScreen(props: TeamsScreenProps) {
         left={<Button label="Who’s here" look="plain" onPress={onChoosePlayers} />}
         right={<Button label="Start over" look="plain" onPress={onStartOver} />}
       />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Reshuffle'}
-            look="plain"
-            disabled={!canReshuffle || saving.isSaving}
-            onPress={() => reshuffle()}
-          />
-        }
-      />
       <Button
-        label="New game"
-        disabled={playable.length < 2 || saving.isSaving}
-        onPress={startGame}
+        label={saving.isSaving ? 'Saving…' : 'Reshuffle'}
+        look="plain"
+        disabled={!canReshuffle || saving.isSaving}
+        onPress={() => reshuffle()}
       />
-    </View>
+    </Page>
   );
 }
 

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type { GroupSession, PlayerView, StartingTotals } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { NumberInput } from './NumberInput';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -13,10 +13,11 @@ type StartingTotalsScreenProps = {
   session: GroupSession;
   player: PlayerView;
   onDone: () => void;
+  back: PageLink;
 };
 
 /** Enters the results a player brings from before the app. */
-export function StartingTotalsScreen({ session, player, onDone }: StartingTotalsScreenProps) {
+export function StartingTotalsScreen({ session, player, onDone, back }: StartingTotalsScreenProps) {
   // What was there on opening, so that saving without a change isn't offered.
   const [opened] = useState(() => writeTotals(player.startingTotals));
   const [entered, setEntered] = useState(opened);
@@ -47,11 +48,17 @@ export function StartingTotalsScreen({ session, player, onDone }: StartingTotals
   );
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          Starting totals for {player.name}
-        </Text>
+    <Page
+      back={back}
+      main={
+        <Button
+          label={saving.isSaving ? 'Saving…' : 'Save'}
+          disabled={!canSave}
+          onPress={save}
+        />
+      }
+    >
+      <PageScroll title={`Starting totals for ${player.name}`}>
         <Text style={shared.body}>
           Enter results from before you used this app. They count in “All time” on the
           leaderboard, but not in a date range.
@@ -61,19 +68,9 @@ export function StartingTotalsScreen({ session, player, onDone }: StartingTotals
           {field('losses', 'Losses')}
           {field('ties', 'Ties')}
         </View>
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={saving} failure="The starting totals weren’t saved." />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onDone} />}
-        right={
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save'}
-            disabled={!canSave}
-            onPress={save}
-          />
-        }
-      />
-    </View>
+    </Page>
   );
 }
 

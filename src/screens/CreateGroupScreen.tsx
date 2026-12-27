@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import type { GroupSession } from '../session/groupSession';
 import { Button } from './Button';
 import { NameField } from './NameField';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -11,10 +12,10 @@ import { useSaving } from './useSaving';
 type CreateGroupScreenProps = {
   session: GroupSession;
   /** Given when there is a group to go back to. */
-  onCancel?: () => void;
+  back?: PageLink;
 };
 
-export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps) {
+export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
   const [groupName, setGroupName] = useState('');
   const [playerName, setPlayerName] = useState('');
   const [isCreated, setIsCreated] = useState(false);
@@ -37,11 +38,17 @@ export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps)
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          Create a group
-        </Text>
+    <Page
+      back={back && { ...back, disabled: isBusy && !saving.isSlow }}
+      main={
+        <Button
+          label={isBusy ? 'Creating group…' : 'Create group'}
+          disabled={!canCreate}
+          onPress={create}
+        />
+      }
+    >
+      <PageScroll title="Create a group">
         <Text style={shared.body}>
           A group keeps your friends, games and leaderboard together.
         </Text>
@@ -80,16 +87,8 @@ export function CreateGroupScreen({ session, onCancel }: CreateGroupScreenProps)
           disabled={isBusy || inviteLink.trim() === ''}
           onPress={openInvite}
         />
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={saving} failure="The group wasn’t created." />
-      {onCancel && (
-        <Button label="Cancel" look="plain" disabled={isBusy && !saving.isSlow} onPress={onCancel} />
-      )}
-      <Button
-        label={isBusy ? 'Creating group…' : 'Create group'}
-        disabled={!canCreate}
-        onPress={create}
-      />
-    </View>
+    </Page>
   );
 }

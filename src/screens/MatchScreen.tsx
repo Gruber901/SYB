@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   type BracketMatchView,
@@ -13,13 +13,13 @@ import {
   type Sides,
 } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
 import { describeClearing, describeDeletingResult } from './describeClearing';
 import { nameMatch } from './matchNames';
 import { NumberInput } from './NumberInput';
+import { Page, type PageLink, PageScroll } from './Page';
 import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
@@ -34,12 +34,12 @@ type MatchScreenProps = {
   teams: Sides<BracketTeamView>;
   /** Called once the result is saved or deleted. */
   onDone: () => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /** Records a match between teams with a score, or corrects one that was played. */
 export function MatchScreen(props: MatchScreenProps) {
-  const { session, bracket, position, match, teams, onDone, onBack } = props;
+  const { session, bracket, position, match, teams, onDone, back } = props;
   const { game } = match;
   // What was there on opening, to tell what was changed here.
   const [opened] = useState(() => ({
@@ -135,11 +135,32 @@ export function MatchScreen(props: MatchScreenProps) {
   );
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          {nameMatch(position, bracket.rounds.length)}
-        </Text>
+    <Page
+      back={back}
+      main={
+        isAsking && needsWarning ? (
+          <Warning
+            warning={describeClearing(
+              bracket,
+              `${teams[winner].name} will go on instead, so these results will be cleared:`,
+              matchesToClear,
+            )}
+            confirmLabel="Yes, change who won"
+            canConfirm={canSave}
+            canCancel={!saving.isSaving}
+            onConfirm={save}
+            onCancel={() => setIsAsking(false)}
+          />
+        ) : (
+          <Button
+            label={saving.isSaving ? 'Saving…' : 'Save'}
+            disabled={!canSave}
+            onPress={needsWarning ? () => setIsAsking(true) : save}
+          />
+        )
+      }
+    >
+      <PageScroll title={nameMatch(position, bracket.rounds.length)}>
         <View>
           <Text style={shared.heading}>{bracket.name}</Text>
           {listPlayers(teams.a)}
@@ -167,7 +188,7 @@ export function MatchScreen(props: MatchScreenProps) {
             onConfirm={() => deleteResult(game)}
           />
         )}
-      </ScrollView>
+      </PageScroll>
       <View style={styles.list}>
         <Text style={shared.heading}>
           {hasPoints && !isLevel ? 'Who won? Set by the score' : 'Who won?'}
@@ -181,32 +202,7 @@ export function MatchScreen(props: MatchScreenProps) {
         {missing}
       </Text>
       <SavingProblem saving={saving} failure="The result wasn’t saved." />
-      {isAsking && needsWarning ? (
-        <Warning
-          warning={describeClearing(
-            bracket,
-            `${teams[winner].name} will go on instead, so these results will be cleared:`,
-            matchesToClear,
-          )}
-          confirmLabel="Yes, change who won"
-          canConfirm={canSave}
-          canCancel={!saving.isSaving}
-          onConfirm={save}
-          onCancel={() => setIsAsking(false)}
-        />
-      ) : (
-        <ButtonPair
-          left={<Button label="Back" look="plain" onPress={onBack} />}
-          right={
-            <Button
-              label={saving.isSaving ? 'Saving…' : 'Save'}
-              disabled={!canSave}
-              onPress={needsWarning ? () => setIsAsking(true) : save}
-            />
-          }
-        />
-      )}
-    </View>
+    </Page>
   );
 }
 

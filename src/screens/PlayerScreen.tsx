@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   type GroupSession,
@@ -12,6 +12,7 @@ import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { count } from './count';
 import { NameField } from './NameField';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -24,11 +25,12 @@ type PlayerScreenProps = {
   record?: LeaderboardRow;
   onEditStartingTotals: () => void;
   onDone: () => void;
+  back: PageLink;
 };
 
 /** Shows a player's record, and changes what the group keeps about them. */
 export function PlayerScreen(props: PlayerScreenProps) {
-  const { session, player, isHidden, record, onEditStartingTotals, onDone } = props;
+  const { session, player, isHidden, record, onEditStartingTotals, onDone, back } = props;
   const [name, setName] = useState(player.name);
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
@@ -60,11 +62,17 @@ export function PlayerScreen(props: PlayerScreenProps) {
       };
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          {player.name}
-        </Text>
+    <Page
+      back={back}
+      main={
+        <Button
+          label={saving.isSaving ? 'Saving…' : 'Save name'}
+          disabled={!canRename}
+          onPress={rename}
+        />
+      }
+    >
+      <PageScroll title={player.name}>
         <View>
           <Text style={shared.heading}>All-time record</Text>
           {record ? (
@@ -128,7 +136,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
         {hasRemovedAccess && !player.canRemoveAccess && (
           <Text role="status" style={shared.body}>
             Access was removed and the invite was reset. To invite anyone else, share the
-            new link from “Invite”.
+            new link from “Invite friends”.
           </Text>
         )}
         {player.canDelete ? (
@@ -145,15 +153,9 @@ export function PlayerScreen(props: PlayerScreenProps) {
             ones, can’t be deleted.
           </Text>
         )}
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={saving} failure="The change wasn’t saved." />
-      <Button label="Back" look="plain" onPress={onDone} />
-      <Button
-        label={saving.isSaving ? 'Saving…' : 'Save name'}
-        disabled={!canRename}
-        onPress={rename}
-      />
-    </View>
+    </Page>
   );
 }
 

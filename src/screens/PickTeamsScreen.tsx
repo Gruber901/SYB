@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
 import type { Sides, TeamView } from '../session/groupSession';
-import { Button } from './Button';
+import { Page, type PageLink, PageScroll } from './Page';
 import { colors, shared, targets, teamColor } from './style';
 
 type PickTeamsScreenProps = {
@@ -10,11 +10,11 @@ type PickTeamsScreenProps = {
   playable: TeamView[];
   /** Called on tapping the second team. The first one tapped is side A. */
   onPicked: (teams: Sides<TeamView>) => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /** Asks which two of the current teams played. */
-export function PickTeamsScreen({ playable, onPicked, onBack }: PickTeamsScreenProps) {
+export function PickTeamsScreen({ playable, onPicked, back }: PickTeamsScreenProps) {
   const [firstNumber, setFirstNumber] = useState<number>();
   // Missing if another phone has since made fewer teams.
   const first = playable.find(({ number }) => number === firstNumber);
@@ -26,11 +26,8 @@ export function PickTeamsScreen({ playable, onPicked, onBack }: PickTeamsScreenP
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          Which teams played?
-        </Text>
+    <Page back={back}>
+      <PageScroll title="Which teams played?">
         <Text role="status" style={shared.body}>
           {first ? `Now tap the team that played Team ${first.number}.` : 'Tap two teams.'}
         </Text>
@@ -58,9 +55,8 @@ export function PickTeamsScreen({ playable, onPicked, onBack }: PickTeamsScreenP
             </Pressable>
           );
         })}
-      </ScrollView>
-      <Button label="Back" look="plain" onPress={onBack} />
-    </View>
+      </PageScroll>
+    </Page>
   );
 }
 

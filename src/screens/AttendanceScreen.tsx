@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
 
 import { type GroupSession, type GroupView, MIN_TEAMS } from '../session/groupSession';
 import { AttendanceList } from './AttendanceList';
 import { Button } from './Button';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
-import { shared } from './style';
 import { TeamCount } from './TeamCount';
 import { useAttendance } from './useAttendance';
 import { useSaving } from './useSaving';
@@ -16,12 +15,14 @@ type AttendanceScreenProps = {
   /** Whether to begin with nobody chosen, rather than everyone on the current teams. */
   startsOver: boolean;
   onMade: () => void;
-  onBack: () => void;
+  /** Missing when it is the first page of Play, which has the group’s name instead. */
+  back?: PageLink;
+  groupLink?: PageLink;
 };
 
 /** Where an organizer taps who showed up and chooses how many teams to make. */
 export function AttendanceScreen(props: AttendanceScreenProps) {
-  const { session, group, startsOver, onMade, onBack } = props;
+  const { session, group, startsOver, onMade, back, groupLink } = props;
   const lastTeams = startsOver ? undefined : group.currentTeams?.teams;
   // Starts from the last teams, since mostly the same people are still there.
   const attendance = useAttendance(session, group, lastTeams);
@@ -37,13 +38,20 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          Who showed up?
-        </Text>
+    <Page
+      back={back}
+      group={groupLink}
+      main={
+        <Button
+          label={making.isSaving ? 'Making teams…' : 'Make teams'}
+          disabled={!canMake}
+          onPress={make}
+        />
+      }
+    >
+      <PageScroll title="Who showed up?">
         <AttendanceList players={group.players} attendance={attendance} />
-      </ScrollView>
+      </PageScroll>
       <TeamCount
         teamCount={teamCount}
         playerCount={present.length}
@@ -51,12 +59,6 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
         onChange={setTeamCount}
       />
       <SavingProblem saving={making} failure="The teams weren’t made." />
-      <Button label="Back" look="plain" onPress={onBack} />
-      <Button
-        label={making.isSaving ? 'Making teams…' : 'Make teams'}
-        disabled={!canMake}
-        onPress={make}
-      />
-    </View>
+    </Page>
   );
 }

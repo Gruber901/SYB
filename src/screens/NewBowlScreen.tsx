@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   canStartBowl,
@@ -11,9 +11,9 @@ import {
 import { AttendanceList } from './AttendanceList';
 import { BracketKind } from './BracketKind';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { count } from './count';
 import { NameField } from './NameField';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useAttendance } from './useAttendance';
@@ -25,12 +25,12 @@ type NewBowlScreenProps = {
   /** Called on choosing a bracket between teams instead. */
   onChooseTeams: () => void;
   onCreated: (bracketId: string) => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /** Where an organizer names a Steve Young Bowl and taps who showed up. */
 export function NewBowlScreen(props: NewBowlScreenProps) {
-  const { session, group, onChooseTeams, onCreated, onBack } = props;
+  const { session, group, onChooseTeams, onCreated, back } = props;
   const [name, setName] = useState('');
   // Starts from the current teams, since mostly the same people are still there.
   const attendance = useAttendance(session, group, group.currentTeams?.teams);
@@ -60,11 +60,17 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          New bracket
-        </Text>
+    <Page
+      back={back}
+      main={
+        <Button
+          label={starting.isSaving ? 'Starting…' : 'Start bowl'}
+          disabled={!canStart}
+          onPress={start}
+        />
+      }
+    >
+      <PageScroll title="New bracket">
         <BracketKind isBowl disabled={starting.isSaving} onChange={onChooseTeams} />
         <NameField
           label="Bowl name"
@@ -77,22 +83,12 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
           <Text style={shared.body}>Everyone you tap is entered as a quarterback.</Text>
         </View>
         <AttendanceList players={group.players} attendance={attendance} />
-      </ScrollView>
+      </PageScroll>
       <Text role="status" style={shared.body}>
         {missing ??
           `${count(present.length, 'quarterback')}. The order is drawn at random. You can change it afterwards.`}
       </Text>
       <SavingProblem saving={starting} failure="The bowl wasn’t started." />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={
-          <Button
-            label={starting.isSaving ? 'Starting…' : 'Start bowl'}
-            disabled={!canStart}
-            onPress={start}
-          />
-        }
-      />
-    </View>
+    </Page>
   );
 }

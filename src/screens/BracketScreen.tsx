@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   type BracketMatchView,
@@ -12,12 +12,12 @@ import {
   type SideKey,
 } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { describeDate } from './calendarDate';
 import { count } from './count';
 import { nameMatch, nameRound } from './matchNames';
 import { MatchupSides } from './MatchupSides';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { Stepper } from './Stepper';
 import { colors, shared } from './style';
@@ -36,7 +36,7 @@ type BracketScreenProps = {
   onLeave: () => void;
   /** Called once the bracket is deleted. */
   onDeleted: () => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /**
@@ -46,7 +46,7 @@ type BracketScreenProps = {
  */
 export function BracketScreen(props: BracketScreenProps) {
   const { session, bracket, startRound, onOpenMatch, onPickSides } = props;
-  const { onLeave, onDeleted, onBack } = props;
+  const { onLeave, onDeleted, back } = props;
   const { isBowl, rounds, teams, champion, finishedOn, canReorder, gameCount } = bracket;
   const [round, setRound] = useState(() => startRound ?? findCurrentRound(rounds));
   const [isReordering, setIsReordering] = useState(false);
@@ -171,11 +171,11 @@ export function BracketScreen(props: BracketScreenProps) {
 
   const step = describeStep();
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          {bracket.name}
-        </Text>
+    <Page
+      back={back}
+      main={isReordering && <Button label="Done" onPress={stopReordering} />}
+    >
+      <PageScroll title={bracket.name}>
         {champion && (
           <View role="status" style={styles.champion}>
             <Text style={shared.heading}>Champion: {champion.name}</Text>
@@ -245,7 +245,7 @@ export function BracketScreen(props: BracketScreenProps) {
             onConfirm={deleteBracket}
           />
         )}
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={deleting} failure="The bracket wasn’t deleted." />
       <SavingProblem
         saving={saving}
@@ -268,27 +268,18 @@ export function BracketScreen(props: BracketScreenProps) {
           }}
         />
       )}
-      {isReordering ? (
-        <ButtonPair
-          left={
-            <Button
-              label={saving.isSaving ? 'Saving…' : 'Redraw'}
-              look="plain"
-              disabled={saving.isSaving || !canReorder}
-              onPress={redraw}
-            />
-          }
-          right={<Button label="Done" onPress={stopReordering} />}
+      {isReordering && (
+        <Button
+          label={saving.isSaving ? 'Saving…' : 'Redraw'}
+          look="plain"
+          disabled={saving.isSaving || !canReorder}
+          onPress={redraw}
         />
-      ) : canReorder ? (
-        <ButtonPair
-          left={<Button label="Back" look="plain" onPress={onBack} />}
-          right={<Button label="Change order" look="plain" onPress={startReordering} />}
-        />
-      ) : (
-        <Button label="Back" look="plain" onPress={onBack} />
       )}
-    </View>
+      {!isReordering && canReorder && (
+        <Button label="Change order" look="plain" onPress={startReordering} />
+      )}
+    </Page>
   );
 }
 

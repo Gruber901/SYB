@@ -1,7 +1,8 @@
-import { ScrollView, Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import type { GroupSession, SessionState } from '../session/groupSession';
 import { Button } from './Button';
+import { Page, PageScroll } from './Page';
 import { shared } from './style';
 import { useIsSlow } from './useIsSlow';
 
@@ -15,8 +16,8 @@ export function LoadingScreen({ session, state }: LoadingScreenProps) {
   const { isOpeningInvite, otherGroups } = state;
   const isSlow = useIsSlow(true);
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
+    <Page>
+      <PageScroll>
         <Text style={shared.body}>Loading…</Text>
         {isSlow && (
           <Text role="alert" style={shared.problem}>
@@ -34,10 +35,10 @@ export function LoadingScreen({ session, state }: LoadingScreenProps) {
               onPress={() => session.openGroup(id)}
             />
           ))}
-      </ScrollView>
+      </PageScroll>
       {isSlow && isOpeningInvite && (
         <Button label="Not now" look="plain" onPress={() => session.dismissInvite()} />
       )}
-    </View>
+    </Page>
   );
 }

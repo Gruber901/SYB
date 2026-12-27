@@ -1,11 +1,11 @@
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { BracketView, GameView, GroupSession } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { describeDate } from './calendarDate';
 import { GameSummary } from './GameSummary';
 import { ListRow } from './ListRow';
+import { Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { SwipeToDelete } from './SwipeToDelete';
@@ -17,13 +17,14 @@ type HistoryScreenProps = {
   games: GameView[];
   /** The last one finished first. */
   finishedBrackets: BracketView[];
+  /** Whether to say that a game was just recorded, so that it isn’t recorded twice. */
+  isGameSaved: boolean;
   /** Whether there is anything to see in Recently deleted. */
   hasDeleted: boolean;
   onOpen: (game: GameView) => void;
   onOpenBracket: (bracketId: string) => void;
   onOpenDeleted: () => void;
   onRecord: () => void;
-  onBack: () => void;
 };
 
 /**
@@ -31,15 +32,17 @@ type HistoryScreenProps = {
  * swiping it offers to delete it.
  */
 export function HistoryScreen(props: HistoryScreenProps) {
-  const { session, games, finishedBrackets, hasDeleted } = props;
-  const { onOpen, onOpenBracket, onOpenDeleted, onRecord, onBack } = props;
+  const { session, games, finishedBrackets, isGameSaved, hasDeleted } = props;
+  const { onOpen, onOpenBracket, onOpenDeleted, onRecord } = props;
   const saving = useSaving();
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          History
-        </Text>
+    <Page main={<Button label="New game" onPress={onRecord} />}>
+      <PageScroll title="History">
+        {isGameSaved && (
+          <Text role="status" style={shared.body}>
+            The game was saved.
+          </Text>
+        )}
         {games.length === 0 && <Text style={shared.body}>No games yet.</Text>}
         {finishedBrackets.length > 0 && (
           <View>
@@ -74,15 +77,11 @@ export function HistoryScreen(props: HistoryScreenProps) {
             </SwipeToDelete>
           ))}
         </View>
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={saving} failure="The game wasn’t deleted." />
       {hasDeleted && (
         <Button label="Recently deleted" look="plain" onPress={onOpenDeleted} />
       )}
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={<Button label="New game" onPress={onRecord} />}
-      />
-    </View>
+    </Page>
   );
 }

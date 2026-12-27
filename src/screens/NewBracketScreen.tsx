@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   canMakeBracket,
@@ -10,9 +10,9 @@ import {
 } from '../session/groupSession';
 import { BracketKind } from './BracketKind';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ListRow } from './ListRow';
 import { NameField } from './NameField';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -23,7 +23,7 @@ type NewBracketScreenProps = {
   /** Called on choosing a Steve Young Bowl instead. */
   onChooseBowl: () => void;
   onCreated: (bracketId: string) => void;
-  onBack: () => void;
+  back: PageLink;
 };
 
 type Team = { number: number; playerIds: string[] };
@@ -33,7 +33,7 @@ type Team = { number: number; playerIds: string[] };
  * built by tapping players. Players on a team leave the list, so nobody is on two.
  */
 export function NewBracketScreen(props: NewBracketScreenProps) {
-  const { session, group, onChooseBowl, onCreated, onBack } = props;
+  const { session, group, onChooseBowl, onCreated, back } = props;
   const [name, setName] = useState('');
   const [entered, setEntered] = useState<Team[]>([]);
   const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
@@ -110,11 +110,17 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          New bracket
-        </Text>
+    <Page
+      back={back}
+      main={
+        <Button
+          label={saving.isSaving ? 'Creating…' : 'Create bracket'}
+          disabled={!canCreate}
+          onPress={create}
+        />
+      }
+    >
+      <PageScroll title="New bracket">
         {/* Not offered once there are teams, since it would discard them. */}
         {teams.length === 0 && (
           <BracketKind isBowl={false} disabled={saving.isSaving} onChange={onChooseBowl} />
@@ -166,29 +172,19 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
             ))}
           </View>
         )}
-      </ScrollView>
+      </PageScroll>
       <Text role="status" style={shared.body}>
         {missing ?? 'The order is drawn at random. You can change it afterwards.'}
       </Text>
       <SavingProblem saving={saving} failure="The bracket wasn’t created." />
-      <ButtonPair
-        left={<Button label="Back" look="plain" onPress={onBack} />}
-        right={
-          <Button
-            label="Add team"
-            look="plain"
-            disabled={
-              picked.length === 0 || teams.length >= MAX_BRACKET_TEAMS || saving.isSaving
-            }
-            onPress={addTeam}
-          />
-        }
-      />
       <Button
-        label={saving.isSaving ? 'Creating…' : 'Create bracket'}
-        disabled={!canCreate}
-        onPress={create}
+        label="Add team"
+        look="plain"
+        disabled={
+          picked.length === 0 || teams.length >= MAX_BRACKET_TEAMS || saving.isSaving
+        }
+        onPress={addTeam}
       />
-    </View>
+    </Page>
   );
 }

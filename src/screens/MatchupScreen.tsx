@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   type BracketTeamView,
@@ -14,7 +14,6 @@ import {
   type Sides,
 } from '../session/groupSession';
 import { Button } from './Button';
-import { ButtonPair } from './ButtonPair';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { DateField } from './DateField';
 import { describeDeletingResult, describeDriveChange } from './describeClearing';
@@ -22,6 +21,7 @@ import { DriveForm } from './DriveForm';
 import { ListRow } from './ListRow';
 import { nameMatch } from './matchNames';
 import { MatchupSides } from './MatchupSides';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -36,12 +36,12 @@ type MatchupScreenProps = {
   game?: GameView;
   /** Who goes on because the other quarterback left. */
   forfeitWinner?: SideKey;
-  onBack: () => void;
+  back: PageLink;
 };
 
 /** Where a recorder follows a matchup in a bowl drive by drive, and sees its result. */
 export function MatchupScreen(props: MatchupScreenProps) {
-  const { session, bowl, position, quarterbacks, matchup, game, forfeitWinner, onBack } = props;
+  const { session, bowl, position, quarterbacks, matchup, game, forfeitWinner, back } = props;
   const { sides, drives, next, winnerIfEnded, canSwapFirst } = matchup;
   const saving = useSaving();
   /** The order of the drive being corrected. */
@@ -52,11 +52,8 @@ export function MatchupScreen(props: MatchupScreenProps) {
   const winner = game && game.result !== 'tie' ? quarterbacks[game.result] : undefined;
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          {nameMatch(position, bowl.rounds.length)}
-        </Text>
+    <Page back={back}>
+      <PageScroll title={nameMatch(position, bowl.rounds.length)}>
         <View>
           <Text style={shared.heading}>{bowl.name}</Text>
           <MatchupSides matchup={matchup} isOver={(game ?? forfeitWinner) !== undefined} />
@@ -92,7 +89,7 @@ export function MatchupScreen(props: MatchupScreenProps) {
             game={game}
           />
         )}
-      </ScrollView>
+      </PageScroll>
       {corrected && correcting !== undefined && sides ? (
         <DriveForm
           // Starts over for another drive, or if this one changes on another phone.
@@ -127,6 +124,28 @@ export function MatchupScreen(props: MatchupScreenProps) {
               {position.round === bowl.rounds.length - 1 ? 'won the bowl' : 'goes on'}
             </Text>
           )}
+          <SavingProblem saving={saving} failure="The matchup wasn’t changed." />
+          {winnerIfEnded && (
+            <Button
+              label={`End matchup: ${quarterbacks[winnerIfEnded].name} wins`}
+              look={next ? 'plain' : 'main'}
+              disabled={saving.isSaving}
+              onPress={() => saving.save(() => session.endMatchup(bowl.id, position))}
+            />
+          )}
+          {canSwapFirst && next && (
+            <Button
+              label={`${quarterbacks[otherSide(next.side)].name} first`}
+              accessibleLabel={`Let ${quarterbacks[otherSide(next.side)].name} drive first`}
+              look="plain"
+              disabled={saving.isSaving}
+              onPress={() =>
+                saving.save(() =>
+                  session.setFirstDrive(bowl.id, position, otherSide(next.side)),
+                )
+              }
+            />
+          )}
           {next && sides && (
             <DriveForm
               // Starts over once this drive is recorded, here or on another phone.
@@ -139,38 +158,9 @@ export function MatchupScreen(props: MatchupScreenProps) {
               onSave={(result) => session.recordDrive(bowl.id, position, next.order, result)}
             />
           )}
-          <SavingProblem saving={saving} failure="The matchup wasn’t changed." />
-          {winnerIfEnded && (
-            <Button
-              label={`End matchup: ${quarterbacks[winnerIfEnded].name} wins`}
-              look={next ? 'plain' : 'main'}
-              disabled={saving.isSaving}
-              onPress={() => saving.save(() => session.endMatchup(bowl.id, position))}
-            />
-          )}
-          {canSwapFirst && next ? (
-            <ButtonPair
-              left={<Button label="Back" look="plain" onPress={onBack} />}
-              right={
-                <Button
-                  label={`${quarterbacks[otherSide(next.side)].name} first`}
-                  accessibleLabel={`Let ${quarterbacks[otherSide(next.side)].name} drive first`}
-                  look="plain"
-                  disabled={saving.isSaving}
-                  onPress={() =>
-                    saving.save(() =>
-                      session.setFirstDrive(bowl.id, position, otherSide(next.side)),
-                    )
-                  }
-                />
-              }
-            />
-          ) : (
-            <Button label="Back" look="plain" onPress={onBack} />
-          )}
         </>
       )}
-    </View>
+    </Page>
   );
 }
 

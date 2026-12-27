@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import type { GroupSession } from '../session/groupSession';
 import { Button } from './Button';
 import { NameField } from './NameField';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useAddPlayer } from './useAddPlayer';
 
-type AddPlayerScreenProps = { session: GroupSession; onDone: () => void };
+type AddPlayerScreenProps = { session: GroupSession; back: PageLink };
 
 /** Stays open after each player, so that several can be added in a row. */
-export function AddPlayerScreen({ session, onDone }: AddPlayerScreenProps) {
+export function AddPlayerScreen({ session, back }: AddPlayerScreenProps) {
   const [addedName, setAddedName] = useState<string>();
   const { name, setName, saving, canAdd, add } = useAddPlayer(session);
 
@@ -22,11 +23,17 @@ export function AddPlayerScreen({ session, onDone }: AddPlayerScreenProps) {
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          Add a player
-        </Text>
+    <Page
+      back={back}
+      main={
+        <Button
+          label={saving.isSaving ? 'Adding…' : 'Add player'}
+          disabled={!canAdd}
+          onPress={addAndSay}
+        />
+      }
+    >
+      <PageScroll title="Add a player">
         <Text style={shared.body}>They don’t need the app or a phone.</Text>
         <NameField
           label="Player’s name"
@@ -41,14 +48,8 @@ export function AddPlayerScreen({ session, onDone }: AddPlayerScreenProps) {
             {addedName} was added.
           </Text>
         )}
-      </ScrollView>
+      </PageScroll>
       <SavingProblem saving={saving} failure="The player wasn’t added." />
-      <Button label="Back to players" look="plain" onPress={onDone} />
-      <Button
-        label={saving.isSaving ? 'Adding…' : 'Add player'}
-        disabled={!canAdd}
-        onPress={addAndSay}
-      />
-    </View>
+    </Page>
   );
 }

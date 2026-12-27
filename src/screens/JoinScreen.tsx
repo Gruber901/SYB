@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { GroupSession, ListedPlayer } from '../session/groupSession';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
 import { NameField } from './NameField';
+import { Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
@@ -66,16 +67,26 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
   if (step.name === 'is-this-you' && players.some(({ id }) => id === step.player.id)) {
     const { player, from } = step;
     return (
-      <View style={shared.screen}>
-        <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-          <Text role="heading" style={shared.title}>
-            Is this you?
-          </Text>
+      <Page
+        back={{
+          label: from === 'choose-name' ? 'Choose your name' : `Join ${groupName}`,
+          disabled: isBusy,
+          onPress: () => setStep({ name: from } as Step),
+        }}
+        main={
+          <Button
+            label={isBusy ? 'Joining…' : `Yes, I’m ${player.name}`}
+            disabled={isBusy}
+            onPress={() => joinAs(player)}
+          />
+        }
+      >
+        <PageScroll title="Is this you?">
           <Text style={shared.body}>
             {player.name} is already a player in {groupName}. If that’s you, you’ll keep
             your record.
           </Text>
-        </ScrollView>
+        </PageScroll>
         {problem}
         <Button
           label="No, that’s not me"
@@ -83,22 +94,14 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
           disabled={isBusy}
           onPress={() => answerNo(player, from)}
         />
-        <Button
-          label={isBusy ? 'Joining…' : `Yes, I’m ${player.name}`}
-          disabled={isBusy}
-          onPress={() => joinAs(player)}
-        />
-      </View>
+      </Page>
     );
   }
 
   if (step.name === 'choose-name') {
     return (
-      <View style={shared.screen}>
-        <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-          <Text role="heading" style={shared.title}>
-            Choose your name
-          </Text>
+      <Page back={{ label: `Join ${groupName}`, onPress: () => setStep({ name: 'type-name' }) }}>
+        <PageScroll title="Choose your name">
           <View>
             {players.map((player) => (
               <ListRow
@@ -110,22 +113,21 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
               />
             ))}
           </View>
-        </ScrollView>
+        </PageScroll>
         <Button
           label="My name isn’t here"
           look="plain"
           onPress={() => setStep({ name: 'type-name' })}
         />
-      </View>
+      </Page>
     );
   }
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content} keyboardShouldPersistTaps="handled">
-        <Text role="heading" style={shared.title}>
-          Join {groupName}
-        </Text>
+    <Page
+      main={<Button label={isBusy ? 'Joining…' : 'Join'} disabled={!canJoin} onPress={join} />}
+    >
+      <PageScroll title={`Join ${groupName}`}>
         {step.name === 'type-name' && step.refusedName !== undefined && (
           <Text role="status" style={shared.body}>
             Use a name that tells you apart from {step.refusedName}, such as one with your
@@ -140,7 +142,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
           autoComplete="given-name"
           onSubmitEditing={join}
         />
-      </ScrollView>
+      </PageScroll>
       {problem}
       <Button
         label="Not now"
@@ -154,7 +156,6 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
         disabled={isBusy}
         onPress={() => setStep({ name: 'choose-name' })}
       />
-      <Button label={isBusy ? 'Joining…' : 'Join'} disabled={!canJoin} onPress={join} />
-    </View>
+    </Page>
   );
 }

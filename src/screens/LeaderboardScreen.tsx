@@ -1,13 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  type StyleProp,
-  StyleSheet,
-  Text,
-  type TextStyle,
-  View,
-} from 'react-native';
+import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from 'react-native';
 
 import type {
   DateRange,
@@ -15,10 +7,10 @@ import type {
   GroupView,
   LeaderboardRow,
 } from '../session/groupSession';
-import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { Choice } from './Choice';
 import { DateField } from './DateField';
+import { Page, PageScroll } from './Page';
 import { colors, shared, targets } from './style';
 
 /**
@@ -33,12 +25,11 @@ type LeaderboardScreenProps = {
   period: Period;
   onChangePeriod: (period: Period) => void;
   onOpenPlayer: (playerId: string) => void;
-  onBack: () => void;
 };
 
 /** Shows everyone's record from the games that count, for all time or between two dates. */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
-  const { session, group, period, onChangePeriod, onOpenPlayer, onBack } = props;
+  const { session, group, period, onChangePeriod, onOpenPlayer } = props;
   const { isAllTime } = period;
   // This year so far, unless changed. Worked out here, so that an app left open
   // overnight includes the new day.
@@ -48,11 +39,8 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
   const leaderboard = isAllTime ? group.leaderboard : session.leaderboardBetween(range);
 
   return (
-    <View style={shared.screen}>
-      <ScrollView style={shared.scroll} contentContainerStyle={shared.content}>
-        <Text role="heading" style={shared.title}>
-          Leaderboard
-        </Text>
+    <Page>
+      <PageScroll title="Leaderboard">
         {problem || leaderboard.length === 0 ? (
           <Text role="status" style={shared.body}>
             {problem ?? (isAllTime ? 'No games yet.' : 'No games between these dates.')}
@@ -73,7 +61,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
             ))}
           </View>
         )}
-      </ScrollView>
+      </PageScroll>
       {!isAllTime && (
         <ButtonPair
           left={
@@ -108,8 +96,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           />
         }
       />
-      <Button label="Back" look="plain" onPress={onBack} />
-    </View>
+    </Page>
   );
 }
 
