@@ -1,22 +1,26 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { DriveChange, DriveResult, DriveView, PlayerView } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { Choice } from './Choice';
+import { Missing } from './Missing';
+import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useSaving } from './useSaving';
 import { Warning } from './Warning';
 
 type DriveFormProps = {
-  /** The name of whoever has the drive. */
-  quarterback: string;
-  /** Counts from 0. */
-  order: number;
-  /** Counts from 1. Missing in regulation. */
-  overtimeRound?: number;
+  title: string;
+  back: PageLink;
+  /** What the page shows above the questions. */
+  children: ReactNode;
+  /** Stays in view above the main button. */
+  footer?: ReactNode;
+  /** Whether it is one of overtime's tries. */
+  isTry: boolean;
   offense: PlayerView[];
   disabled: boolean;
   /** Given to correct a drive that was recorded, rather than record the next one. */
@@ -31,34 +35,61 @@ type DriveFormProps = {
   onSave: (result: DriveResult, change?: DriveChange) => Promise<void>;
 };
 
-/** Says whose drive is next, and records how it ended. Or corrects one. */
+/** A page that asks how a drive ended and then who caught it. Or corrects one. */
 export function DriveForm(props: DriveFormProps) {
-  const { quarterback, order, overtimeRound, offense, disabled, correction, onSave } = props;
-  const [isTouchdown, setIsTouchdown] = useState(correction?.drive.isTouchdown);
-  /** A player's ID, or null for no catch. */
-  const [caughtBy, setCaughtBy] = useState(readCatcher(correction?.drive));
+  const { title, back, children, footer, isTry, offense, disabled, correction, onSave } = props;
+  const recorded = correction?.drive;
+  const [isTouchdown, setIsTouchdown] = useState(recorded?.isTouchdown);
+  const [catcherId, setCatcherId] = useState(recorded?.caughtBy?.id);
   const [isAsking, setIsAsking] = useState(false);
   const saving = useSaving();
   const isBusy = disabled || saving.isSaving;
+  const turn = isTry ? 'try' : 'drive';
   const result = readResult();
-  const turn = overtimeRound === undefined ? 'drive' : 'try';
-  const title =
-    overtimeRound === undefined
-      ? `Drive ${order + 1}: ${quarterback}`
-      : `Overtime round ${overtimeRound}: ${quarterback}`;
-  const isUnchanged =
-    correction !== undefined &&
-    isTouchdown === correction.drive.isTouchdown &&
-    (!isTouchdown || caughtBy === readCatcher(correction.drive));
-  const canSave = !isBusy && result !== undefined && !isUnchanged;
-  const change = result && !isUnchanged ? correction?.check(result) : undefined;
+  const missing = describeMissing();
+  const change = result && missing === undefined ? correction?.check(result) : undefined;
   const warning = change && correction?.describe(change);
   const save = () => result && saving.save(() => onSave(result, change));
 
+  /** Missing until every question is answered. */
   function readResult(): DriveResult | undefined {
-    if (isTouchdown === false) return { isTouchdown };
-    if (!isTouchdown || caughtBy === undefined) return undefined;
-    return { isTouchdown, caughtBy: caughtBy ?? undefined };
+    if (isTouchdown === undefined) return undefined;
+    if (!isTouchdown) return { isTouchdown };
+    if (offense.length === 0) return { isTouchdown };
+    // Another phone may have changed the sides since the catcher was tapped.
+    const catcher = offense.find(({ id }) => id === catcherId);
+    return catcher && { isTouchdown, caughtBy: catcher.id };
+  }
+
+  function describeMissing(): string | undefined {
+    if (isTouchdown === undefined) return `Tap how the ${turn} ended to save`;
+    if (!result) return 'Tap who caught it to save';
+    const isSameCatch = !result.isTouchdown || result.caughtBy === recorded?.caughtBy?.id;
+    if (recorded?.isTouchdown === isTouchdown && isSameCatch) return 'Nothing is changed yet';
+    return undefined;
+  }
+
+  function describeMain() {
+    if (isAsking && warning) {
+      return (
+        <Warning
+          warning={warning}
+          confirmLabel={`Yes, correct the ${turn}`}
+          canConfirm={!isBusy}
+          canCancel={!saving.isSaving}
+          onConfirm={save}
+          onCancel={() => setIsAsking(false)}
+        />
+      );
+    }
+    if (missing !== undefined) return <Missing text={missing} />;
+    return (
+      <Button
+        label={saving.isSaving ? 'Saving…' : `Save ${turn}`}
+        disabled={isBusy}
+        onPress={warning ? () => setIsAsking(true) : save}
+      />
+    );
   }
 
   const outcome = (label: string, value: boolean) => (
@@ -69,74 +100,51 @@ export function DriveForm(props: DriveFormProps) {
       onPress={() => setIsTouchdown(value)}
     />
   );
-  const catcher = (label: string, value: string | null) => (
-    <View key={value} style={styles.catcher}>
-      <Choice
-        label={label}
-        isChosen={caughtBy === value}
-        disabled={isBusy}
-        onPress={() => setCaughtBy(value)}
-      />
-    </View>
-  );
   return (
-    <View style={styles.form}>
-      <View role="status">
-        <Text style={shared.heading}>
-          {correction ? `Correction to ${title}` : title}
-        </Text>
-        {overtimeRound !== undefined && !correction && (
-          <Text style={shared.body}>One try from the 10-yard line.</Text>
-        )}
-      </View>
-      <ButtonPair left={outcome('Touchdown', true)} right={outcome('No touchdown', false)} />
-      {isTouchdown && (
-        <View role="group" aria-label="Who caught it?" style={styles.form}>
-          <Text style={shared.heading}>Who caught it?</Text>
-          <View style={styles.catchers}>
-            {offense.map(({ id, name }) => catcher(name, id))}
-            {catcher('No catch', null)}
-          </View>
-        </View>
-      )}
-      <SavingProblem saving={saving} failure={`The ${turn} wasn’t saved.`} />
-      {isAsking && warning ? (
-        <Warning
-          warning={warning}
-          confirmLabel={`Yes, correct the ${turn}`}
-          canConfirm={canSave}
-          canCancel={!saving.isSaving}
-          onConfirm={save}
-          onCancel={() => setIsAsking(false)}
-        />
-      ) : (
-        <>
-          <Button
-            label={saving.isSaving ? 'Saving…' : `Save ${turn}`}
-            disabled={!canSave}
-            onPress={warning ? () => setIsAsking(true) : save}
+    <Page back={back} main={describeMain()}>
+      <PageScroll title={title}>
+        {children}
+        <View role="group" aria-label={`How did the ${turn} end?`} style={styles.question}>
+          <Text style={shared.heading}>How did the {turn} end?</Text>
+          <ButtonPair
+            left={outcome('Touchdown', true)}
+            right={outcome('No touchdown', false)}
           />
-          {correction && (
-            <Button
-              label="Cancel"
-              look="plain"
-              disabled={saving.isSaving}
-              onPress={correction.onCancel}
-            />
-          )}
-        </>
+        </View>
+        {isTouchdown && offense.length > 0 && (
+          <View role="group" aria-label="Who caught it?" style={styles.question}>
+            <Text style={shared.heading}>Who caught it?</Text>
+            <View style={styles.catchers}>
+              {offense.map(({ id, name }) => (
+                <View key={id} style={styles.catcher}>
+                  <Choice
+                    label={name}
+                    isChosen={catcherId === id}
+                    disabled={isBusy}
+                    onPress={() => setCatcherId(id)}
+                  />
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+      </PageScroll>
+      {footer}
+      <SavingProblem saving={saving} failure={`The ${turn} wasn’t saved.`} />
+      {correction && !(isAsking && warning) && (
+        <Button
+          label="Cancel"
+          look="plain"
+          disabled={saving.isSaving}
+          onPress={correction.onCancel}
+        />
       )}
-    </View>
+    </Page>
   );
-}
-
-/** Who caught a touchdown, or null for no catch. Missing without a touchdown. */
-function readCatcher(drive: DriveView | undefined): string | null | undefined {
-  return drive?.isTouchdown ? (drive.caughtBy?.id ?? null) : undefined;
 }
 
 const styles = StyleSheet.create({
-  form: { gap: 8 },
+  question: { gap: 8 },
   catchers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   // Two or more side by side, so that a long list still fits.
   catcher: { flexGrow: 1, flexBasis: '30%' },
