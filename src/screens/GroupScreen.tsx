@@ -46,7 +46,9 @@ type GroupScreenProps = {
 };
 
 type Place =
-  | { name: Tab }
+  | { name: Exclude<Tab, 'history'> }
+  /** Kept here, so that coming back from a bracket shows finished brackets again. */
+  | { name: 'history'; showsBrackets?: boolean }
   | {
       name:
         | 'group'
@@ -378,6 +380,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             session={session}
             games={group.games}
             finishedBrackets={group.finishedBrackets}
+            showsBrackets={place.showsBrackets ?? false}
+            onShowBrackets={(showsBrackets) => replace({ name: 'history', showsBrackets })}
             isGameSaved={isGameSaved}
             hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
             onOpen={openFromHistory}
