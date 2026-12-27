@@ -9,6 +9,7 @@ import type {
   RestoreProblem,
 } from '../session/groupSession';
 import { Button } from './Button';
+import { describeDate } from './calendarDate';
 import { count } from './count';
 import { GameSummary } from './GameSummary';
 import { Page, type PageLink, PageScroll } from './Page';
@@ -48,9 +49,8 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
 
   const deletedBy = (player: PlayerView | undefined) =>
     player && (
-      <Text style={shared.body}>Deleted by {player.isYou ? 'you' : player.name}</Text>
+      <Text style={shared.small}>Deleted by {player.isYou ? 'you' : player.name}</Text>
     );
-  const hasBoth = games.length > 0 && brackets.length > 0;
 
   return (
     <Page back={back}>
@@ -62,14 +62,18 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
         </Text>
         {brackets.length > 0 && (
           <View>
-            <Text style={shared.heading}>Brackets</Text>
+            <Text role="heading" aria-level={2} style={shared.heading}>
+              Brackets
+            </Text>
             {brackets.map(({ id, name, gameCount, deletedBy: player }) => (
-              <View key={id} style={styles.item}>
-                <Text style={[shared.body, styles.name]}>{name}</Text>
-                <Text style={shared.body}>
-                  {gameCount === 0 ? 'No games' : `With ${count(gameCount, 'game')}`}
-                </Text>
-                {deletedBy(player)}
+              <View key={id} style={[shared.titleRow, styles.item]}>
+                <View style={[shared.besideButton, styles.details]}>
+                  <Text style={[shared.body, styles.name]}>{name}</Text>
+                  <Text style={shared.small}>
+                    {gameCount === 0 ? 'No games' : `With ${count(gameCount, 'game')}`}
+                  </Text>
+                  {deletedBy(player)}
+                </View>
                 <Button
                   label="Restore"
                   accessibleLabel={`Restore ${name}`}
@@ -88,30 +92,38 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
             ))}
           </View>
         )}
-        <View>
-          {hasBoth && <Text style={shared.heading}>Games</Text>}
-          {games.map((game) => (
-            <View key={game.id} style={styles.item}>
-              <GameSummary game={game} />
-              {deletedBy(game.lastChangedBy)}
-              {game.restoreProblem ? (
-                <Text style={shared.body}>{RESTORE_PROBLEMS[game.restoreProblem]}</Text>
-              ) : (
-                <Button
-                  label="Restore"
-                  look="plain"
-                  disabled={saving.isSaving}
-                  onPress={() =>
-                    restore(
-                      () => session.restoreGame(game.id),
-                      'The game is back in History.',
-                    )
-                  }
-                />
-              )}
-            </View>
-          ))}
-        </View>
+        {games.length > 0 && (
+          <View>
+            <Text role="heading" aria-level={2} style={shared.heading}>
+              Games
+            </Text>
+            {games.map((game) => (
+              <View key={game.id} style={[shared.titleRow, styles.item]}>
+                <View style={[shared.besideButton, styles.details]}>
+                  <GameSummary game={game} showsDate />
+                  {deletedBy(game.lastChangedBy)}
+                  {game.restoreProblem && (
+                    <Text style={shared.body}>{RESTORE_PROBLEMS[game.restoreProblem]}</Text>
+                  )}
+                </View>
+                {!game.restoreProblem && (
+                  <Button
+                    label="Restore"
+                    accessibleLabel={`Restore game from ${describeDate(game.date)}`}
+                    look="plain"
+                    disabled={saving.isSaving}
+                    onPress={() =>
+                      restore(
+                        () => session.restoreGame(game.id),
+                        'The game is back in History.',
+                      )
+                    }
+                  />
+                )}
+              </View>
+            ))}
+          </View>
+        )}
       </PageScroll>
       {restored && (
         <Text role="status" style={shared.body}>
@@ -124,10 +136,10 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  name: { fontWeight: '800' },
+  name: { fontWeight: '700' },
+  details: { gap: 2 },
   item: {
     paddingVertical: 10,
-    gap: 8,
     borderBottomWidth: 1,
     borderColor: colors.line,
   },

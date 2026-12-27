@@ -46,7 +46,9 @@ type GroupScreenProps = {
 };
 
 type Place =
-  | { name: Tab }
+  | { name: Exclude<Tab, 'history'> }
+  /** Kept here, so that coming back from a bracket shows finished brackets again. */
+  | { name: 'history'; showsBrackets?: boolean }
   | {
       name:
         | 'group'
@@ -93,6 +95,12 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   // Every page that isn't a tab's first has one before it.
   const back: PageLink = { label: nameOf(path[path.length - 2]), onPress: goBack };
   const groupLink: PageLink = { label: group.name, onPress: () => open({ name: 'group' }) };
+
+  /** Goes back after saving a game. A bracket shows its result, so only History says so. */
+  function goBackSaved() {
+    goBack();
+    setIsGameSaved(path[path.length - 2].name === 'history');
+  }
 
   function open(next: Place) {
     setPath([...path, next]);
@@ -208,10 +216,11 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             group={group}
             teams={place.teams}
             // From Play, back to the teams, so that a rematch takes few taps.
-            onDone={() => {
+            onSaved={() => {
               openTab(place.teams ? 'play' : 'history');
               setIsGameSaved(true);
             }}
+            onDeleted={goBack}
             back={back}
           />
         );
@@ -222,7 +231,14 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         // opening again by itself if someone restores it.
         if (!game) break;
         return (
-          <GameScreen session={session} group={group} game={game} onDone={goBack} back={back} />
+          <GameScreen
+            session={session}
+            group={group}
+            game={game}
+            onSaved={goBackSaved}
+            onDeleted={goBack}
+            back={back}
+          />
         );
       }
 
@@ -366,7 +382,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             position={position}
             match={match}
             teams={teams}
-            onDone={goBack}
+            onSaved={goBackSaved}
+            onDeleted={goBack}
             back={back}
           />
         );
@@ -378,6 +395,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             session={session}
             games={group.games}
             finishedBrackets={group.finishedBrackets}
+            showsBrackets={place.showsBrackets ?? false}
+            onShowBrackets={(showsBrackets) => replace({ name: 'history', showsBrackets })}
             isGameSaved={isGameSaved}
             hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
             onOpen={openFromHistory}

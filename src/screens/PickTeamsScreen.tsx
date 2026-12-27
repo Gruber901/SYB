@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { View } from 'react-native';
 
 import type { Sides, TeamView } from '../session/groupSession';
+import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
-import { colors, shared, targets, teamColor } from './style';
+import { shared, teamColor } from './style';
+import { TeamChoice } from './TeamChoice';
 
 type PickTeamsScreenProps = {
   /** The current teams that have players. */
   playable: TeamView[];
-  /** Called on tapping the second team. The first one tapped is side A. */
+  /** Called on tapping the second team. The first one tapped is shown first. */
   onPicked: (teams: Sides<TeamView>) => void;
   back: PageLink;
 };
@@ -26,49 +28,28 @@ export function PickTeamsScreen({ playable, onPicked, back }: PickTeamsScreenPro
   }
 
   return (
-    <Page back={back}>
+    <Page
+      back={back}
+      main={
+        <Missing
+          text={first ? `Tap the team that played Team ${first.number}` : 'Tap the two teams'}
+        />
+      }
+    >
       <PageScroll title="Which teams played?">
-        <Text role="status" style={shared.body}>
-          {first ? `Now tap the team that played Team ${first.number}.` : 'Tap two teams.'}
-        </Text>
-        {playable.map((team) => {
-          const isChosen = team === first;
-          const textColor = isChosen && styles.chosenText;
-          return (
-            <Pressable
+        <View style={shared.grid}>
+          {playable.map((team) => (
+            <TeamChoice
               key={team.number}
-              role="button"
-              aria-pressed={isChosen}
+              name={`Team ${team.number}`}
+              players={team.players.map(({ name }) => name)}
+              color={teamColor(team.number)}
+              isChosen={team === first}
               onPress={() => pick(team)}
-              style={[
-                styles.team,
-                { backgroundColor: teamColor(team.number) },
-                isChosen && styles.chosen,
-              ]}
-            >
-              <Text style={[shared.heading, textColor]}>
-                {isChosen && '✓ '}Team {team.number}
-              </Text>
-              <Text style={[shared.body, textColor]}>
-                {team.players.map(({ name }) => name).join(', ')}
-              </Text>
-            </Pressable>
-          );
-        })}
+            />
+          ))}
+        </View>
       </PageScroll>
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  team: {
-    minHeight: targets.playing,
-    padding: 10,
-    gap: 4,
-    borderWidth: 2,
-    borderColor: colors.border,
-    borderRadius: 12,
-  },
-  chosen: { borderColor: colors.action, backgroundColor: colors.action },
-  chosenText: { color: colors.actionText },
-});

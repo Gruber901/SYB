@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   type BracketMatchView,
@@ -14,15 +14,16 @@ import {
 } from '../session/groupSession';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
-import { Choice } from './Choice';
-import { DateField } from './DateField';
+import { DateFoldout } from './DateFoldout';
 import { describeClearing, describeDeletingResult } from './describeClearing';
 import { nameMatch } from './matchNames';
-import { NumberInput } from './NumberInput';
+import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
 import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
+import { ScoreFields } from './ScoreFields';
 import { shared } from './style';
+import { TeamChoice } from './TeamChoice';
 import { useSaving } from './useSaving';
 import { Warning } from './Warning';
 
@@ -32,14 +33,14 @@ type MatchScreenProps = {
   position: MatchPosition;
   match: BracketMatchView;
   teams: Sides<BracketTeamView>;
-  /** Called once the result is saved or deleted. */
-  onDone: () => void;
+  onSaved: () => void;
+  onDeleted: () => void;
   back: PageLink;
 };
 
 /** Records a match between teams with a score, or corrects one that was played. */
 export function MatchScreen(props: MatchScreenProps) {
-  const { session, bracket, position, match, teams, onDone, back } = props;
+  const { session, bracket, position, match, teams, onSaved, onDeleted, back } = props;
   const { game } = match;
   // What was there on opening, to tell what was changed here.
   const [opened] = useState(() => ({
@@ -62,7 +63,6 @@ export function MatchScreen(props: MatchScreenProps) {
   const winner = scoreResult && scoreResult !== 'tie' ? scoreResult : tapped;
   const laterMatches = game?.laterMatches ?? [];
 
-  const missing = describeMissing();
   const isResultChanged =
     winner !== opened.winner ||
     points.a !== opened.points.a ||
@@ -71,10 +71,7 @@ export function MatchScreen(props: MatchScreenProps) {
   // What the warning lists, since nothing else may be cleared.
   const matchesToClear = isResultChanged && winner !== game?.result ? laterMatches : [];
   const needsWarning = winner !== undefined && matchesToClear.length > 0;
-  const canSave =
-    !saving.isSaving &&
-    missing === undefined &&
-    (isResultChanged || isDateChanged || game === undefined);
+  const missing = describeMissing();
 
   function describeMissing(): string | undefined {
     // Saving here would undo that unseen. While saving, the change is this phone's.
@@ -82,9 +79,10 @@ export function MatchScreen(props: MatchScreenProps) {
       const action = game ? 'recorded' : 'deleted';
       return `The result was just ${action} on another phone. Go back to see it.`;
     }
-    if (hasPoints && !score) return 'Enter both scores, or neither.';
-    if (!winner) return isLevel ? 'The score is level. Tap who won.' : 'Tap who won.';
-    if (date === '') return 'Choose the date.';
+    if (hasPoints && !score) return 'Enter both scores, or neither';
+    if (!winner) return isLevel ? 'The score is level. Tap who won' : 'Tap who won to save';
+    if (date === '') return 'Choose the date to save';
+    if (game && !isResultChanged && !isDateChanged) return 'Nothing has changed yet';
     return undefined;
   }
 
@@ -101,44 +99,30 @@ export function MatchScreen(props: MatchScreenProps) {
             matchesToClear,
           ),
     );
-    if (isSaved) onDone();
+    if (isSaved) onSaved();
   }
 
   async function deleteResult({ id }: GameView) {
-    if (await saving.save(() => session.deleteGame(id, laterMatches))) onDone();
+    if (await saving.save(() => session.deleteGame(id, laterMatches))) onDeleted();
   }
 
   const winnerChoice = (side: SideKey) => (
-    <View style={styles.half}>
-      <Choice
-        label={teams[side].name}
-        isChosen={winner === side}
-        disabled={hasPoints && !isLevel}
-        onPress={() => setTapped(side)}
-      />
-    </View>
-  );
-  const pointsField = (side: SideKey) => (
-    <View style={styles.half}>
-      <Text style={shared.body}>{teams[side].name}</Text>
-      <NumberInput
-        accessibleLabel={`${teams[side].name} score`}
-        value={points[side]}
-        onChange={(digits) => setPoints({ ...points, [side]: digits })}
-      />
-    </View>
-  );
-  const listPlayers = ({ name, players }: BracketTeamView) => (
-    <Text style={shared.body}>
-      {name}: {players.map((player) => player.name).join(', ')}
-    </Text>
+    <TeamChoice
+      name={teams[side].name}
+      players={teams[side].players.map(({ name }) => name)}
+      isChosen={winner === side}
+      disabled={hasPoints && !isLevel}
+      onPress={() => setTapped(side)}
+    />
   );
 
   return (
     <Page
       back={back}
       main={
-        isAsking && needsWarning ? (
+        missing !== undefined ? (
+          <Missing text={missing} />
+        ) : isAsking && needsWarning ? (
           <Warning
             warning={describeClearing(
               bracket,
@@ -146,39 +130,40 @@ export function MatchScreen(props: MatchScreenProps) {
               matchesToClear,
             )}
             confirmLabel="Yes, change who won"
-            canConfirm={canSave}
+            canConfirm={!saving.isSaving}
             canCancel={!saving.isSaving}
             onConfirm={save}
             onCancel={() => setIsAsking(false)}
           />
         ) : (
           <Button
-            label={saving.isSaving ? 'Saving…' : 'Save'}
-            disabled={!canSave}
+            label={saving.isSaving ? 'Saving…' : 'Save game'}
+            disabled={saving.isSaving}
             onPress={needsWarning ? () => setIsAsking(true) : save}
           />
         )
       }
     >
-      <PageScroll title={nameMatch(position, bracket.rounds.length)}>
-        <View>
-          <Text style={shared.heading}>{bracket.name}</Text>
-          {listPlayers(teams.a)}
-          {listPlayers(teams.b)}
-        </View>
+      <PageScroll title="Who won?">
+        <Text style={shared.body}>
+          {bracket.name}, {nameMatch(position, bracket.rounds.length)}
+        </Text>
         {game?.lastChangedBy && (
-          <Text style={shared.body}>
+          <Text style={shared.small}>
             Last changed by {game.lastChangedBy.isYou ? 'you' : game.lastChangedBy.name}
           </Text>
         )}
-        <View style={styles.list}>
-          <Text style={shared.heading}>Score (optional)</Text>
-          <View style={styles.row}>
-            {pointsField('a')}
-            {pointsField('b')}
-          </View>
+        <View style={shared.grid}>
+          {winnerChoice('a')}
+          {winnerChoice('b')}
         </View>
-        <DateField label="Date" value={date} onChange={setDate} />
+        <ScoreFields
+          names={{ a: teams.a.name, b: teams.b.name }}
+          points={points}
+          isDeciding={hasPoints && !isLevel}
+          onChange={(side, digits) => setPoints({ ...points, [side]: digits })}
+        />
+        <DateFoldout date={date} onChange={setDate} />
         {game && (
           <ButtonWithWarning
             label="Delete result"
@@ -189,18 +174,6 @@ export function MatchScreen(props: MatchScreenProps) {
           />
         )}
       </PageScroll>
-      <View style={styles.list}>
-        <Text style={shared.heading}>
-          {hasPoints && !isLevel ? 'Who won? Set by the score' : 'Who won?'}
-        </Text>
-        <View style={styles.row}>
-          {winnerChoice('a')}
-          {winnerChoice('b')}
-        </View>
-      </View>
-      <Text role="status" style={[shared.body, styles.missing]}>
-        {missing}
-      </Text>
       <SavingProblem saving={saving} failure="The result wasn’t saved." />
     </Page>
   );
@@ -209,11 +182,3 @@ export function MatchScreen(props: MatchScreenProps) {
 function readWinner(game: GameView | undefined): SideKey | undefined {
   return game && game.result !== 'tie' ? game.result : undefined;
 }
-
-const styles = StyleSheet.create({
-  list: { gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-  half: { flex: 1 },
-  // Keeps its line when empty, so that the buttons don't move as they are tapped.
-  missing: { minHeight: shared.body.lineHeight },
-});

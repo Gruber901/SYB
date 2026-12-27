@@ -856,16 +856,17 @@ test.concurrent('sides picked on one phone reach the other, which can change the
   expect(after.games[0].result).toBe(first);
   await untilGroup(creator, ({ group }) => group.games.length === 1);
   // Correcting regulation settles it before overtime, and undoing that reopens it.
-  const settled = member.checkDriveChange(id, position, 1, { isTouchdown: true });
+  const scored = { isTouchdown: true, caughtBy: available[1].id };
+  const settled = member.checkDriveChange(id, position, 1, scored);
   expect(settled.removedTries).toBe(4);
-  await member.changeDrive(id, position, 1, { isTouchdown: true }, settled);
+  await member.changeDrive(id, position, 1, scored, settled);
   await untilGroup(creator, ({ group }) => matchupOf(group)?.drives.length === 4);
   expect(groupIn(creator).games[0].result).toBe(captain);
   await creator.changeDrive(id, position, 1, { isTouchdown: false });
   await untilGroup(member, ({ group }) => nextOf(group)?.order === 4);
   expect(groupIn(member).games).toEqual([]);
   // Settled again, its result is recorded over the deleted one.
-  await member.changeDrive(id, position, 0, { isTouchdown: true, caughtBy: available[1].id });
+  await member.changeDrive(id, position, 0, scored);
   await untilGroup(creator, ({ group }) => group.games[0]?.result === first);
   // Deleted and restored, the drives go with the result.
   await member.deleteGame(after.games[0].id);

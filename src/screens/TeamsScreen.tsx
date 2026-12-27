@@ -76,7 +76,7 @@ export function TeamsScreen(props: TeamsScreenProps) {
 
   function describeMoving(): string {
     if (moving) return `Now tap a team for ${moving.name}.`;
-    if (isGameSaved) return 'The game was saved. The teams are kept for another.';
+    if (isGameSaved) return '✓ Game saved';
     return isTwoTeams
       ? 'Tap a player to change their team.'
       : 'To move a player, tap them and then a team.';
