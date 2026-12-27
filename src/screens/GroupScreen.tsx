@@ -18,11 +18,11 @@ import { BracketScreen } from './BracketScreen';
 import { BracketsScreen } from './BracketsScreen';
 import { CreateGroupScreen } from './CreateGroupScreen';
 import { FullBracketScreen } from './FullBracketScreen';
+import { GamesScreen } from './GamesScreen';
 import { GameScreen } from './GameScreen';
 import { GroupPageScreen } from './GroupPageScreen';
 import { GroupSettingsScreen } from './GroupSettingsScreen';
 import { GroupsScreen } from './GroupsScreen';
-import { HistoryScreen } from './HistoryScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeaderboardScreen } from './LeaderboardScreen';
 import { LeaveBowlScreen } from './LeaveBowlScreen';
@@ -43,25 +43,27 @@ type GroupScreenProps = {
   session: GroupSession;
   group: GroupView;
   groups: GroupSummary[];
+  /** Whether to start on the group's page, as after choosing it in Groups. */
+  startsOnGroupPage: boolean;
+  /** Opens another group on its page. */
+  onOpenGroup: (groupId: string) => void;
 };
 
 type Place =
-  | { name: Exclude<Tab, 'history'> }
-  /** Kept here, so that coming back from a bracket shows finished brackets again. */
-  | { name: 'history'; showsBrackets?: boolean }
+  | { name: Tab }
   | {
       name:
         | 'group'
         | 'add-player'
         | 'invite'
-        | 'groups'
         | 'create-group'
         | 'group-settings'
         | 'attendance'
         | 'pick-teams'
         | 'new-bracket'
         | 'new-bowl'
-        | 'recently-deleted';
+        | 'deleted-games'
+        | 'deleted-brackets';
     }
   /** `teams` are the ones that played, when it is recorded from Play. */
   | { name: 'new-game'; teams?: Sides<TeamView> }
@@ -76,9 +78,12 @@ type Place =
   | { name: 'player' | 'starting-totals'; playerId: string };
 
 /** Moves between the pages of an open group. */
-export function GroupScreen({ session, group, groups }: GroupScreenProps) {
+export function GroupScreen(props: GroupScreenProps) {
+  const { session, group, groups, startsOnGroupPage, onOpenGroup } = props;
   /** The open page last, after the ones Back leads through. The first is a tab's. */
-  const [path, setPath] = useState<Place[]>([{ name: 'play' }]);
+  const [path, setPath] = useState<Place[]>(
+    startsOnGroupPage ? [{ name: 'groups' }, { name: 'group' }] : [{ name: 'play' }],
+  );
   // Kept here, so that coming back from a player shows the same leaderboard.
   const [period, setPeriod] = useState<Period>('all');
 
@@ -104,7 +109,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     setIsChoosing(false);
   }
 
-  /** Goes back after saving a game, to History or a bracket, which then says so. */
+  /** Goes back after saving a game, to Games or a bracket, which then says so. */
   function goBackSaved() {
     goBack();
     setIsGameSaved(true);
@@ -121,12 +126,12 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         return 'Leaderboard';
       case 'brackets':
         return 'Brackets';
-      case 'history':
-        return 'History';
+      case 'games':
+        return 'Games';
       case 'group':
         return group.name;
       case 'groups':
-        return 'Your groups';
+        return 'Groups';
       case 'pick-teams':
         return 'Which teams played?';
       case 'bracket':
@@ -144,7 +149,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
 
   const openBracket = (bracketId: string) => open({ name: 'bracket', bracketId });
 
-  function openFromHistory({ id, bracketMatch }: GameView) {
+  function openGame({ id, bracketMatch }: GameView) {
     if (!bracketMatch) return open({ name: 'game', gameId: id });
     const { bracketId, round, slot } = bracketMatch;
     const bracket = group.brackets.find((b) => b.id === bracketId);
@@ -216,7 +221,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             teams={place.teams}
             // From Play, back to the teams, so that a rematch takes few taps.
             onSaved={() => {
-              openTab(place.teams ? 'play' : 'history');
+              openTab(place.teams ? 'play' : 'games');
               setIsGameSaved(true);
             }}
             back={back}
@@ -247,6 +252,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             period={period}
             onChangePeriod={setPeriod}
             onOpenPlayer={(playerId) => open({ name: 'player', playerId })}
+            groupLink={groupLink}
           />
         );
 
@@ -254,8 +260,12 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         return (
           <BracketsScreen
             brackets={group.brackets}
+            finishedBrackets={group.finishedBrackets}
+            hasDeleted={group.deletedBrackets.length > 0}
             onOpen={openBracket}
+            onOpenDeleted={() => open({ name: 'deleted-brackets' })}
             onCreate={() => open({ name: 'new-bracket' })}
+            groupLink={groupLink}
           />
         );
 
@@ -390,30 +400,28 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         );
       }
 
-      case 'history':
+      case 'games':
         return (
-          <HistoryScreen
+          <GamesScreen
             session={session}
             games={group.games}
-            finishedBrackets={group.finishedBrackets}
-            showsBrackets={place.showsBrackets ?? false}
-            onShowBrackets={(showsBrackets) => replace({ name: 'history', showsBrackets })}
             isGameSaved={isGameSaved}
             onHideSaved={hideSaved}
-            hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
-            onOpen={openFromHistory}
-            onOpenBracket={openBracket}
-            onOpenDeleted={() => open({ name: 'recently-deleted' })}
+            hasDeleted={group.deletedGames.length > 0}
+            onOpen={openGame}
+            onOpenDeleted={() => open({ name: 'deleted-games' })}
             onRecord={() => open({ name: 'new-game' })}
+            groupLink={groupLink}
           />
         );
 
-      case 'recently-deleted':
+      case 'deleted-games':
+      case 'deleted-brackets':
         return (
           <RecentlyDeletedScreen
             session={session}
-            games={group.deletedGames}
-            brackets={group.deletedBrackets}
+            games={place.name === 'deleted-games' ? group.deletedGames : []}
+            brackets={place.name === 'deleted-brackets' ? group.deletedBrackets : []}
             back={back}
           />
         );
@@ -425,7 +433,6 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             onOpenPlayer={(playerId) => open({ name: 'player', playerId })}
             onAddPlayer={() => open({ name: 'add-player' })}
             onInvite={() => open({ name: 'invite' })}
-            onSwitchGroup={() => open({ name: 'groups' })}
             onOpenSettings={() => open({ name: 'group-settings' })}
             back={back}
           />
@@ -440,11 +447,10 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       case 'groups':
         return (
           <GroupsScreen
-            session={session}
             group={group}
             groups={groups}
+            onOpen={(id) => (id === group.id ? open({ name: 'group' }) : onOpenGroup(id))}
             onCreate={() => open({ name: 'create-group' })}
-            back={back}
           />
         );
 
@@ -489,7 +495,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   // The full bracket needs the little height there is on a phone held sideways.
   const isSideways = width > height && height < 500;
   const showsTabs =
-    path.length === 1 || (place.name === 'bracket' && !(place.isFull && isSideways));
+    path.length === 1 ||
+    place.name === 'group' ||
+    (place.name === 'bracket' && !(place.isFull && isSideways));
   return (
     <>
       {renderPage()}

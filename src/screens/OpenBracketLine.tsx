@@ -1,5 +1,5 @@
 import type { BracketView } from '../session/groupSession';
-import { ListRow } from './ListRow';
+import { BracketCard } from './BracketCard';
 
 type OpenBracketLineProps = {
   /** The latest one made first. */
@@ -7,9 +7,9 @@ type OpenBracketLineProps = {
   onOpen: (bracketId: string) => void;
 };
 
-/** One line on Play that opens the latest bracket without a champion, if there is one. */
+/** A card on Play that opens the latest bracket without a champion, if there is one. */
 export function OpenBracketLine({ brackets, onOpen }: OpenBracketLineProps) {
   const bracket = brackets.find(({ champion }) => !champion);
   if (!bracket) return null;
-  return <ListRow name={bracket.name} note="Open ›" onPress={() => onOpen(bracket.id)} />;
+  return <BracketCard bracket={bracket} onPress={() => onOpen(bracket.id)} />;
 }

@@ -58,9 +58,9 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
         />
       }
     >
-      <PageScroll title="Create a group">
+      <PageScroll title="Create a group" icon="group">
         <Text style={shared.body}>
-          A group keeps your friends, games and leaderboard together.
+          A group is your friends, with the games, brackets and leaderboard you share.
         </Text>
         <NameField
           label="Group name"

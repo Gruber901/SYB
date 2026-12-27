@@ -2074,7 +2074,7 @@ test('the winner of a match advances, and the game shows which match it was', as
       sides: { a: a!.players, b: b!.players },
       result: 'b',
       score: undefined,
-      bracketMatch: { bracketId: id, bracketName: 'Christmas Cup', roundCount: 2, ...FIRST },
+      bracketMatch: { bracketId: id, bracketName: 'Christmas Cup', isBowl: false, roundCount: 2, ...FIRST },
     },
   ]);
   expect(matchIn(session, id, FIRST).game).toEqual(games[0]);
@@ -3361,7 +3361,11 @@ test('a finished bowl is in history with its champion and every result', async (
     { a: 0, b: 1 },
     { a: 0, b: 1 },
   ]);
-  expect(groupIn(session).games).toHaveLength(3);
+  expect(groupIn(session).games.map(({ bracketMatch }) => bracketMatch?.isBowl)).toEqual([
+    true,
+    true,
+    true,
+  ]);
 });
 
 test('the matchup being played is the first with a drive but no result', async () => {

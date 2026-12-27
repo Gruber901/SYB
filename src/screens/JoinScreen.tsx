@@ -136,7 +136,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
         />
       }
     >
-      <PageScroll title={`Join ${groupName}`}>
+      <PageScroll title={`Join ${groupName}`} icon="group">
         {step.name === 'type-name' && step.refusedName !== undefined && (
           <Text role="status" style={shared.body}>
             Use a name that tells you apart from {step.refusedName}, such as one with your

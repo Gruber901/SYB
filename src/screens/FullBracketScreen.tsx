@@ -8,6 +8,7 @@ import {
   previousPosition,
   type SideKey,
 } from '../session/groupSession';
+import { BracketKindLine } from './BracketKindLine';
 import { Button } from './Button';
 import { nameMatch, nameRound } from './matchNames';
 import { Page, type PageLink, PageScroll, TitleRow } from './Page';
@@ -38,7 +39,7 @@ export function FullBracketScreen(props: FullBracketScreenProps) {
   return (
     <Page back={back} isWide>
       <PageScroll>
-        <TitleRow title={name}>
+        <TitleRow title={name} above={<BracketKindLine isBowl={bracket.isBowl} />}>
           <Button label="Rounds" look="plain" onPress={onShowRounds} />
         </TitleRow>
         <ScrollView horizontal style={styles.scroll} contentContainerStyle={styles.columns}>

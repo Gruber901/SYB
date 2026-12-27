@@ -166,7 +166,7 @@ export function GameScreen(props: GameScreenProps) {
         />
       }
     >
-      <PageScroll title="Who won?">
+      <PageScroll title="Who won?" icon="game">
         <LastChangedBy player={opened.lastChangedBy} />
         <View style={shared.grid}>
           {winnerChoice('a')}
@@ -204,7 +204,7 @@ export function GameScreen(props: GameScreenProps) {
         {game && (
           <ButtonWithWarning
             label="Delete game"
-            warning="Delete this game? It stops counting for everyone. You can restore it from “Recently deleted” in History."
+            warning="Delete this game? It stops counting for everyone. You can restore it from “Recently deleted” in Games."
             confirmLabel="Yes, delete"
             disabled={saving.isSaving}
             onConfirm={() => deleteGame(game)}

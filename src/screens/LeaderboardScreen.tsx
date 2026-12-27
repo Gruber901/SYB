@@ -4,7 +4,7 @@ import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } fro
 import type { GroupSession, LeaderboardRow, Period } from '../session/groupSession';
 import { describeDate } from './calendarDate';
 import { Choice } from './Choice';
-import { Page, PageScroll } from './Page';
+import { Page, type PageLink, PageScroll } from './Page';
 import { colors, shared, targets } from './style';
 
 /** `name` is read aloud in place of the label, and says which period has no games. */
@@ -20,16 +20,17 @@ type LeaderboardScreenProps = {
   period: Period;
   onChangePeriod: (period: Period) => void;
   onOpenPlayer: (playerId: string) => void;
+  groupLink: PageLink;
 };
 
 /** Shows everyone's record from the games that count, for all time or lately. */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
-  const { session, period, onChangePeriod, onOpenPlayer } = props;
+  const { session, period, onChangePeriod, onOpenPlayer, groupLink } = props;
   const { rows, from } = session.leaderboardFor(period);
   const chosen = PERIODS.find((choice) => choice.period === period)!;
 
   return (
-    <Page>
+    <Page group={groupLink}>
       <PageScroll title="Leaderboard">
         <Text role="status" style={shared.small}>
           {from === undefined ? 'All games and starting totals' : `${describeDate(from)} to today`}

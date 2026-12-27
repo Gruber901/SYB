@@ -1,13 +1,15 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Icon, type IconName } from './Icon';
 import { colors, shared, targets } from './style';
 
 const TABS = [
-  { name: 'play', label: 'Play' },
-  { name: 'leaderboard', label: 'Leaderboard' },
-  { name: 'brackets', label: 'Brackets' },
-  { name: 'history', label: 'History' },
-] as const;
+  { name: 'play', label: 'Play', icon: 'play' },
+  { name: 'games', label: 'Games', icon: 'game' },
+  { name: 'brackets', label: 'Brackets', icon: 'bracket' },
+  { name: 'leaderboard', label: 'Leaderboard', icon: 'leaderboard' },
+  { name: 'groups', label: 'Groups', icon: 'group' },
+] as const satisfies { name: string; label: string; icon: IconName }[];
 
 /** The first page of each part of the app. */
 export type Tab = (typeof TABS)[number]['name'];
@@ -22,7 +24,7 @@ type TabsProps = {
 export function Tabs({ current, onOpen }: TabsProps) {
   return (
     <View role="tablist" aria-label="Parts of the app" style={[shared.column, styles.tabs]}>
-      {TABS.map(({ name, label }) => {
+      {TABS.map(({ name, label, icon }) => {
         const isCurrent = name === current;
         return (
           <Pressable
@@ -32,6 +34,7 @@ export function Tabs({ current, onOpen }: TabsProps) {
             onPress={() => onOpen(name)}
             style={[styles.tab, isCurrent && styles.current]}
           >
+            <Icon name={icon} />
             <Text style={[shared.small, styles.label]}>{label}</Text>
           </Pressable>
         );
@@ -51,7 +54,8 @@ const styles = StyleSheet.create({
     // Longer names get more room.
     flexGrow: 1,
     flexShrink: 1,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
+    paddingVertical: 4,
     alignItems: 'center',
     justifyContent: 'center',
     borderTopWidth: 4,
@@ -59,5 +63,5 @@ const styles = StyleSheet.create({
   },
   current: { borderColor: colors.text, backgroundColor: colors.current },
   // The same for the current one, so that the tabs don't move.
-  label: { fontWeight: '700', color: colors.text },
+  label: { fontSize: 13, lineHeight: 16, fontWeight: '700', color: colors.text },
 });

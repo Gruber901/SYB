@@ -27,7 +27,7 @@ type RecentlyDeletedScreenProps = {
 };
 
 const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
-  'bracket-deleted': 'Its bracket is deleted. Restore the bracket first.',
+  'bracket-deleted': 'Its bracket is deleted. Restore it first, from “Recently deleted” in Brackets.',
   'later-match-played':
     'Can’t be restored: a quarterback left the bowl, and a later match was already played.',
   'matchup-changed':
@@ -36,7 +36,7 @@ const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
     'Can’t be restored for now: an earlier result or the order of the bracket changed, so it no longer fits its match.',
 };
 
-/** Lists deleted brackets and games, each with a button that restores it. */
+/** Lists deleted brackets or games, whichever are given, each with a button that restores it. */
 export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
   const { session, games, brackets, back } = props;
   const [restored, setRestored] = useState<string>();
@@ -84,7 +84,7 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
                       () => session.restoreBracket(id),
                       gameCount === 0
                         ? 'The bracket is back in Brackets.'
-                        : 'The bracket is back in Brackets, and its games in History.',
+                        : 'The bracket is back in Brackets, and its games count again.',
                     )
                   }
                 />
@@ -115,7 +115,7 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
                     onPress={() =>
                       restore(
                         () => session.restoreGame(game.id),
-                        'The game is back in History.',
+                        'The game is back in Games.',
                       )
                     }
                   />

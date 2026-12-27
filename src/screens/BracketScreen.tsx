@@ -11,6 +11,7 @@ import {
   previousPosition,
   type SideKey,
 } from '../session/groupSession';
+import { BracketKindLine } from './BracketKindLine';
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { describeDate } from './calendarDate';
@@ -122,7 +123,7 @@ export function BracketScreen(props: BracketScreenProps) {
       gameCount === 0
         ? 'It has no games yet.'
         : `${count(gameCount, 'game')} will be deleted with it, and stop counting for everyone.`;
-    return `Delete this bracket? ${effect} You can restore it from “Recently deleted” in History.`;
+    return `Delete this bracket? ${effect} You can restore it from “Recently deleted” in Brackets.`;
   }
 
   function describeStep(): string | undefined {
@@ -220,7 +221,7 @@ export function BracketScreen(props: BracketScreenProps) {
     >
       {/* Back to the top when the order starts or stops being changed. */}
       <PageScroll key={String(isReordering)}>
-        <TitleRow title={bracket.name}>
+        <TitleRow title={bracket.name} above={<BracketKindLine isBowl={isBowl} />}>
           {!isReordering && <Button label="Full bracket" look="plain" onPress={onShowFull} />}
         </TitleRow>
         {!isReordering && (
