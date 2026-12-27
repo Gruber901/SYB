@@ -83,6 +83,15 @@ export const shared = StyleSheet.create({
   /** The part of a screen that scrolls, above the buttons. Always leaves some to see. */
   scroll: { minHeight: 160 },
   content: { flexGrow: 1, gap: 14 },
+  /** Around a title with a button beside it. The title takes `besideButton` too. */
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  besideButton: { flex: 1 },
+  /** Two columns of equal width, such as for teams or names. */
+  grid: webOnly({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: '10px',
+  }),
   title: { ...wide, fontSize: 28, lineHeight: 32, color: colors.text },
   /** A large number, such as a score. Digits are equally wide. */
   number: {

@@ -14,50 +14,63 @@ import {
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { describeDate } from './calendarDate';
+import { Choice } from './Choice';
 import { count } from './count';
 import { nameMatch, nameRound } from './matchNames';
 import { MatchupSides } from './MatchupSides';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
-import { Stepper } from './Stepper';
-import { colors, shared } from './style';
+import { colors, shared, targets } from './style';
 import { useSaving } from './useSaving';
 
 type BracketScreenProps = {
   session: GroupSession;
   bracket: BracketView;
-  /** The round to show first. Unless given, the one being played. */
-  startRound?: number;
+  /** The match whose round to show first. Unless given, the round being played. */
+  start?: MatchPosition;
   /** Opens a match to give it a score or correct it, or in a bowl to record its drives. */
   onOpenMatch: (position: MatchPosition) => void;
   /** Opens a match in a bowl to pick its sides. */
   onPickSides: (position: MatchPosition) => void;
   /** Opens the list of who can leave a bowl. */
   onLeave: () => void;
+  /** Shows the whole bracket instead. */
+  onShowFull: () => void;
   /** Called once the bracket is deleted. */
   onDeleted: () => void;
   back: PageLink;
 };
 
 /**
- * Shows a bracket one round at a time. Tapping a team records that it won its match. In
- * a bowl, the drives of a matchup decide that.
+ * Shows a bracket one round at a time, with the matchup being played first. Tapping a
+ * team records that it won its match. In a bowl, the drives of a matchup decide that.
  * While the order is being changed, tapping two teams in the first round swaps them.
  */
 export function BracketScreen(props: BracketScreenProps) {
-  const { session, bracket, startRound, onOpenMatch, onPickSides } = props;
-  const { onLeave, onDeleted, back } = props;
-  const { isBowl, rounds, teams, champion, finishedOn, canReorder, gameCount } = bracket;
-  const [round, setRound] = useState(() => startRound ?? findCurrentRound(rounds));
+  const { session, bracket, start, onOpenMatch, onPickSides } = props;
+  const { onLeave, onShowFull, onDeleted, back } = props;
+  const { isBowl, rounds, playing, teams, champion, finishedOn, canReorder } = bracket;
+  const [round, setRound] = useState(
+    () => start?.round ?? playing?.round ?? findCurrentRound(rounds),
+  );
   const [isReordering, setIsReordering] = useState(false);
   const [movingId, setMovingId] = useState<string>();
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
   const saving = useSaving();
   const deleting = useSaving();
   const teamWord = isBowl ? 'quarterback' : 'team';
   const moving = teams.find(({ id }) => id === movingId);
+  /** The slot of the matchup being played, if it is in this round. */
+  const playingSlot = playing?.round === round ? playing.slot : undefined;
+  const playingMatchup =
+    playingSlot === undefined ? undefined : rounds[round][playingSlot].matchup;
+  const matches = rounds[round]
+    .map((match, slot) => ({ match, slot }))
+    .sort((one, other) => Number(other.slot === playingSlot) - Number(one.slot === playingSlot));
 
   function startReordering() {
     setRound(0);
+    setIsMoreOpen(false);
     setIsReordering(true);
   }
 
@@ -87,6 +100,7 @@ export function BracketScreen(props: BracketScreenProps) {
   }
 
   function describeDeleting(): string {
+    const { gameCount } = bracket;
     const effect =
       gameCount === 0
         ? 'It has no games yet.'
@@ -102,51 +116,52 @@ export function BracketScreen(props: BracketScreenProps) {
         : `To swap two ${teamWord}s, tap one and then the other.`;
     }
     if (rounds[round].some(isPlayable)) return 'Tap the team that won.';
-    return rounds[round].some(needsSides)
+    return !playingMatchup && rounds[round].some(needsSides)
       ? 'Pick the sides of a matchup to play it.'
       : undefined;
   }
 
   function side(match: BracketMatchView, position: MatchPosition, key: SideKey) {
-    const { sides, isBye, game, forfeitWinner } = match;
+    const { sides, isBye, matchup } = match;
     const team = sides[key];
     if (!team) {
       const earlier = nameMatch(previousPosition(position, key), rounds.length);
       return (
-        <View style={styles.side}>
-          <Text style={shared.body}>
-            {isBye ? 'Bye: goes straight to the next round' : `Winner of ${earlier}`}
+        <View style={[styles.side, styles.waiting]}>
+          <Text style={[shared.body, styles.centered]}>
+            {isBye ? 'Bye' : `Winner of ${earlier}`}
           </Text>
         </View>
       );
     }
     const isMoving = isReordering && team.id === moving?.id;
-    const hasWon = game?.result === key;
+    const detail = (text: string) => (
+      <Text
+        style={[
+          shared.small,
+          styles.centered,
+          position.slot === playingSlot && styles.onColor,
+          isMoving && styles.chosenText,
+        ]}
+      >
+        {text}
+      </Text>
+    );
     const contents = (
       <>
-        <View style={styles.team}>
-          <Text style={[shared.heading, isMoving && styles.chosenText]}>
-            {isMoving && '✓ '}
-            {team.name}
-          </Text>
-          {!isBowl && (
-            <Text style={[shared.body, isMoving && styles.chosenText]}>
-              {team.players.map(({ name }) => name).join(', ')}
-            </Text>
-          )}
-          {!isReordering && match.matchup?.captain === key && (
-            <Text style={shared.body}>Captain</Text>
-          )}
-          {team.hasLeft && (
-            <Text style={[shared.body, isMoving && styles.chosenText]}>Left the bowl</Text>
-          )}
-        </View>
-        {forfeitWinner === key && <Text style={shared.heading}>✓ Goes on</Text>}
-        {game && (
-          <Text style={hasWon ? shared.heading : shared.body}>
-            {[hasWon ? '✓ Won' : '', game.score?.[key] ?? ''].join(' ').trim()}
-          </Text>
+        <Text style={[shared.heading, styles.centered, isMoving && styles.chosenText]}>
+          {isMoving && '✓ '}
+          {team.name}
+        </Text>
+        {!isBowl && detail(team.players.map(({ name }) => name).join(', '))}
+        {!isReordering && matchup && matchup.drives.length > 0 && (
+          <>
+            <Text style={shared.number}>{matchup.touchdowns[key]}</Text>
+            {detail(matchup.touchdowns[key] === 1 ? 'touchdown' : 'touchdowns')}
+          </>
         )}
+        {!isReordering && matchup?.captain === key && detail('Captain')}
+        {team.hasLeft && detail('Left the bowl')}
       </>
     );
     const canTap = isReordering ? canReorder : isPlayable(match);
@@ -162,7 +177,7 @@ export function BracketScreen(props: BracketScreenProps) {
             ? move(team)
             : saving.save(() => session.recordMatch(bracket.id, position, { winner: key }))
         }
-        style={[styles.side, isMoving && styles.chosen]}
+        style={[styles.side, styles.tappable, isMoving && styles.chosen]}
       >
         {contents}
       </Pressable>
@@ -173,9 +188,44 @@ export function BracketScreen(props: BracketScreenProps) {
   return (
     <Page
       back={back}
-      main={isReordering && <Button label="Done" onPress={stopReordering} />}
+      main={
+        isReordering ? (
+          <Button label="Done" onPress={stopReordering} />
+        ) : (
+          playing &&
+          playingMatchup && (
+            <Button
+              label={nameNextStep(playingMatchup)}
+              accessibleLabel={`${nameNextStep(playingMatchup)}: ${nameMatch(playing, rounds.length)}`}
+              disabled={saving.isSaving || deleting.isSaving}
+              onPress={() => onOpenMatch(playing)}
+            />
+          )
+        )
+      }
     >
-      <PageScroll title={bracket.name}>
+      {/* Back to the top when the order starts or stops being changed. */}
+      <PageScroll key={String(isReordering)}>
+        <View style={shared.titleRow}>
+          <Text role="heading" style={[shared.title, shared.besideButton]}>
+            {bracket.name}
+          </Text>
+          {!isReordering && <Button label="Full bracket" look="plain" onPress={onShowFull} />}
+        </View>
+        {!isReordering && (
+          <View role="group" aria-label="Rounds" style={styles.rounds}>
+            {rounds.map((_, index) => (
+              <View key={index} style={styles.round}>
+                <Choice
+                  label={nameRound(index, rounds.length)}
+                  isChosen={index === round}
+                  isCompact
+                  onPress={() => setRound(index)}
+                />
+              </View>
+            ))}
+          </View>
+        )}
         {champion && (
           <View role="status" style={styles.champion}>
             <Text style={shared.heading}>Champion: {champion.name}</Text>
@@ -194,56 +244,81 @@ export function BracketScreen(props: BracketScreenProps) {
             {step}
           </Text>
         )}
-        {rounds[round].map((match, slot) => {
+        {matches.map(({ match, slot }) => {
           const position = { round, slot };
           const name = nameMatch(position, rounds.length);
+          if (!isReordering && (match.isBye || isDecided(match))) {
+            return (
+              <FinishedMatch
+                key={slot}
+                match={match}
+                name={name}
+                disabled={saving.isSaving}
+                onOpen={() => onOpenMatch(position)}
+              />
+            );
+          }
+          const isPlaying = slot === playingSlot;
           return (
-            <View key={slot} style={styles.match}>
-              <Text style={[shared.body, styles.matchName]}>{name}</Text>
-              {side(match, position, 'a')}
-              <View style={styles.divider} />
-              {side(match, position, 'b')}
+            <View key={slot} style={[styles.match, isPlaying && styles.playing]}>
+              {isPlaying && <Text style={shared.heading}>Playing now</Text>}
+              <Text style={[shared.small, isPlaying && styles.onColor]}>{name}</Text>
+              <View style={styles.sides}>
+                {side(match, position, 'a')}
+                <Text style={shared.heading}>VS</Text>
+                {side(match, position, 'b')}
+              </View>
               {!isReordering && match.matchup && (
                 <Matchup
                   matchup={match.matchup}
                   name={name}
                   quarterbacks={match.sides}
-                  isOver={isDecided(match)}
+                  isPlaying={isPlaying}
                   disabled={saving.isSaving}
                   onPick={() => onPickSides(position)}
                   onOpen={() => onOpenMatch(position)}
                 />
               )}
-              {!isReordering && !isBowl && (match.game || isPlayable(match)) && (
-                <View style={styles.action}>
-                  <Button
-                    label={match.game ? 'Change result' : 'Add a score'}
-                    accessibleLabel={`${match.game ? 'Change result' : 'Add a score'}: ${name}`}
-                    look="plain"
-                    disabled={saving.isSaving}
-                    onPress={() => onOpenMatch(position)}
-                  />
-                </View>
+              {!isReordering && isPlayable(match) && (
+                <Button
+                  label="Add a score"
+                  accessibleLabel={`Add a score: ${name}`}
+                  look="plain"
+                  disabled={saving.isSaving}
+                  onPress={() => onOpenMatch(position)}
+                />
               )}
             </View>
           );
         })}
-        {!isReordering && isBowl && !champion && (
+        {!isReordering && (
           <Button
-            label="Someone has to leave"
+            label={isMoreOpen ? 'Less' : 'More'}
             look="plain"
-            disabled={saving.isSaving || deleting.isSaving}
-            onPress={onLeave}
+            onPress={() => setIsMoreOpen(!isMoreOpen)}
           />
         )}
-        {!isReordering && (
-          <ButtonWithWarning
-            label="Delete bracket"
-            warning={describeDeleting()}
-            confirmLabel="Yes, delete"
-            disabled={saving.isSaving || deleting.isSaving}
-            onConfirm={deleteBracket}
-          />
+        {!isReordering && isMoreOpen && (
+          <View ref={scrollIntoView} style={styles.more}>
+            {canReorder && (
+              <Button label="Change order" look="plain" onPress={startReordering} />
+            )}
+            {isBowl && !champion && (
+              <Button
+                label="Someone has to leave"
+                look="plain"
+                disabled={saving.isSaving || deleting.isSaving}
+                onPress={onLeave}
+              />
+            )}
+            <ButtonWithWarning
+              label="Delete bracket"
+              warning={describeDeleting()}
+              confirmLabel="Yes, delete"
+              disabled={saving.isSaving || deleting.isSaving}
+              onConfirm={deleteBracket}
+            />
+          </View>
         )}
       </PageScroll>
       <SavingProblem saving={deleting} failure="The bracket wasn’t deleted." />
@@ -251,23 +326,6 @@ export function BracketScreen(props: BracketScreenProps) {
         saving={saving}
         failure={isReordering ? 'The order wasn’t changed.' : 'The result wasn’t saved.'}
       />
-      {!isReordering && (
-        <Stepper
-          label={nameRound(round, rounds.length)}
-          back={{
-            symbol: '‹',
-            accessibleLabel: 'Previous round',
-            disabled: round === 0,
-            onPress: () => setRound(round - 1),
-          }}
-          next={{
-            symbol: '›',
-            accessibleLabel: 'Next round',
-            disabled: round === rounds.length - 1,
-            onPress: () => setRound(round + 1),
-          }}
-        />
-      )}
       {isReordering && (
         <Button
           label={saving.isSaving ? 'Saving…' : 'Redraw'}
@@ -276,10 +334,56 @@ export function BracketScreen(props: BracketScreenProps) {
           onPress={redraw}
         />
       )}
-      {!isReordering && canReorder && (
-        <Button label="Change order" look="plain" onPress={startReordering} />
-      )}
     </Page>
+  );
+}
+
+type FinishedMatchProps = {
+  match: BracketMatchView;
+  /** Such as "Semifinal 2". */
+  name: string;
+  disabled: boolean;
+  onOpen: () => void;
+};
+
+/** A match that needs nothing more, on a line that opens it. A bye has nothing to open. */
+function FinishedMatch({ match, name, disabled, onOpen }: FinishedMatchProps) {
+  const { sides, isBye, game, forfeitWinner, matchup } = match;
+  const winner = forfeitWinner ?? game?.result;
+  // Nothing was played if a quarterback left before the first drive.
+  const canOpen = game !== undefined || matchup !== undefined;
+  const side = (key: SideKey) => (
+    <Text style={winner === key && styles.winner}>
+      {winner === key && '✓ '}
+      {sides[key]?.name}
+      {game?.score && ` ${game.score[key]}`}
+      {forfeitWinner && winner !== key && ' (left)'}
+    </Text>
+  );
+  const contents = (
+    <>
+      <View style={styles.finishedText}>
+        <Text style={shared.small}>{name}</Text>
+        {isBye ? (
+          <Text style={shared.body}>{sides.a?.name} goes straight to the next round</Text>
+        ) : (
+          <Text style={shared.body}>
+            {side('a')} VS {side('b')}
+          </Text>
+        )}
+      </View>
+      {canOpen && (
+        <Text aria-hidden style={shared.heading}>
+          ›
+        </Text>
+      )}
+    </>
+  );
+  if (!canOpen) return <View style={styles.finished}>{contents}</View>;
+  return (
+    <Pressable role="button" disabled={disabled} onPress={onOpen} style={styles.finished}>
+      {contents}
+    </Pressable>
   );
 }
 
@@ -288,46 +392,58 @@ type MatchupProps = {
   quarterbacks: BracketMatchView['sides'];
   /** The match's name, read aloud with the buttons. */
   name: string;
-  isOver: boolean;
+  /** Whether it is the one being played. Its next step is then the page's main button. */
+  isPlaying: boolean;
   disabled: boolean;
   onPick: () => void;
   onOpen: () => void;
 };
 
-/** Who is on offense and defense in a match of a bowl, and how far it is. */
+/** Who is on offense and defense in an unfinished match of a bowl, and what comes next. */
 function Matchup(props: MatchupProps) {
-  const { matchup, quarterbacks, name, isOver, disabled, onPick, onOpen } = props;
-  const { sides, canPickSides, drives, touchdowns, next } = matchup;
-  const button = (label: string, look: 'main' | 'plain', onPress: () => void) => (
+  const { matchup, quarterbacks, name, isPlaying, disabled, onPick, onOpen } = props;
+  const { sides, canPickSides, next } = matchup;
+  const button = (label: string, onPress: () => void) => (
     <Button
       label={label}
       accessibleLabel={`${label}: ${name}`}
-      look={look}
+      look="plain"
       disabled={disabled}
       onPress={onPress}
     />
   );
   return (
-    <View style={styles.action}>
-      <MatchupSides matchup={matchup} isOver={isOver} />
-      {!isOver && drives.length > 0 && (
-        <Text style={shared.body}>
-          Touchdowns: {quarterbacks.a?.name} {touchdowns.a}, {quarterbacks.b?.name}{' '}
-          {touchdowns.b}
-        </Text>
+    <>
+      {sides && (
+        <View>
+          <MatchupSides matchup={matchup} isOver={false} />
+          {next && (
+            <Text style={shared.body}>
+              {next.overtimeRound === undefined ? 'Next drive' : 'Overtime, next try'}:{' '}
+              {quarterbacks[next.side]?.name}
+            </Text>
+          )}
+        </View>
       )}
-      {next && (
-        <Text style={shared.body}>
-          {next.overtimeRound === undefined ? 'Next drive' : 'Overtime, next try'}:{' '}
-          {quarterbacks[next.side]?.name}
-        </Text>
-      )}
-      {next && button('Record drives', 'main', onOpen)}
-      {!next && sides && button('See drives', 'plain', onOpen)}
-      {canPickSides &&
-        button(sides ? 'Change sides' : 'Pick sides', sides ? 'plain' : 'main', onPick)}
-    </View>
+      {sides && !isPlaying && button(nameNextStep(matchup), onOpen)}
+      {canPickSides && button(sides ? 'Change sides' : 'Pick sides', onPick)}
+    </>
   );
+}
+
+/** What to do next in a matchup with sides, such as "Record drive 3". */
+function nameNextStep({ next }: MatchupView): string {
+  // The drives decide it, but phones that disagreed left it without a result.
+  if (!next) return 'End matchup';
+  return next.overtimeRound === undefined
+    ? `Record drive ${next.order + 1}`
+    : 'Record overtime try';
+}
+
+/** Shows what just appeared below the part of the page in view. */
+function scrollIntoView(view: unknown) {
+  // In a browser it is an element.
+  (view as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
 }
 
 /** Whether tapping a team can say that it won, which it can't in a bowl. */
@@ -355,27 +471,48 @@ function findCurrentRound(rounds: BracketMatchView[][]): number {
 }
 
 const styles = StyleSheet.create({
+  // Wraps with enlarged text.
+  rounds: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  round: { flexGrow: 1 },
   match: {
-    borderWidth: 2,
+    padding: 12,
+    gap: 8,
+    borderWidth: 1.5,
     borderColor: colors.border,
     borderRadius: 12,
-    // Keeps a chosen side inside the rounded corners.
-    overflow: 'hidden',
   },
-  matchName: { paddingHorizontal: 12, paddingTop: 8 },
+  playing: { borderWidth: 3, borderColor: colors.text, backgroundColor: colors.current },
+  onColor: { color: colors.text },
+  sides: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   side: {
-    minHeight: 64,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    flexDirection: 'row',
+    flex: 1,
+    // From the top, so that names and numbers line up.
+    alignSelf: 'stretch',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 16,
   },
-  team: { flexShrink: 1 },
-  divider: { height: 1, backgroundColor: colors.line },
-  action: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.line },
+  waiting: { justifyContent: 'center' },
+  tappable: {
+    minHeight: targets.playing,
+    justifyContent: 'center',
+    padding: 8,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: 12,
+  },
+  centered: { maxWidth: '100%', textAlign: 'center' },
   chosen: { backgroundColor: colors.action },
   chosenText: { color: colors.actionText },
+  finished: {
+    minHeight: targets.playing,
+    paddingBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderBottomWidth: 1,
+    borderColor: colors.line,
+  },
+  finishedText: { flex: 1 },
+  winner: { fontWeight: '700' },
+  more: { gap: 14 },
   champion: { padding: 12, borderRadius: 12, backgroundColor: colors.champion },
 });

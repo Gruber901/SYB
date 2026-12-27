@@ -18,14 +18,16 @@ type PageProps = {
   group?: PageLink;
   /** The one main button at the bottom, or what stands in for it, such as `<Missing>`. */
   main?: ReactNode;
+  /** Uses the whole width of a wide window, for what is wider than a column. */
+  isWide?: boolean;
   /** A `<PageScroll>`, then anything that stays in view above the main button. */
   children: ReactNode;
 };
 
 /** The layout of every page: Back at the top left, and one main button at the bottom. */
-export function Page({ back, group, main, children }: PageProps) {
+export function Page({ back, group, main, isWide, children }: PageProps) {
   return (
-    <View style={shared.screen}>
+    <View style={[shared.screen, isWide && styles.wide]}>
       {back && (
         <TopLink link={back} text={`‹ ${back.label}`} accessibleLabel={`Back to ${back.label}`} />
       )}
@@ -82,6 +84,7 @@ function TopLink({ link, text, accessibleLabel }: TopLinkProps) {
 }
 
 const styles = StyleSheet.create({
+  wide: { maxWidth: '100%' },
   topLink: {
     minHeight: targets.other,
     minWidth: targets.other,

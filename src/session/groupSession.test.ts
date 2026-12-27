@@ -3319,6 +3319,43 @@ test('a finished bowl is in history with its champion and every result', async (
   expect(groupIn(session).games).toHaveLength(3);
 });
 
+test('the matchup being played is the first with a drive but no result', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  await pickSides(session, id, FIRST);
+  await pickSides(session, id, SECOND);
+  expect(bracketIn(session, id).playing).toBeUndefined();
+
+  await recordDrives(session, id, SECOND, [true]);
+  expect(bracketIn(session, id).playing).toEqual(SECOND);
+
+  // Another one started, which comes before it.
+  await recordDrives(session, id, FIRST, [true]);
+  expect(bracketIn(session, id).playing).toEqual(FIRST);
+
+  await recordDrives(session, id, FIRST, [false, false, false]);
+  expect(matchIn(session, id, FIRST).game).toBeDefined();
+  expect(bracketIn(session, id).playing).toEqual(SECOND);
+});
+
+test('a matchup that is forfeited after a drive is no longer being played', async () => {
+  const { session, id, captain } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true]);
+  expect(bracketIn(session, id).playing).toEqual(FIRST);
+
+  await session.leaveBowl(id, quarterbackAt(session, id, FIRST, captain).id);
+
+  expect(bracketIn(session, id).playing).toBeUndefined();
+});
+
+test('no match between teams is ever the one being played', async () => {
+  const { session, id } = await openAppWithBracket(4);
+  expect(bracketIn(session, id).playing).toBeUndefined();
+
+  await session.recordMatch(id, FIRST, { winner: 'a' });
+
+  expect(bracketIn(session, id).playing).toBeUndefined();
+});
+
 test('two phones recording the same drive leave one, and the last to arrive wins', async () => {
   const database = createInMemoryDatabase();
   const { session, id, receiver } = await openAppWithMatchup(database);

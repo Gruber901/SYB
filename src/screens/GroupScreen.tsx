@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 
 import type {
   GameView,
@@ -16,6 +17,7 @@ import { AttendanceScreen } from './AttendanceScreen';
 import { BracketScreen } from './BracketScreen';
 import { BracketsScreen } from './BracketsScreen';
 import { CreateGroupScreen } from './CreateGroupScreen';
+import { FullBracketScreen } from './FullBracketScreen';
 import { GameScreen } from './GameScreen';
 import { GroupPageScreen } from './GroupPageScreen';
 import { GroupSettingsScreen } from './GroupSettingsScreen';
@@ -53,17 +55,20 @@ type Place =
         | 'groups'
         | 'create-group'
         | 'group-settings'
+        | 'attendance'
         | 'pick-teams'
         | 'new-bracket'
         | 'new-bowl'
         | 'recently-deleted';
     }
-  | { name: 'attendance'; startsOver: boolean }
   /** `teams` are the ones that played, when it is recorded from Play. */
   | { name: 'new-game'; teams?: Sides<TeamView> }
   | { name: 'game'; gameId: string }
-  /** `startRound` is the round to show first, on coming back from one of its matches. */
-  | { name: 'bracket'; bracketId: string; startRound?: number }
+  /**
+   * `start` is the match to show first, on coming back from it. `isFull` is whether the
+   * whole bracket is shown, rather than one round.
+   */
+  | { name: 'bracket'; bracketId: string; start?: MatchPosition; isFull?: boolean }
   | { name: 'match' | 'pick-sides'; bracketId: string; position: MatchPosition }
   | { name: 'leave-bowl'; bracketId: string }
   | { name: 'player' | 'starting-totals'; playerId: string };
@@ -77,7 +82,10 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
 
   /** Whether the open page says that a game was just recorded. */
   const [isGameSaved, setIsGameSaved] = useState(false);
+  /** Whether someone is saying who showed up on Play. Teams made elsewhere wait for them. */
+  const [isChoosing, setIsChoosing] = useState(false);
 
+  const { width, height } = useWindowDimensions();
   const place = path[path.length - 1];
   const replace = (...places: Place[]) => setPath([...path.slice(0, -1), ...places]);
   const goBack = () => setPath(path.slice(0, -1));
@@ -89,11 +97,13 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   function open(next: Place) {
     setPath([...path, next]);
     setIsGameSaved(false);
+    setIsChoosing(false);
   }
 
   function openTab(name: Tab) {
     setPath([{ name }]);
     setIsGameSaved(false);
+    setIsChoosing(false);
   }
 
   /** What Back calls a page. */
@@ -126,6 +136,8 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
     return [...group.hiddenPlayers, ...group.players].find(({ id }) => id === playerId);
   }
 
+  const openBracket = (bracketId: string) => open({ name: 'bracket', bracketId });
+
   function openFromHistory({ id, bracketMatch }: GameView) {
     if (!bracketMatch) return open({ name: 'game', gameId: id });
     const { bracketId, round, slot } = bracketMatch;
@@ -134,21 +146,24 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
       return open({ name: 'match', bracketId, position: { round, slot } });
     }
     // An earlier result has changed since, so the match is now between other teams.
-    open({ name: 'bracket', bracketId, startRound: round });
+    open({ name: 'bracket', bracketId, start: { round, slot } });
   }
 
   /** The open page, or nothing when what it shows is gone and an earlier one opens. */
   function renderPage() {
     switch (place.name) {
       case 'play':
-        if (!group.currentTeams) {
+        if (!group.currentTeams || isChoosing) {
           return (
             <AttendanceScreen
               session={session}
               group={group}
-              startsOver={false}
               onMade={() => openTab('play')}
-              groupLink={groupLink}
+              play={{
+                groupLink,
+                onChoosing: () => setIsChoosing(true),
+                onOpenBracket: openBracket,
+              }}
             />
           );
         }
@@ -157,8 +172,9 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             session={session}
             currentTeams={group.currentTeams}
             isGameSaved={isGameSaved}
-            onChoosePlayers={() => open({ name: 'attendance', startsOver: false })}
-            onStartOver={() => open({ name: 'attendance', startsOver: true })}
+            brackets={group.brackets}
+            onChoosePlayers={() => open({ name: 'attendance' })}
+            onOpenBracket={openBracket}
             onPlay={(teams) => open({ name: 'new-game', teams })}
             onPickTeams={() => open({ name: 'pick-teams' })}
             groupLink={groupLink}
@@ -170,7 +186,6 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
           <AttendanceScreen
             session={session}
             group={group}
-            startsOver={place.startsOver}
             onMade={() => openTab('play')}
             back={back}
           />
@@ -225,7 +240,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         return (
           <BracketsScreen
             brackets={group.brackets}
-            onOpen={(bracketId) => open({ name: 'bracket', bracketId })}
+            onOpen={openBracket}
             onCreate={() => open({ name: 'new-bracket' })}
           />
         );
@@ -258,20 +273,33 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
         // was made here.
         if (!bracket) break;
         const { bracketId } = place;
-        // Coming back from a match shows the round it is in.
+        // Coming back from a match shows it, in the same view.
         const openMatch = (name: 'match' | 'pick-sides', position: MatchPosition) =>
-          replace({ ...place, startRound: position.round }, { name, bracketId, position });
+          replace({ ...place, start: position }, { name, bracketId, position });
+        if (place.isFull) {
+          return (
+            <FullBracketScreen
+              bracket={bracket}
+              start={place.start}
+              onOpenMatch={(position) => openMatch('match', position)}
+              onPickSides={(position) => openMatch('pick-sides', position)}
+              onShowRounds={() => replace({ name: 'bracket', bracketId })}
+              back={back}
+            />
+          );
+        }
         return (
           <BracketScreen
             session={session}
             bracket={bracket}
-            startRound={place.startRound}
+            start={place.start}
             onOpenMatch={(position) => openMatch('match', position)}
             onPickSides={(position) => openMatch('pick-sides', position)}
             // Coming back shows the round being played, which may be another by then.
             onLeave={() =>
-              replace({ ...place, startRound: undefined }, { name: 'leave-bowl', bracketId })
+              replace({ ...place, start: undefined }, { name: 'leave-bowl', bracketId })
             }
+            onShowFull={() => replace({ name: 'bracket', bracketId, isFull: true })}
             onDeleted={goBack}
             back={back}
           />
@@ -353,7 +381,7 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
             isGameSaved={isGameSaved}
             hasDeleted={group.deletedGames.length > 0 || group.deletedBrackets.length > 0}
             onOpen={openFromHistory}
-            onOpenBracket={(bracketId) => open({ name: 'bracket', bracketId })}
+            onOpenBracket={openBracket}
             onOpenDeleted={() => open({ name: 'recently-deleted' })}
             onRecord={() => open({ name: 'new-game' })}
           />
@@ -437,7 +465,10 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
   }
 
   // Hidden where something is filled in or saved, so that nobody leaves halfway.
-  const showsTabs = path.length === 1 || place.name === 'bracket';
+  // The full bracket needs the little height there is on a phone held sideways.
+  const isSideways = width > height && height < 500;
+  const showsTabs =
+    path.length === 1 || (place.name === 'bracket' && !(place.isFull && isSideways));
   return (
     <>
       {renderPage()}
