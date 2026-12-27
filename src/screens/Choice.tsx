@@ -7,13 +7,15 @@ type ChoiceProps = {
   /** Read aloud in place of a label that is too short to stand alone. */
   accessibleLabel?: string;
   isChosen: boolean;
+  /** For names that have to fit beside each other. */
+  isCompact?: boolean;
   disabled?: boolean;
   onPress: () => void;
 };
 
 /** One of a few options side by side, filled in when it is chosen. */
 export function Choice(props: ChoiceProps) {
-  const { label, accessibleLabel, isChosen, disabled = false, onPress } = props;
+  const { label, accessibleLabel, isChosen, isCompact, disabled = false, onPress } = props;
   return (
     <Pressable
       role="button"
@@ -24,11 +26,20 @@ export function Choice(props: ChoiceProps) {
       style={[
         shared.button,
         styles.choice,
+        isCompact && styles.compact,
         isChosen && styles.chosen,
         disabled && !isChosen && shared.buttonDisabled,
       ]}
     >
-      <Text style={[shared.buttonText, !isChosen && styles.text]}>{label}</Text>
+      <Text
+        style={[
+          shared.buttonText,
+          isCompact && styles.compactText,
+          !isChosen && styles.text,
+        ]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -41,5 +52,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   chosen: { borderColor: colors.action, backgroundColor: colors.action },
+  compact: { paddingHorizontal: 6 },
+  compactText: { fontSize: 15 },
   text: { color: colors.text },
 });

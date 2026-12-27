@@ -69,7 +69,7 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
       <PageScroll title={nameMatch(position, bowl.rounds.length)}>
         <View>
           <Text style={shared.heading}>
-            {quarterbacks.a.name} against {quarterbacks.b.name}
+            {quarterbacks.a.name} VS {quarterbacks.b.name}
           </Text>
           <Text style={shared.body}>
             {quarterbacks[captain].name} was drawn as captain and picks the offense, which

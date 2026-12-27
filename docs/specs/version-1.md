@@ -95,9 +95,9 @@ The app splits whoever showed up into random teams, records a game in a few taps
 47. As a player, I want equal wins to be ordered by win percentage, so that the better record is higher.
 48. As a player with the same wins and win percentage as someone else, I want to share their rank, so that neither of us is placed above the other arbitrarily.
 49. As a player, I want a tie to count as half a win in win percentage, so that ties are treated fairly.
-50. As a player, I want to filter by all time or a date range, so that I can see a season or one weekend.
+50. As a player, I want to choose all time, or the past week, month or year (1W, 1M, 1Y), so that I can see who is doing well lately.
 51. As a group member, I want to enter each player's starting totals, so that results from our old note aren't lost.
-52. As a player, I want starting totals to count only in "All time", so that a date range shows only dated games.
+52. As a player, I want starting totals to count only in "All time", so that a shorter period shows only dated games.
 53. As a player, I want the leaderboard to update when a game is edited, deleted or restored, so that it is always right.
 54. As a player, I want to open someone's player page, so that I can see their record and touchdown totals.
 
@@ -196,7 +196,8 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Win percentage is (wins + half of ties) ÷ games played.
 - Order is by wins, then win percentage. Players equal on both share a rank, and the next rank is skipped, as in 1, 1, 3.
 - Players with no games in the chosen period are not listed. **(default)**
-- Date ranges include both end dates. Starting totals count only in "All time".
+- The past week, month or year ends today and starts on the same date one week, month or year earlier, both included. If that date doesn't exist, it starts on the last day of that month. Games dated later than today count only in "All time".
+- Starting totals count only in "All time".
 
 ### Team maker
 - Sizes differ by at most one, and which teams get the extras is random. Every team gets at least one player.
@@ -262,7 +263,7 @@ After each step: run the tests, commit, publish to the web address, and tell the
 ### Seam 1: the group session (main seam)
 Nearly all tests run here, using in-memory storage and fixed randomness, dates and IDs. They cover:
 - **Team splitting:** even and odd counts, 2 or more teams, nobody lost or duplicated, sizes within one, reshuffling, moving by hand.
-- **Leaderboard:** wins, losses, ties, win percentage, shared ranks, date range edges, starting totals, hidden players, and edited, deleted and restored games.
+- **Leaderboard:** wins, losses, ties, win percentage, shared ranks, the edges of each period, starting totals, hidden players, and edited, deleted and restored games.
 - **Brackets:** every size from 3 to 16, bye count and placement, advancement, champion, byes not counted, level scores, edits that do and don't change who advances, and unrelated matches staying.
 - **Steve Young Bowl:** drive order, regulation winner, early finish, repeated overtime, odd player counts, side assignment, forfeits, touchdown totals, and corrected drives that settle, reopen or flip a matchup.
 - **Two people at once:** two sessions on the same storage recording the same match or drive end with one record.

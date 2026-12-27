@@ -1,109 +1,74 @@
 import type { ReactNode } from 'react';
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } from 'react-native';
 
-import type {
-  DateRange,
-  GroupSession,
-  GroupView,
-  LeaderboardRow,
-} from '../session/groupSession';
-import { ButtonPair } from './ButtonPair';
+import type { GroupSession, LeaderboardRow, Period } from '../session/groupSession';
+import { describeDate } from './calendarDate';
 import { Choice } from './Choice';
-import { DateField } from './DateField';
 import { Page, PageScroll } from './Page';
 import { colors, shared, targets } from './style';
 
-/**
- * What the leaderboard covers. The dates are kept while they aren't used. One is
- * missing until it is changed, and empty while it is incomplete.
- */
-export type Period = { isAllTime: boolean } & Partial<DateRange>;
+/** `name` is read aloud in place of the label, and says which period has no games. */
+const PERIODS: { period: Period; label: string; name: string }[] = [
+  { period: 'all', label: 'All time', name: 'All time' },
+  { period: 'week', label: '1W', name: 'Past week' },
+  { period: 'month', label: '1M', name: 'Past month' },
+  { period: 'year', label: '1Y', name: 'Past year' },
+];
 
 type LeaderboardScreenProps = {
   session: GroupSession;
-  group: GroupView;
   period: Period;
   onChangePeriod: (period: Period) => void;
   onOpenPlayer: (playerId: string) => void;
 };
 
-/** Shows everyone's record from the games that count, for all time or between two dates. */
+/** Shows everyone's record from the games that count, for all time or lately. */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
-  const { session, group, period, onChangePeriod, onOpenPlayer } = props;
-  const { isAllTime } = period;
-  // This year so far, unless changed. Worked out here, so that an app left open
-  // overnight includes the new day.
-  const today = session.today();
-  const range = { from: period.from ?? `${today.slice(0, 4)}-01-01`, to: period.to ?? today };
-  const problem = isAllTime ? undefined : describeProblem(range);
-  const leaderboard = isAllTime ? group.leaderboard : session.leaderboardBetween(range);
+  const { session, period, onChangePeriod, onOpenPlayer } = props;
+  const { rows, from } = session.leaderboardFor(period);
+  const chosen = PERIODS.find((choice) => choice.period === period)!;
 
   return (
     <Page>
       <PageScroll title="Leaderboard">
-        {problem || leaderboard.length === 0 ? (
+        <Text role="status" style={shared.small}>
+          {from === undefined ? 'All games and starting totals' : `${describeDate(from)} to today`}
+        </Text>
+        {rows.length === 0 ? (
           <Text role="status" style={shared.body}>
-            {problem ?? (isAllTime ? 'No games yet.' : 'No games between these dates.')}
+            {period === 'all' ? 'No games yet.' : `No games in the ${chosen.name.toLowerCase()}.`}
           </Text>
         ) : (
           <View role="table" aria-label="Leaderboard">
             <View role="row" style={styles.row}>
               <Heading label="#" spokenLabel="Rank" style={styles.rank} />
               <Heading label="Player" style={styles.name} />
-              <Heading label="W" spokenLabel="Wins" style={styles.count} />
+              <Heading label="W" spokenLabel="Wins" style={styles.wins} />
               <Heading label="L" spokenLabel="Losses" style={styles.count} />
               <Heading label="T" spokenLabel="Ties" style={styles.count} />
               <Heading label="Win%" spokenLabel="Win percentage" style={styles.percentage} />
               <Heading label="GP" spokenLabel="Games played" style={styles.count} />
             </View>
-            {leaderboard.map((row) => (
+            {rows.map((row) => (
               <Row key={row.player.id} row={row} onOpen={() => onOpenPlayer(row.player.id)} />
             ))}
           </View>
         )}
       </PageScroll>
-      {!isAllTime && (
-        <ButtonPair
-          left={
-            <DateField
-              label="From"
-              value={range.from}
-              onChange={(from) => onChangePeriod({ ...period, from })}
+      <View role="group" aria-label="Period" style={styles.periods}>
+        {PERIODS.map((choice) => (
+          <View key={choice.period} style={styles.period}>
+            <Choice
+              label={choice.label}
+              accessibleLabel={choice.name}
+              isChosen={choice.period === period}
+              onPress={() => onChangePeriod(choice.period)}
             />
-          }
-          right={
-            <DateField
-              label="To"
-              value={range.to}
-              onChange={(to) => onChangePeriod({ ...period, to })}
-            />
-          }
-        />
-      )}
-      <ButtonPair
-        left={
-          <Choice
-            label="All time"
-            isChosen={isAllTime}
-            onPress={() => onChangePeriod({ ...period, isAllTime: true })}
-          />
-        }
-        right={
-          <Choice
-            label="Date range"
-            isChosen={!isAllTime}
-            onPress={() => onChangePeriod({ ...period, isAllTime: false })}
-          />
-        }
-      />
+          </View>
+        ))}
+      </View>
     </Page>
   );
-}
-
-function describeProblem({ from, to }: DateRange): string | undefined {
-  if (from === '' || to === '') return 'Choose both dates.';
-  if (from > to) return 'The “From” date is after the “To” date.';
-  return undefined;
 }
 
 type HeadingProps = {
@@ -124,7 +89,7 @@ function Heading({ label, spokenLabel, style }: HeadingProps) {
 function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
   const { player, rank, wins, losses, ties, winPercentage, gamesPlayed } = row;
   return (
-    <View role="row" style={styles.row}>
+    <View role="row" style={[styles.row, player.isYou && styles.you]}>
       <Cell style={styles.rank}>{rank}</Cell>
       <View role="cell" style={[styles.name, styles.unpositioned]}>
         <Pressable role="button" onPress={onOpen} style={styles.unpositioned}>
@@ -135,7 +100,9 @@ function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
           <View style={StyleSheet.absoluteFill} />
         </Pressable>
       </View>
-      <Cell style={[styles.count, styles.strong]}>{wins}</Cell>
+      <Text role="cell" style={[shared.number, styles.wins, styles.winsNumber]}>
+        {wins}
+      </Text>
       <Cell style={styles.count}>{losses}</Cell>
       <Cell style={styles.count}>{ties}</Cell>
       <Cell style={styles.percentage}>{winPercentage.toFixed(1)}</Cell>
@@ -146,7 +113,7 @@ function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
 
 function Cell({ style, children }: { style: StyleProp<TextStyle>; children: ReactNode }) {
   return (
-    <Text role="cell" style={[shared.body, styles.cell, style]}>
+    <Text role="cell" style={[shared.small, styles.cell, style]}>
       {children}
     </Text>
   );
@@ -156,21 +123,29 @@ const styles = StyleSheet.create({
   row: {
     minHeight: targets.playing,
     paddingVertical: 6,
+    paddingHorizontal: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     borderBottomWidth: 1,
     borderColor: colors.line,
   },
-  cell: { fontVariant: ['tabular-nums'] },
+  you: { backgroundColor: colors.you },
+  // Not grey, which is too faint on your row.
+  cell: { fontVariant: ['tabular-nums'], color: colors.text },
   strong: { fontWeight: '700' },
   // Lets what fills the button spread over the whole row, above the other cells, so
   // that the row can be tapped anywhere.
   unpositioned: { position: 'static', zIndex: 1 },
-  rank: { width: 24 },
-  // Wide enough for three digits in an iPhone's font, which is wider than most.
-  count: { width: 34, textAlign: 'right' },
-  percentage: { width: 50, textAlign: 'right' },
+  rank: { width: 20 },
+  // The numbers' columns are wide enough for three digits.
+  wins: { width: 52, textAlign: 'right' },
+  winsNumber: { fontSize: 22, lineHeight: 26 },
+  count: { width: 28, textAlign: 'right' },
+  percentage: { width: 46, textAlign: 'right' },
   // Lets a long name wrap instead of pushing the numbers off the screen.
   name: { flex: 1, minWidth: 0 },
+  periods: { flexDirection: 'row', gap: 8 },
+  // "All time" needs more room than the others.
+  period: { flexGrow: 1 },
 });

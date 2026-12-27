@@ -38,10 +38,12 @@ import {
   type GameResult,
   isCalendarDate,
   isValidScore,
+  type Period,
   resultOfScore,
   type Score,
   type SideKey,
   type Sides,
+  startOfPeriod,
   toCalendarDate,
 } from '../rules/games';
 import {
@@ -92,9 +94,9 @@ export {
 };
 export {
   bothSides,
-  type DateRange,
   type GameResult,
   hasStartingTotals,
+  type Period,
   resultOfScore,
   type Score,
   type SideKey,
@@ -266,6 +268,11 @@ export type BracketView = {
    * neighbouring matches meet in the next round.
    */
   rounds: BracketMatchView[][];
+  /**
+   * The matchup being played: the first with a drive but no result or forfeit. Always
+   * missing between teams, since only their results are recorded.
+   */
+  playing?: MatchPosition;
   /** Missing until the final is played or forfeited. */
   champion?: BracketTeamView;
   /**
@@ -312,6 +319,14 @@ export type BowlDetails = {
 };
 
 export type LeaderboardRow = Standing<PlayerView>;
+
+/** The leaderboard for a period. */
+export type PeriodLeaderboard = {
+  /** Everyone with a record in the period, the best first. */
+  rows: LeaderboardRow[];
+  /** The first date covered. The last is today. Missing for all time. */
+  from?: string;
+};
 
 /** A player's touchdowns in every bowl. */
 export type TouchdownTotals = { asQuarterback: number; caught: number };
@@ -465,10 +480,11 @@ export type GroupSession = {
   /** The calendar date where this phone is, such as "2026-12-25". */
   today(): string;
   /**
-   * The leaderboard from only the games played in the range, listing only players
-   * with one. It is worked out when called, so call it again when the state changes.
+   * The leaderboard for all time, or from only the games played from a week, month or
+   * year ago to today. It is worked out when called, so call it again when the state
+   * changes.
    */
-  leaderboardBetween(range: DateRange): LeaderboardRow[];
+  leaderboardFor(period: Period): PeriodLeaderboard;
   /** Worked out when called, so call it again when the state changes. */
   touchdownTotals(playerId: string): TouchdownTotals;
   /**
@@ -1347,10 +1363,13 @@ export function createGroupSession({
 
     today: () => toCalendarDate(now()),
 
-    leaderboardBetween(range) {
+    leaderboardFor(period) {
       const data = requireOpenGroup();
       if (signedInUserId === undefined) throw new Error('Nobody is signed in');
-      return viewLeaderboard(data, signedInUserId, range);
+      if (period === 'all') return { rows: viewLeaderboard(data, signedInUserId) };
+      const today = toCalendarDate(now());
+      const from = startOfPeriod(period, today);
+      return { rows: viewLeaderboard(data, signedInUserId, { from, to: today }), from };
     },
 
     touchdownTotals(playerId) {
@@ -2110,6 +2129,13 @@ function listCountedDrives(data: GroupData): DriveRecord[] {
     );
 }
 
+function findPlaying(rounds: BracketMatchView[][]): MatchPosition | undefined {
+  return rounds
+    .flatMap((matches, round) => matches.map((match, slot) => ({ match, round, slot })))
+    .filter(({ match }) => !match.game && !match.forfeitWinner && match.matchup?.drives.length)
+    .map(({ round, slot }) => ({ round, slot }))[0];
+}
+
 /**
  * What has happened in a match of a bowl, once both quarterbacks are known. Nothing has
  * if it was forfeited before its first drive.
@@ -2289,6 +2315,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       isBowl,
       teams: bracket.teams.map((team) => viewTeam(team, bracket)),
       rounds,
+      playing: findPlaying(rounds),
       champion,
       finishedOn: champion && (final.game?.date ?? findLastDate(bracket, games)),
       canReorder: canReorder(bracket, data),
