@@ -149,6 +149,8 @@ export type GameView = {
   bracketMatch?: MatchPosition & {
     bracketId: string;
     bracketName: string;
+    /** Whether that bracket is a Steve Young Bowl. */
+    isBowl: boolean;
     roundCount: number;
   };
   /**
@@ -2273,6 +2275,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
         inBracket && {
           ...bracketMatch,
           bracketName: inBracket.bracket.name,
+          isBowl: inBracket.bracket.bowl !== undefined,
           roundCount: inBracket.rounds.length,
         },
       laterMatches: inBracket

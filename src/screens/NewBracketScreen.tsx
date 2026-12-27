@@ -127,7 +127,7 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
         />
       }
     >
-      <PageScroll title="New bracket">
+      <PageScroll title="New bracket" icon="bracket">
         {/* Not offered once there are teams, since it would discard them. */}
         {teams.length === 0 && (
           <BracketKind isBowl={false} disabled={saving.isSaving} onChange={onChooseBowl} />

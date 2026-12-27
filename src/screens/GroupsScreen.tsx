@@ -1,34 +1,57 @@
-import { View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { GroupSession, GroupSummary, GroupView } from '../session/groupSession';
+import type { GroupSummary, GroupView } from '../session/groupSession';
 import { Button } from './Button';
-import { ListRow } from './ListRow';
-import { Page, type PageLink, PageScroll } from './Page';
+import { Icon } from './Icon';
+import { Page, PageScroll } from './Page';
+import { colors, shared } from './style';
 
 type GroupsScreenProps = {
-  session: GroupSession;
+  /** The one that is open. */
   group: GroupView;
   groups: GroupSummary[];
+  onOpen: (groupId: string) => void;
   onCreate: () => void;
-  back: PageLink;
 };
 
-/** Switches between groups. */
-export function GroupsScreen({ session, group, groups, onCreate, back }: GroupsScreenProps) {
+/** Lists every group this person is in. */
+export function GroupsScreen({ group, groups, onOpen, onCreate }: GroupsScreenProps) {
   return (
-    <Page back={back} main={<Button label="Create another group" onPress={onCreate} />}>
-      <PageScroll title="Your groups">
+    <Page main={<Button label="Create another group" onPress={onCreate} />}>
+      <PageScroll title="Groups" icon="group">
         <View>
           {groups.map(({ id, name }) => (
-            <ListRow
-              key={id}
-              name={name}
-              note={id === group.id ? 'Open' : undefined}
-              onPress={() => (id === group.id ? back.onPress() : session.openGroup(id))}
-            />
+            <Pressable key={id} role="button" onPress={() => onOpen(id)} style={styles.row}>
+              <View style={styles.badge}>
+                <Icon name="group" color={colors.actionText} />
+              </View>
+              <Text style={[shared.body, styles.name]}>{name}</Text>
+              {id === group.id && <Text style={[shared.body, styles.note]}>Open</Text>}
+            </Pressable>
           ))}
         </View>
       </PageScroll>
     </Page>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderColor: colors.line,
+  },
+  badge: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.action,
+  },
+  name: { flex: 1, fontWeight: '700' },
+  note: { color: colors.secondary },
+});

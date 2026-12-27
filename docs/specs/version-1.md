@@ -169,7 +169,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Group session:** the single entry point screens use. It accepts actions (such as "record game" or "change drive") and provides live views (such as leaderboard, bracket and current teams). Randomness, the current date and ID creation are passed in.
 - **Storage:** a small interface used by the group session, with a Firebase version for the real app and an in-memory version for tests. No screen talks to Firebase directly.
 - **Access rules:** Firestore security rules that decide who can read and write.
-- **Screens:** Groups, Players, Play, Teams, Record/edit game, Leaderboard, Player page, Brackets, Bracket, Leave a bowl, Pick sides, Matchup, History, Recently deleted, Invite, Join. The tabs are Play, Leaderboard, Brackets and History.
+- **Screens:** Groups, Players, Play, Teams, Record/edit game, Leaderboard, Player page, Brackets, Bracket, Leave a bowl, Pick sides, Matchup, Games, Recently deleted, Invite, Join. The tabs are Play, Games, Brackets, Leaderboard and Groups.
 
 ### Data
 - **Group:** name, creator.
@@ -242,7 +242,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Name matching on joining ignores capital letters and surrounding spaces. **(default)**
 
 ### Screen style
-- `.scratch/iphone-redesign/spec.md` has the details of the look, the tabs and each screen.
+- `.scratch/iphone-redesign/spec.md` has the details of the look and each screen. `.scratch/groups-brackets-games/spec.md` has the tabs, and how groups, brackets and games are told apart.
 - Main actions sit at the bottom, within thumb reach. Main buttons are at least 60 points tall, other tap targets at least 44, and those used while playing at least 48.
 - Brackets show one round at a time with large match cards, and can also be seen whole, as a wide diagram.
 
@@ -254,7 +254,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 5. Leaderboard, starting totals and Player page
 6. Team brackets
 7. Steve Young Bowl
-8. History and Recently deleted
+8. Games (first named History) and Recently deleted
 
 After each step: run the tests, commit, publish to the web address, and tell the owner how to try it on a phone. The first step starts directly on Firebase so storage isn't built twice.
 

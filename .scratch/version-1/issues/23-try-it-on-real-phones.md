@@ -9,7 +9,7 @@
 **Spec:** `docs/specs/version-1.md`, user stories 100, 101
 
 - [ ] Main actions are within thumb reach at the bottom, main buttons are at least 60 points tall, other tap targets at least 44, and those used while playing at least 48
-- [ ] The tabs are Play, Leaderboard, Brackets and History
+- [ ] The tabs are Play, Games, Brackets, Leaderboard and Groups
 - [ ] The owner can record a game and run a matchup one-handed
 - [ ] Screens are readable in direct sunlight, with high contrast and large text
 - [ ] The app can be added to the home screen and opened without signal on an iPhone and, if one is available, an Android phone

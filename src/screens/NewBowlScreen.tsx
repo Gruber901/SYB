@@ -72,7 +72,7 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
         />
       }
     >
-      <PageScroll title="New bracket">
+      <PageScroll title="New bracket" icon="bracket">
         <BracketKind isBowl disabled={starting.isSaving} onChange={onChooseTeams} />
         <NameField
           label="Bowl name"
