@@ -147,5 +147,11 @@ const styles = StyleSheet.create({
   question: { gap: 8 },
   catchers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   // Two or more side by side, so that a long list still fits.
-  catcher: { flexGrow: 1, flexBasis: '30%' },
+  catcher: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    maxWidth: '100%',
+    // Wide enough for the longest word of a name, so that it isn’t split.
+    ...({ minWidth: 'min-content' } as object),
+  },
 });

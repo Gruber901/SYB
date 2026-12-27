@@ -134,7 +134,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 82. As a recorder, I want to swap which quarterback goes first before the first drive, so that the app matches the field.
 83. As a recorder, I want to record a drive as a touchdown or no touchdown, so that I can keep up with play.
 84. As a receiver, I want a touchdown to record that I caught it, so that I get credit.
-85. As a quarterback who runs it in, I want a "No catch" option, so that nobody else gets the catch.
+85. As a recorder, I want every touchdown to ask who caught it, so that the receiver always gets credit.
 86. As a player, I want the same offense and defense to stay in place for the whole matchup, so that both quarterbacks have the same receivers.
 87. As a recorder, I want the app to declare the winner after two drives each, so that nobody has to count.
 88. As a recorder, I want to end early when the quarterback with a drive left can't catch up, so that we can move on.
@@ -179,7 +179,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Current teams:** one per group, holding who showed up and the team assignments.
 - **Game:** group, calendar date, state (in progress or finished), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
 - **Matchup:** bracket, the two quarterbacks, who is on offense and defense, and who drives first if that was swapped. Kept apart from the game, which exists only once there is a result.
-- **Drive:** matchup, order, quarterback, touchdown or not, who caught it. An overtime try is a drive too, marked by its order: any after the first four. Deleted and restored with the matchup's game.
+- **Drive:** matchup, order, quarterback, touchdown or not, who caught it if known. An overtime try is a drive too, marked by its order: any after the first four. Deleted and restored with the matchup's game.
 - **Bracket:** group, name, type (team or Steve Young Bowl), the captain for every two quarterbacks who could meet (bowl only), who left and when, in order (bowl only), state (setup, in progress or finished), finish date.
 - **Bracket team:** bracket, name, position, players. In a bowl, each has exactly one player, the quarterback.
 - Every record has a unique ID, created and updated times, who last changed it, and a deleted marker.
@@ -218,6 +218,8 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Regulation is two drives each, alternating. The other quarterback plays defense during each drive.
 - The matchup may be ended early only when the quarterback with a drive left cannot draw level.
 - Overtime is played in rounds of one try each. It ends after a complete round in which exactly one quarterback scores. Tries keep alternating, so whoever had the first drive goes first in each round. **(default)**
+- A touchdown names who caught it, unless nobody is on offense because everyone but the two quarterbacks has left. One the quarterback ran in is recorded as a catch too.
+- Touchdowns recorded without a catch before this rule are kept and count for the quarterback.
 - A defensive touchdown is recorded as "No touchdown" for the drive.
 - Overtime touchdowns count in player touchdown totals.
 - Touchdowns count in player totals as soon as they are recorded, and still do if the matchup is then forfeited. **(default)**
@@ -240,8 +242,9 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - Name matching on joining ignores capital letters and surrounding spaces. **(default)**
 
 ### Screen style
-- Main actions sit at the bottom, within thumb reach. Tap targets are at least 48 points tall.
-- Brackets show one round at a time with large match cards, not a wide diagram.
+- `.scratch/iphone-redesign/spec.md` has the details of the look, the tabs and each screen.
+- Main actions sit at the bottom, within thumb reach. Main buttons are at least 60 points tall, other tap targets at least 44, and those used while playing at least 48.
+- Brackets show one round at a time with large match cards, and can also be seen whole, as a wide diagram.
 
 ### Build order
 1. Setup and Groups
