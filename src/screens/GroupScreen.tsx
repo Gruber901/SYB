@@ -219,7 +219,6 @@ export function GroupScreen({ session, group, groups }: GroupScreenProps) {
               openTab(place.teams ? 'play' : 'history');
               setIsGameSaved(true);
             }}
-            onDeleted={goBack}
             back={back}
           />
         );

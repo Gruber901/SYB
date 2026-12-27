@@ -22,7 +22,7 @@ export function TeamChoice(props: TeamChoiceProps) {
       aria-pressed={isChosen}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.team, { backgroundColor: color }]}
+      style={[shared.teamBlock, styles.team, { backgroundColor: color }]}
     >
       <Text style={[shared.number, styles.name, isChosen && styles.chosen]}>
         {isChosen && '✓ '}
@@ -42,9 +42,7 @@ const styles = StyleSheet.create({
   team: {
     minHeight: targets.playing,
     paddingBottom: 6,
-    borderWidth: 4,
     borderColor: colors.action,
-    borderRadius: 16,
     overflow: 'hidden',
   },
   name: { paddingHorizontal: 8, paddingVertical: 4, fontSize: 22, lineHeight: 28 },

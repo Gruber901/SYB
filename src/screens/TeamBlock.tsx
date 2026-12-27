@@ -57,7 +57,7 @@ export function TeamBlock({ number, players, onPress, playerButtons }: TeamBlock
   );
   if (!onPress) {
     return (
-      <View style={[styles.block, { backgroundColor: color, borderColor: color }]}>
+      <View style={[shared.teamBlock, styles.block, { backgroundColor: color, borderColor: color }]}>
         {content}
       </View>
     );
@@ -66,7 +66,7 @@ export function TeamBlock({ number, players, onPress, playerButtons }: TeamBlock
     <Pressable
       role="button"
       onPress={onPress}
-      style={[styles.block, styles.button, { backgroundColor: color }]}
+      style={[shared.teamBlock, styles.block, styles.button, { backgroundColor: color }]}
     >
       {content}
     </Pressable>
@@ -89,9 +89,6 @@ const styles = StyleSheet.create({
   block: {
     paddingHorizontal: 6,
     paddingVertical: 4,
-    // Always there, so that nothing moves when the block becomes a button.
-    borderWidth: 4,
-    borderRadius: 16,
   },
   button: { borderColor: colors.action },
   title: { paddingHorizontal: 6, fontSize: 24, lineHeight: 30 },

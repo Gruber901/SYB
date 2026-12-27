@@ -37,3 +37,18 @@
   - After the last matchup of a round, Back shows that round again, and the next one has to be tapped.
   - At 390 wide, a finished full bracket opens on the champion, with the names of the final cut off until it is swiped.
   - The gaps that tickets 01 to 10 list.
+
+**2026-12-27: findings of the code review fixed, not published**
+
+- Checked in the built-in browser against the local emulators at 375 x 667, 390 x 844 and 844 x 390. All 312 tests and 39 emulator tests pass. Nothing has been tried on a real phone.
+- Changed for whoever uses the app:
+  - Once everyone on offense has left during a matchup, a touchdown is saved without asking who caught it. Correcting an earlier drive still offers everyone who was on offense, but an answer isn't needed. While one of them is left, it is needed as before. Both specs say so.
+  - "Game saved" shows on a bracket too, in both views, after saving from a match's page. It goes away on doing anything else: moving a player, reshuffling, deleting a game, switching headings, rounds or views, tapping a winner, or leaving the page.
+  - If another phone deletes the drive being corrected, a later drive with the same number no longer opens for correction. Tried with a second tab as the other phone.
+  - Every chosen option has a "✓", except the compact ones: the rounds, and the teams beside each name in "Players". It hangs beside the label without taking room, so nothing moves. In the text of a very long word it reaches the edge of the button.
+  - "Last changed by ..." on a bowl's matchup is now as small and grey as on the other pages.
+- After the code cleanup, 58 states of the pages it touched, all but joining, were measured before and after at all three sizes: text, places, sizes and colors. Only that line, what is below it, and the invisible width of "6 here" differ. Saving, renaming, joining and finishing a bracket were tried again. The notice about changes not shared yet wasn't seen again, though its styles are the same.
+- `TeamBlock` and `TeamChoice` share only their border. Their titles differ in size and spacing, and so does "No players", so sharing those would have changed how they look.
+- Noticed and left:
+  - On a new bracket, tapping "Teams" while it is already chosen opens the bowl, and the other way around.
+  - If a matchup is deleted on another phone after someone on its offense left, its open page shows only the score. Back leads to "Pick sides".

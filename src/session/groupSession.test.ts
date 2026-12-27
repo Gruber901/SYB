@@ -3392,6 +3392,33 @@ test('a matchup that is forfeited after a drive is no longer being played', asyn
   expect(bracketIn(session, id).playing).toBeUndefined();
 });
 
+test('the next match to play is the one being played, or else the first left', async () => {
+  const { session, id } = await openAppWithBowl(4);
+  expect(bracketIn(session, id).nextToPlay).toEqual(FIRST);
+
+  await pickSides(session, id, SECOND);
+  await recordDrives(session, id, SECOND, [true]);
+  expect(bracketIn(session, id).nextToPlay).toEqual(SECOND);
+
+  await recordDrives(session, id, SECOND, [false, false, false]);
+  expect(bracketIn(session, id).nextToPlay).toEqual(FIRST);
+  await playMatchup(session, id, FIRST, 'a');
+  expect(bracketIn(session, id).nextToPlay).toEqual(FINAL);
+  await playMatchup(session, id, FINAL, 'a');
+  expect(bracketIn(session, id).nextToPlay).toBeUndefined();
+});
+
+test('byes and forfeits are never the next match to play', async () => {
+  const { session, id } = await openAppWithBowl(5);
+  const slot = bracketIn(session, id).rounds[0].findIndex(({ isBye }) => !isBye);
+  expect(slot).toBeGreaterThan(0);
+  expect(bracketIn(session, id).nextToPlay).toEqual({ round: 0, slot });
+
+  await session.leaveBowl(id, quarterbackAt(session, id, { round: 0, slot }, 'a').id);
+
+  expect(bracketIn(session, id).nextToPlay).toEqual({ round: 1, slot: 0 });
+});
+
 test('no match between teams is ever the one being played', async () => {
   const { session, id } = await openAppWithBracket(4);
   expect(bracketIn(session, id).playing).toBeUndefined();

@@ -19,7 +19,7 @@ export function SharingNotice(props: SharingNoticeProps) {
   const isWaiting = useIsSlow(hasUnsharedChanges, SHOW_AFTER_MS);
   if (!isWaiting && !wasChangeRefused) return null;
   return (
-    <View style={styles.notice}>
+    <View style={[shared.column, styles.notice]}>
       {isWaiting && (
         <Text role="status" style={[shared.body, styles.text]}>
           Not shared yet. Your changes are saved on this phone and will be sent when the app
@@ -41,9 +41,6 @@ export function SharingNotice(props: SharingNoticeProps) {
 
 const styles = StyleSheet.create({
   notice: {
-    width: '100%',
-    maxWidth: 560,
-    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingVertical: 10,
     gap: 12,

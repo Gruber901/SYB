@@ -27,7 +27,7 @@ type PageProps = {
 /** The layout of every page: Back at the top left, and one main button at the bottom. */
 export function Page({ back, group, main, isWide, children }: PageProps) {
   return (
-    <View style={[shared.screen, isWide && styles.wide]}>
+    <View style={[shared.screen, !isWide && shared.column]}>
       {back && (
         <TopLink link={back} text={`‹ ${back.label}`} accessibleLabel={`Back to ${back.label}`} />
       )}
@@ -41,7 +41,7 @@ export function Page({ back, group, main, isWide, children }: PageProps) {
 }
 
 type PageScrollProps = {
-  /** Left out by a page that shows its own, such as one with a button beside it. */
+  /** Left out by a page that shows its own, such as a `<TitleRow>`. */
   title?: string;
   children?: ReactNode;
 };
@@ -61,6 +61,18 @@ export function PageScroll({ title, children }: PageScrollProps) {
       )}
       {children}
     </ScrollView>
+  );
+}
+
+/** A title with a button beside it, in place of the `title` of a `<PageScroll>`. */
+export function TitleRow({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={shared.titleRow}>
+      <Text role="heading" style={[shared.title, shared.besideButton]}>
+        {title}
+      </Text>
+      {children}
+    </View>
   );
 }
 
@@ -84,7 +96,6 @@ function TopLink({ link, text, accessibleLabel }: TopLinkProps) {
 }
 
 const styles = StyleSheet.create({
-  wide: { maxWidth: '100%' },
   topLink: {
     minHeight: targets.other,
     minWidth: targets.other,

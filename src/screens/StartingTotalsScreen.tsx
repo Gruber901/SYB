@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { GroupSession, PlayerView, StartingTotals } from '../session/groupSession';
-import { Button } from './Button';
-import { Missing } from './Missing';
+import { MainButton } from './MainButton';
 import { NumberInput } from './NumberInput';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -24,10 +23,8 @@ export function StartingTotalsScreen({ session, player, onDone, back }: Starting
   const [entered, setEntered] = useState(opened);
   const saving = useSaving();
   const isChanged = keys.some((key) => Number(entered[key]) !== Number(opened[key]));
-  const canSave = !saving.isSaving && isChanged;
 
   async function save() {
-    if (!canSave) return;
     const totals = {
       wins: Number(entered.wins),
       losses: Number(entered.losses),
@@ -52,15 +49,12 @@ export function StartingTotalsScreen({ session, player, onDone, back }: Starting
     <Page
       back={back}
       main={
-        isChanged ? (
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save totals'}
-            disabled={!canSave}
-            onPress={save}
-          />
-        ) : (
-          <Missing text="Enter new totals to save them" />
-        )
+        <MainButton
+          label="Save totals"
+          missing={isChanged ? undefined : 'Enter new totals to save them'}
+          isSaving={saving.isSaving}
+          onPress={save}
+        />
       }
     >
       <PageScroll title={`Starting totals for ${player.name}`}>

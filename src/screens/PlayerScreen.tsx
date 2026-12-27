@@ -11,11 +11,10 @@ import {
 import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { count } from './count';
-import { Missing } from './Missing';
-import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
+import { useRename } from './useRename';
 import { useSaving } from './useSaving';
 
 type PlayerScreenProps = {
@@ -32,19 +31,17 @@ type PlayerScreenProps = {
 /** Shows a player's record, and changes what the group keeps about them. */
 export function PlayerScreen(props: PlayerScreenProps) {
   const { session, player, isHidden, record, onEditStartingTotals, onDone, back } = props;
-  const [name, setName] = useState(player.name);
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
   const touchdowns = session.touchdownTotals(player.id);
   const hasTotals = hasStartingTotals(player.startingTotals);
-  const missing = describeMissing();
-  const canRename = !saving.isSaving && missing === undefined;
-
-  function describeMissing(): string | undefined {
-    if (name.trim() === '') return 'Type a name for the player';
-    if (name.trim() === player.name) return 'Change the name to save it';
-    return undefined;
-  }
+  const rename = useRename({
+    current: player.name,
+    label: 'Name',
+    empty: 'Type a name for the player',
+    saving,
+    onSave: (name) => saveAndLeave(() => session.renamePlayer(player.id, name)),
+  });
 
   async function saveAndLeave(action: () => Promise<void>) {
     if (await saving.save(action)) onDone();
@@ -52,10 +49,6 @@ export function PlayerScreen(props: PlayerScreenProps) {
 
   async function removeAccess() {
     if (await saving.save(() => session.removeAccess(player.id))) setHasRemovedAccess(true);
-  }
-
-  function rename() {
-    if (canRename) saveAndLeave(() => session.renamePlayer(player.id, name));
   }
 
   const removal = player.isYou
@@ -69,21 +62,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
       };
 
   return (
-    <Page
-      back={back}
-      main={
-        // The new name can arrive before saving ends.
-        missing !== undefined && !saving.isSaving ? (
-          <Missing text={missing} />
-        ) : (
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save name'}
-            disabled={!canRename}
-            onPress={rename}
-          />
-        )
-      }
-    >
+    <Page back={back} main={rename.button}>
       <PageScroll title={player.name}>
         <View>
           <Text role="heading" style={shared.heading}>All-time record</Text>
@@ -120,13 +99,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
           look="plain"
           onPress={onEditStartingTotals}
         />
-        <NameField
-          label="Name"
-          value={name}
-          onChangeText={setName}
-          autoComplete="off"
-          onSubmitEditing={rename}
-        />
+        {rename.field}
         <Text style={shared.body}>
           {isHidden
             ? 'This player is hidden. Restore them to put them back on the player list.'

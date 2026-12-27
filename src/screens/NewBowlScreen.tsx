@@ -10,9 +10,8 @@ import {
 } from '../session/groupSession';
 import { AttendanceList } from './AttendanceList';
 import { BracketKind } from './BracketKind';
-import { Button } from './Button';
 import { count } from './count';
-import { Missing } from './Missing';
+import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -39,7 +38,6 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
   const starting = useSaving();
 
   const missing = describeMissing();
-  const canStart = !starting.isSaving && !adding.isSaving && missing === undefined;
 
   function describeMissing(): string | undefined {
     if (!canStartBowl(present.length)) {
@@ -64,15 +62,14 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
     <Page
       back={back}
       main={
-        missing !== undefined ? (
-          <Missing text={missing} />
-        ) : (
-          <Button
-            label={starting.isSaving ? 'Starting…' : 'Start bowl'}
-            disabled={!canStart}
-            onPress={start}
-          />
-        )
+        <MainButton
+          label="Start bowl"
+          missing={missing}
+          isSaving={starting.isSaving}
+          savingLabel="Starting…"
+          disabled={adding.isSaving}
+          onPress={start}
+        />
       }
     >
       <PageScroll title="New bracket">

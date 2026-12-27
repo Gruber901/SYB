@@ -18,15 +18,16 @@ import { Choice } from './Choice';
 import { count } from './count';
 import { nameMatch, nameRound } from './matchNames';
 import { MatchupSides } from './MatchupSides';
-import { Page, type PageLink, PageScroll } from './Page';
+import { Page, type PageLink, PageScroll, TitleRow } from './Page';
 import { SavingProblem } from './SavingProblem';
+import { scrollIntoView } from './scrollIntoView';
 import { colors, shared, targets } from './style';
 import { useSaving } from './useSaving';
 
 type BracketScreenProps = {
   session: GroupSession;
   bracket: BracketView;
-  /** The match whose round to show first. Unless given, the round being played. */
+  /** The match whose round to show first. Unless given, the one being played or next. */
   start?: MatchPosition;
   /** Whether to say that a match was just saved from its page. */
   isGameSaved: boolean;
@@ -54,9 +55,9 @@ export function BracketScreen(props: BracketScreenProps) {
   const { session, bracket, start, isGameSaved, onHideSaved } = props;
   const { onOpenMatch, onPickSides } = props;
   const { onLeave, onShowFull, onDeleted, back } = props;
-  const { isBowl, rounds, playing, teams, champion, finishedOn, canReorder } = bracket;
+  const { isBowl, rounds, playing, nextToPlay, teams, champion, finishedOn, canReorder } = bracket;
   const [round, setRound] = useState(
-    () => start?.round ?? playing?.round ?? findCurrentRound(rounds),
+    () => start?.round ?? nextToPlay?.round ?? rounds.length - 1,
   );
   const [isReordering, setIsReordering] = useState(false);
   const [movingId, setMovingId] = useState<string>();
@@ -219,12 +220,9 @@ export function BracketScreen(props: BracketScreenProps) {
     >
       {/* Back to the top when the order starts or stops being changed. */}
       <PageScroll key={String(isReordering)}>
-        <View style={shared.titleRow}>
-          <Text role="heading" style={[shared.title, shared.besideButton]}>
-            {bracket.name}
-          </Text>
+        <TitleRow title={bracket.name}>
           {!isReordering && <Button label="Full bracket" look="plain" onPress={onShowFull} />}
-        </View>
+        </TitleRow>
         {!isReordering && (
           <View role="group" aria-label="Rounds" style={styles.rounds}>
             {rounds.map((_, index) => (
@@ -273,7 +271,7 @@ export function BracketScreen(props: BracketScreenProps) {
           }
           const isPlaying = slot === playingSlot;
           return (
-            <View key={slot} style={[styles.match, isPlaying && styles.playing]}>
+            <View key={slot} style={[styles.match, isPlaying && shared.playing]}>
               {isPlaying && <Text style={shared.heading}>Playing now</Text>}
               <Text style={[shared.small, isPlaying && styles.onColor]}>{name}</Text>
               <View style={styles.sides}>
@@ -453,12 +451,6 @@ function nameNextStep({ next }: MatchupView): string {
     : 'Record overtime try';
 }
 
-/** Shows what just appeared below the part of the page in view. */
-function scrollIntoView(view: unknown) {
-  // In a browser it is an element.
-  (view as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
-}
-
 /** Whether tapping a team can say that it won, which it can't in a bowl. */
 function isPlayable(match: BracketMatchView): boolean {
   const { sides, matchup } = match;
@@ -475,14 +467,6 @@ function needsSides({ matchup }: BracketMatchView): boolean {
   return matchup !== undefined && !matchup.sides;
 }
 
-/** The first round with a match left to play, or the final once all are played. */
-function findCurrentRound(rounds: BracketMatchView[][]): number {
-  const current = rounds.findIndex((matches) =>
-    matches.some((match) => !match.isBye && !isDecided(match)),
-  );
-  return current === -1 ? rounds.length - 1 : current;
-}
-
 const styles = StyleSheet.create({
   // Wraps with enlarged text.
   rounds: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -494,7 +478,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
   },
-  playing: { borderWidth: 3, borderColor: colors.text, backgroundColor: colors.current },
   onColor: { color: colors.text },
   sides: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   side: {

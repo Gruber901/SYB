@@ -11,7 +11,7 @@ import {
 import { BracketKind } from './BracketKind';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
-import { Missing } from './Missing';
+import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { PlayerChoices } from './PlayerChoices';
@@ -56,7 +56,6 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
   const playable = group.currentTeams?.playable ?? [];
 
   const missing = describeMissing();
-  const canCreate = !saving.isSaving && missing === undefined;
 
   function describeMissing(): string | undefined {
     if (!canMakeBracket(teams.length)) {
@@ -119,15 +118,13 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
     <Page
       back={back}
       main={
-        missing !== undefined ? (
-          <Missing text={missing} />
-        ) : (
-          <Button
-            label={saving.isSaving ? 'Creating…' : 'Create bracket'}
-            disabled={!canCreate}
-            onPress={create}
-          />
-        )
+        <MainButton
+          label="Create bracket"
+          missing={missing}
+          isSaving={saving.isSaving}
+          savingLabel="Creating…"
+          onPress={create}
+        />
       }
     >
       <PageScroll title="New bracket">

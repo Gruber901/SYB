@@ -18,6 +18,7 @@ import { ButtonWithWarning } from './ButtonWithWarning';
 import { DateField } from './DateField';
 import { describeDeletingResult, describeDriveChange } from './describeClearing';
 import { DriveForm } from './DriveForm';
+import { LastChangedBy } from './LastChangedBy';
 import { ListRow } from './ListRow';
 import { nameMatch } from './matchNames';
 import { MatchupSides } from './MatchupSides';
@@ -252,11 +253,7 @@ function Result({ session, bowl, game }: ResultProps) {
 
   return (
     <>
-      {game.lastChangedBy && (
-        <Text style={shared.body}>
-          Last changed by {game.lastChangedBy.isYou ? 'you' : game.lastChangedBy.name}
-        </Text>
-      )}
+      <LastChangedBy player={game.lastChangedBy} />
       <DateField label="Date" value={date} onChange={setDate} />
       {date !== game.date && (
         <Button

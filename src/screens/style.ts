@@ -69,11 +69,11 @@ export const shared = StyleSheet.create({
       paddingLeft: 'env(safe-area-inset-left)',
     }),
   },
+  /** Around what isn't wider than a column, even in a wide window. */
+  column: { width: '100%', maxWidth: 560, alignSelf: 'center' },
+  /** Goes with `column`, except for what needs the whole width. */
   screen: {
     flex: 1,
-    width: '100%',
-    maxWidth: 560,
-    alignSelf: 'center',
     padding: 16,
     gap: 14,
     // Scrolls as a whole when `scroll` is at its least height, such as with enlarged
@@ -92,6 +92,10 @@ export const shared = StyleSheet.create({
     gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
     gap: '10px',
   }),
+  /** A whole team as one block. Its border keeps it from moving when it becomes a button. */
+  teamBlock: { borderWidth: 4, borderRadius: 16 },
+  /** The matchup being played, in either view of a bracket. */
+  playing: { borderWidth: 3, borderColor: colors.text, backgroundColor: colors.current },
   title: { ...wide, fontSize: 28, lineHeight: 32, color: colors.text },
   /** A large number, such as a score. Digits are equally wide. */
   number: {

@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { PlayerView } from '../session/groupSession';
 import { Button } from './Button';
@@ -19,8 +19,8 @@ export function AttendanceList({ players, attendance }: AttendanceListProps) {
   const { present, toggle, clear, newName, setNewName, adding, canAdd, addNew } = attendance;
   return (
     <>
-      <View style={styles.count}>
-        <Text role="status" style={shared.heading}>
+      <View style={shared.titleRow}>
+        <Text role="status" style={[shared.heading, shared.besideButton]}>
           {present.length} here
         </Text>
         <Button
@@ -53,12 +53,3 @@ export function AttendanceList({ players, attendance }: AttendanceListProps) {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  count: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-});

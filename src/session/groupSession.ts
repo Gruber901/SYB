@@ -281,6 +281,8 @@ export type BracketView = {
    * missing between teams, since only their results are recorded.
    */
   playing?: MatchPosition;
+  /** The one being played, or else the first left to play. Missing without any. */
+  nextToPlay?: MatchPosition;
   /** Missing until the final is played or forfeited. */
   champion?: BracketTeamView;
   /**
@@ -2148,11 +2150,17 @@ function listCountedDrives(data: GroupData): DriveRecord[] {
     );
 }
 
-function findPlaying(rounds: BracketMatchView[][]): MatchPosition | undefined {
-  return rounds
-    .flatMap((matches, round) => matches.map((match, slot) => ({ match, round, slot })))
-    .filter(({ match }) => !match.game && !match.forfeitWinner && match.matchup?.drives.length)
-    .map(({ round, slot }) => ({ round, slot }))[0];
+function findNext(
+  rounds: BracketMatchView[][],
+): Pick<BracketView, 'playing' | 'nextToPlay'> {
+  const left = rounds
+    .flatMap((matches, round) => matches.map((_, slot) => ({ round, slot })))
+    .filter(({ round, slot }) => {
+      const { isBye, game, forfeitWinner } = rounds[round][slot];
+      return !isBye && !game && !forfeitWinner;
+    });
+  const playing = left.find(({ round, slot }) => rounds[round][slot].matchup?.drives.length);
+  return { playing, nextToPlay: playing ?? left[0] };
 }
 
 /**
@@ -2337,7 +2345,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       isBowl,
       teams: bracket.teams.map((team) => viewTeam(team, bracket)),
       rounds,
-      playing: findPlaying(rounds),
+      ...findNext(rounds),
       champion,
       finishedOn: champion && (final.game?.date ?? findLastDate(bracket, games)),
       canReorder: canReorder(bracket, data),

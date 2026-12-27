@@ -10,7 +10,8 @@ import {
 } from '../session/groupSession';
 import { Button } from './Button';
 import { nameMatch, nameRound } from './matchNames';
-import { Page, type PageLink, PageScroll } from './Page';
+import { Page, type PageLink, PageScroll, TitleRow } from './Page';
+import { scrollIntoView } from './scrollIntoView';
 import { colors, shared } from './style';
 
 type FullBracketScreenProps = {
@@ -30,19 +31,16 @@ type FullBracketScreenProps = {
 /** Shows a whole bracket, with a column for each round and lines from match to match. */
 export function FullBracketScreen(props: FullBracketScreenProps) {
   const { bracket, start, isGameSaved, onOpenMatch, onPickSides, onShowRounds, back } = props;
-  const { name, rounds, playing, champion } = bracket;
+  const { name, rounds, playing, nextToPlay, champion } = bracket;
   // Kept, so that the page doesn't move by itself when a result comes in.
-  const [first] = useState(() => start ?? findStart(bracket));
+  const [first] = useState(() => start ?? nextToPlay);
 
   return (
     <Page back={back} isWide>
       <PageScroll>
-        <View style={shared.titleRow}>
-          <Text role="heading" style={[shared.title, shared.besideButton]}>
-            {name}
-          </Text>
+        <TitleRow title={name}>
           <Button label="Rounds" look="plain" onPress={onShowRounds} />
-        </View>
+        </TitleRow>
         <ScrollView horizontal style={styles.scroll} contentContainerStyle={styles.columns}>
           {rounds.map((matches, round) => (
             <View key={round} style={styles.column}>
@@ -126,7 +124,7 @@ function Match({ match, position, roundCount, isPlaying, onOpen }: MatchProps) {
   const description = `${name}${isPlaying ? ', playing now' : ''}: ${describe(a)} VS ${describe(b)}`;
   // Nothing was played if a quarterback left before the first drive.
   const canOpen = sides.a && sides.b && !(forfeitWinner && !matchup);
-  const boxStyle = [styles.box, isPlaying && styles.playing];
+  const boxStyle = [styles.box, isPlaying && shared.playing];
   const contents = (
     <>
       <Side side={a} />
@@ -216,23 +214,8 @@ function Side({ side }: { side: SideInfo }) {
   );
 }
 
-/** The match being played, or the first left to play. Missing once there is a champion. */
-function findStart({ rounds, playing }: BracketView): MatchPosition | undefined {
-  if (playing) return playing;
-  return rounds
-    .flatMap((matches, round) => matches.map((match, slot) => ({ match, round, slot })))
-    .filter(({ match }) => !match.isBye && !match.game && !match.forfeitWinner)
-    .map(({ round, slot }) => ({ round, slot }))[0];
-}
-
 function isSame(one: MatchPosition, other: MatchPosition | undefined): boolean {
   return one.round === other?.round && one.slot === other.slot;
-}
-
-/** Brings a match's round to the left, and moves down only if the match is out of view. */
-function scrollIntoView(view: unknown) {
-  // In a browser it is an element.
-  (view as HTMLElement | null)?.scrollIntoView({ block: 'nearest', inline: 'start' });
 }
 
 const COLUMN_GAP = 32;
@@ -258,7 +241,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: colors.background,
   },
-  playing: { borderWidth: 3, borderColor: colors.text, backgroundColor: colors.current },
   champion: { paddingHorizontal: 10, backgroundColor: colors.champion },
   divider: { height: 1, backgroundColor: colors.line },
   playingDivider: { backgroundColor: colors.text },

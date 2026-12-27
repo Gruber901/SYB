@@ -12,12 +12,12 @@ import {
   type SideKey,
   type Sides,
 } from '../session/groupSession';
-import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { DateFoldout } from './DateFoldout';
 import { describeClearing, describeDeletingResult } from './describeClearing';
+import { LastChangedBy } from './LastChangedBy';
+import { MainButton } from './MainButton';
 import { nameMatch } from './matchNames';
-import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
 import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
@@ -120,9 +120,7 @@ export function MatchScreen(props: MatchScreenProps) {
     <Page
       back={back}
       main={
-        missing !== undefined ? (
-          <Missing text={missing} />
-        ) : isAsking && needsWarning ? (
+        missing === undefined && isAsking && needsWarning ? (
           <Warning
             warning={describeClearing(
               bracket,
@@ -136,9 +134,10 @@ export function MatchScreen(props: MatchScreenProps) {
             onCancel={() => setIsAsking(false)}
           />
         ) : (
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save game'}
-            disabled={saving.isSaving}
+          <MainButton
+            label="Save game"
+            missing={missing}
+            isSaving={saving.isSaving}
             onPress={needsWarning ? () => setIsAsking(true) : save}
           />
         )
@@ -148,11 +147,7 @@ export function MatchScreen(props: MatchScreenProps) {
         <Text style={shared.body}>
           {bracket.name}, {nameMatch(position, bracket.rounds.length)}
         </Text>
-        {game?.lastChangedBy && (
-          <Text style={shared.small}>
-            Last changed by {game.lastChangedBy.isYou ? 'you' : game.lastChangedBy.name}
-          </Text>
-        )}
+        <LastChangedBy player={game?.lastChangedBy} />
         <View style={shared.grid}>
           {winnerChoice('a')}
           {winnerChoice('b')}

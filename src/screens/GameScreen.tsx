@@ -13,13 +13,13 @@ import {
   type Sides,
   type TeamView,
 } from '../session/groupSession';
-import { Button } from './Button';
 import { ButtonWithWarning } from './ButtonWithWarning';
 import { Choice } from './Choice';
 import { count } from './count';
 import { DateFoldout } from './DateFoldout';
 import { Foldout } from './Foldout';
-import { Missing } from './Missing';
+import { LastChangedBy } from './LastChangedBy';
+import { MainButton } from './MainButton';
 import { Page, type PageLink, PageScroll } from './Page';
 import { readPoints, readScore } from './points';
 import { SavingProblem } from './SavingProblem';
@@ -36,7 +36,8 @@ type GameScreenProps = {
   /** The current teams that played, to fill in the sides of a new game. */
   teams?: Sides<TeamView>;
   onSaved: () => void;
-  onDeleted: () => void;
+  /** Given with `game`. */
+  onDeleted?: () => void;
   back: PageLink;
 };
 
@@ -120,7 +121,7 @@ export function GameScreen(props: GameScreenProps) {
   }
 
   async function deleteGame({ id }: GameView) {
-    if (await saving.save(() => session.deleteGame(id))) onDeleted();
+    if (await saving.save(() => session.deleteGame(id))) onDeleted?.();
   }
 
   /** Only counts them above the open list, which would otherwise move with every tap. */
@@ -157,23 +158,16 @@ export function GameScreen(props: GameScreenProps) {
     <Page
       back={back}
       main={
-        missing !== undefined ? (
-          <Missing text={missing} />
-        ) : (
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save game'}
-            disabled={saving.isSaving}
-            onPress={save}
-          />
-        )
+        <MainButton
+          label="Save game"
+          missing={missing}
+          isSaving={saving.isSaving}
+          onPress={save}
+        />
       }
     >
       <PageScroll title="Who won?">
-        {opened.lastChangedBy && (
-          <Text style={shared.small}>
-            Last changed by {opened.lastChangedBy.isYou ? 'you' : opened.lastChangedBy.name}
-          </Text>
-        )}
+        <LastChangedBy player={opened.lastChangedBy} />
         <View style={shared.grid}>
           {winnerChoice('a')}
           {winnerChoice('b')}

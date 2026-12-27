@@ -21,7 +21,7 @@ type TabsProps = {
 /** The parts of the app, always at the bottom. The current one has a bar above it. */
 export function Tabs({ current, onOpen }: TabsProps) {
   return (
-    <View role="tablist" aria-label="Parts of the app" style={styles.tabs}>
+    <View role="tablist" aria-label="Parts of the app" style={[shared.column, styles.tabs]}>
       {TABS.map(({ name, label }) => {
         const isCurrent = name === current;
         return (
@@ -42,9 +42,6 @@ export function Tabs({ current, onOpen }: TabsProps) {
 
 const styles = StyleSheet.create({
   tabs: {
-    width: '100%',
-    maxWidth: 560,
-    alignSelf: 'center',
     flexDirection: 'row',
     borderTopWidth: 1,
     borderColor: colors.line,

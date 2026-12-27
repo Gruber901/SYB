@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 
 import type { GroupSession } from '../session/groupSession';
 import { Button } from './Button';
-import { Missing } from './Missing';
+import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -49,15 +49,13 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
     <Page
       back={back && { ...back, disabled: isBusy && !saving.isSlow }}
       main={
-        missing !== undefined ? (
-          <Missing text={missing} />
-        ) : (
-          <Button
-            label={isBusy ? 'Creating group…' : 'Create group'}
-            disabled={!canCreate}
-            onPress={create}
-          />
-        )
+        <MainButton
+          label="Create group"
+          missing={missing}
+          isSaving={isBusy}
+          savingLabel="Creating group…"
+          onPress={create}
+        />
       }
     >
       <PageScroll title="Create a group">

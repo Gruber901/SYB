@@ -3,8 +3,7 @@ import { Text } from 'react-native';
 
 import { type GroupSession, type GroupView, MIN_TEAMS } from '../session/groupSession';
 import { AttendanceList } from './AttendanceList';
-import { Button } from './Button';
-import { Missing } from './Missing';
+import { MainButton } from './MainButton';
 import { OpenBracketLine } from './OpenBracketLine';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
@@ -54,15 +53,18 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
       back={back}
       group={play?.groupLink}
       main={
-        present.length < teamCount ? (
-          <Missing text={`Tap at least ${teamCount} players to make ${teamCount} teams`} />
-        ) : (
-          <Button
-            label={making.isSaving ? 'Making teams…' : 'Make teams'}
-            disabled={making.isSaving || adding.isSaving}
-            onPress={make}
-          />
-        )
+        <MainButton
+          label="Make teams"
+          missing={
+            present.length < teamCount
+              ? `Tap at least ${teamCount} players to make ${teamCount} teams`
+              : undefined
+          }
+          isSaving={making.isSaving}
+          savingLabel="Making teams…"
+          disabled={adding.isSaving}
+          onPress={make}
+        />
       }
     >
       <PageScroll title="Who showed up?">

@@ -9,9 +9,8 @@ import type {
   MatchupView,
   Sides,
 } from '../session/groupSession';
-import { Button } from './Button';
+import { MainButton } from './MainButton';
 import { nameMatch } from './matchNames';
-import { Missing } from './Missing';
 import { Page, type PageLink, PageScroll } from './Page';
 import { PlayerChoices } from './PlayerChoices';
 import { SavingProblem } from './SavingProblem';
@@ -60,17 +59,16 @@ export function PickSidesScreen(props: PickSidesScreenProps) {
     <Page
       back={back}
       main={
-        left !== 0 ? (
-          <Missing
-            text={`Tap ${left}${picked.length > 0 ? ' more' : ''} for the offense. The rest go to defense.`}
-          />
-        ) : (
-          <Button
-            label={saving.isSaving ? 'Saving…' : 'Save sides'}
-            disabled={saving.isSaving}
-            onPress={save}
-          />
-        )
+        <MainButton
+          label="Save sides"
+          missing={
+            left !== 0
+              ? `Tap ${left}${picked.length > 0 ? ' more' : ''} for the offense. The rest go to defense.`
+              : undefined
+          }
+          isSaving={saving.isSaving}
+          onPress={save}
+        />
       }
     >
       <PageScroll title={nameMatch(position, bowl.rounds.length)}>

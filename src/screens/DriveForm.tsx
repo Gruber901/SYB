@@ -5,7 +5,7 @@ import type { DriveChange, DriveResult, DriveView, PlayerView } from '../session
 import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { Choice } from './Choice';
-import { Missing } from './Missing';
+import { MainButton } from './MainButton';
 import { Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
@@ -87,11 +87,12 @@ export function DriveForm(props: DriveFormProps) {
         />
       );
     }
-    if (missing !== undefined) return <Missing text={missing} />;
     return (
-      <Button
-        label={saving.isSaving ? 'Saving…' : `Save ${turn}`}
-        disabled={isBusy}
+      <MainButton
+        label={`Save ${turn}`}
+        missing={missing}
+        isSaving={saving.isSaving}
+        disabled={disabled}
         onPress={warning ? () => setIsAsking(true) : save}
       />
     );
