@@ -46,8 +46,12 @@ export function wasKeyReset(): boolean {
   return window.history.state?.wasReset === true;
 }
 
+/**
+ * Removes the key or invite from the address. The home screen app stays on the page its
+ * icon was made from: on another, an iPhone shows the browser's bars.
+ */
 export function clearAddress() {
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', isHomeScreenApp ? window.location.pathname : '/');
 }
 
 export function isLineDismissed(): boolean {

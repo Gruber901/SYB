@@ -26,7 +26,7 @@ Separately, the app looks for a new version only when it starts. One left open i
 - Opening the app with a key signs it in as the same person, with all their groups and the creator's rights.
 - The key is made when the page is first opened, which needs a connection.
 - It is a long random secret, never a short code. Anyone holding it can act as that person.
-- The app removes it from the visible address as soon as it opens.
+- The app removes it from the address as soon as it opens. The home screen app stays on the page its icon was made from, because on another an iPhone shows the browser's bars.
 - It keeps working until it is reset, so the icon can sign the person back in if the phone clears the app's data.
 - "Reset key" on the same page replaces it and signs out the person's other copies.
 - If this copy is already signed in as someone with a group, a key in the address is ignored. **(default)** Merging two people is out of scope.

@@ -27,3 +27,5 @@
 - 2026-12-28: Built. Checked against the emulators and in desktop Chromium posing as an iPhone. Email/Password sign-in appears to be on in the live project: a made-up login is refused as wrong, not as turned off. Left for the owner: try it on an iPhone. The emulator replaces the key on a reset but doesn't sign out other copies, so that is to be checked there too.
 - 2026-12-28: The Group page button and the Play line show only on phones. In an iPhone's home screen app, the page shows the key without the steps.
 - 2026-12-28: Published to the live site.
+- 2026-12-28: On the owner's iPhone, the icon opened with their group, but with the browser's bars. The app had moved from `/home-screen` to `/`, outside the address the icon was made from. It now stays there. To be confirmed on the iPhone.
+- 2026-12-28: Published the fix for the bars.
