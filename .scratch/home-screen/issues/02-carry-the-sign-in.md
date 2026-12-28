@@ -28,4 +28,4 @@
 - 2026-12-28: The Group page button and the Play line show only on phones. In an iPhone's home screen app, the page shows the key without the steps.
 - 2026-12-28: Published to the live site.
 - 2026-12-28: On the owner's iPhone, the icon opened with their group, but with the browser's bars. The app had moved from `/home-screen` to `/`, outside the address the icon was made from. It now stays there. To be confirmed on the iPhone.
-- 2026-12-28: Published the fix for the bars.
+- 2026-12-28: Published the fix for the bars. The owner confirmed on their iPhone that they are gone. Still to check there: that a reset signs out the old icon.
