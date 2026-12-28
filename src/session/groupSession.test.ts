@@ -4362,6 +4362,24 @@ test('using a different email discards the unconfirmed account', async () => {
   expect(await session.createAccount(SAM.email, SAM.password)).toBeUndefined();
 });
 
+test('a forgotten password is replaced from an emailed link, and an open invite stays', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  await createSamsAccount(database);
+  database.confirmEmail(SAM.email);
+  const session = openNewBrowser(database, undefined, link);
+  await until(session, 'signed-out');
+
+  expect(await session.sendPasswordReset(` ${SAM.email} `)).toBeUndefined();
+  expect(database.passwordResetEmails).toEqual([SAM.email]);
+  expect(await until(session, 'signed-out')).toMatchObject({ isOpeningInvite: true });
+
+  database.resetPassword(SAM.email, 'a new password');
+  expect(await session.signIn(SAM.email, SAM.password)).toBe('wrong-email-or-password');
+  expect(await session.signIn(SAM.email, 'a new password')).toBeUndefined();
+  expect(await until(session, 'invited')).toMatchObject({ groupName: 'Sunday Football' });
+});
+
 test('what went wrong with an account is told apart', async () => {
   const database = createInMemoryDatabase();
   await createSamsAccount(database);
@@ -4377,6 +4395,7 @@ test('what went wrong with an account is told apart', async () => {
   phone.loseSignal();
   expect(await session.signIn(SAM.email, SAM.password)).toBe('no-connection');
   expect(await session.createAccount('alex@example.com', SAM.password)).toBe('no-connection');
+  expect(await session.sendPasswordReset(SAM.email)).toBe('no-connection');
 
   expect(session.getState().status).toBe('signed-out');
 });

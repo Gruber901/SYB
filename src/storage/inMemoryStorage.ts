@@ -17,6 +17,8 @@ export function createInMemoryDatabase() {
   let nextAccount = 1;
   /** The address of each confirmation email sent. */
   const confirmationEmails: string[] = [];
+  /** The address of each password reset email sent. */
+  const passwordResetEmails: string[] = [];
 
   /** Follows the link in a confirmation email, as if in another browser. */
   function confirmEmail(email: string) {
@@ -24,6 +26,13 @@ export function createInMemoryDatabase() {
     if (!account) throw new Error(`There is no account for ${email}`);
     accounts.set(email, { ...account, isConfirmed: true });
     reportToAll();
+  }
+
+  /** Follows the link in a password reset email, and chooses a new password. */
+  function resetPassword(email: string, password: string) {
+    const account = accounts.get(email);
+    if (!account) throw new Error(`There is no account for ${email}`);
+    accounts.set(email, { ...account, password });
   }
 
   function watch(report: () => void) {
@@ -212,6 +221,10 @@ export function createInMemoryDatabase() {
         signedInEmail = email;
         reportToAll();
       },
+      async sendPasswordReset(email) {
+        checkSignal();
+        if (accounts.has(email)) passwordResetEmails.push(email);
+      },
       async sendConfirmation() {
         checkSignal();
         confirmationEmails.push(signedIn()!.email);
@@ -266,7 +279,13 @@ export function createInMemoryDatabase() {
     };
   }
 
-  return { connect, confirmEmail, confirmationEmails };
+  return {
+    connect,
+    confirmEmail,
+    confirmationEmails,
+    resetPassword,
+    passwordResetEmails,
+  };
 }
 
 /** An error that satisfies `isRefusal`. */

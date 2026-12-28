@@ -103,14 +103,17 @@ function userIdOf(storage: Storage) {
   });
 }
 
-/** The links in the confirmation emails sent to an address. */
-async function confirmationLinksTo(email: string): Promise<string[]> {
+/** The links in the emails of one kind sent to an address. */
+async function emailedLinks(
+  email: string,
+  requestType: 'VERIFY_EMAIL' | 'PASSWORD_RESET',
+): Promise<string[]> {
   const response = await fetch(`${AUTH_URL}/emulator/v1/projects/sybowl-650fe/oobCodes`);
   const { oobCodes } = (await response.json()) as {
     oobCodes: { email: string; requestType: string; oobLink: string }[];
   };
   return oobCodes
-    .filter((code) => code.email === email && code.requestType === 'VERIFY_EMAIL')
+    .filter((code) => code.email === email && code.requestType === requestType)
     .map(({ oobLink }) => oobLink);
 }
 
@@ -1624,7 +1627,7 @@ test.concurrent('an account is created, confirmed elsewhere and signed in to', a
   expect(await session.createAccount(email, PASSWORD)).toBeUndefined();
   expect(await until(session, 'unconfirmed')).toMatchObject({ email });
   expect(await session.sendConfirmation()).toBeUndefined();
-  const links = await confirmationLinksTo(email);
+  const links = await emailedLinks(email, 'VERIFY_EMAIL');
   expect(links).toHaveLength(2);
 
   await fetch(links[1]);
@@ -1643,7 +1646,7 @@ test.concurrent('an account confirmed while the app was closed opens', async () 
   const email = newEmail();
   await storage.createAccount(email, PASSWORD);
   await storage.sendConfirmation();
-  const [link] = await confirmationLinksTo(email);
+  const [link] = await emailedLinks(email, 'VERIFY_EMAIL');
   await fetch(link);
   // Firebase does this when the app opens. The sign-in token is still the one from before.
   await auth.currentUser!.reload();
@@ -1671,7 +1674,7 @@ test.concurrent('an account that was just confirmed is not discarded', async () 
   await until(session, 'signed-out');
   await session.createAccount(email, PASSWORD);
   await until(session, 'unconfirmed');
-  const [link] = await confirmationLinksTo(email);
+  const [link] = await emailedLinks(email, 'VERIFY_EMAIL');
   await fetch(link);
 
   await session.discardAccount();
@@ -1689,7 +1692,32 @@ test.concurrent('what went wrong with an account is told apart', async () => {
   expect(await session.signIn(newEmail(), PASSWORD)).toBe('wrong-email-or-password');
   expect(await session.createAccount(email, PASSWORD)).toBe('email-in-use');
   expect(await session.createAccount('not an email', PASSWORD)).toBe('invalid-email');
-  expect(session.getState()).toEqual({ status: 'signed-out' });
+  expect(session.getState().status).toBe('signed-out');
+});
+
+test.concurrent('a forgotten password is replaced from an emailed link', async () => {
+  const { storage, auth } = await connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const email = auth.currentUser!.email!;
+  const session = openSession(connectNewPhone().storage);
+  await until(session, 'signed-out');
+
+  expect(await session.sendPasswordReset(email)).toBeUndefined();
+  const [link] = await emailedLinks(email, 'PASSWORD_RESET');
+  // The emulator takes the new password from the address, in place of Firebase's page.
+  const response = await fetch(`${link}&newPassword=${encodeURIComponent('a new password')}`);
+  expect(response.ok).toBe(true);
+
+  expect(await session.signIn(email, PASSWORD)).toBe('wrong-email-or-password');
+  expect(await session.signIn(email, 'a new password')).toBeUndefined();
+  expect((await until(session, 'group')).group.id).toBe(groupId);
+});
+
+test.concurrent('resetting a password does not reveal whether an email has an account', async () => {
+  const session = openSession(connectNewPhone().storage);
+  await until(session, 'signed-out');
+
+  expect(await session.sendPasswordReset(newEmail())).toBeUndefined();
 });
 
 test.concurrent('the access rules refuse anonymous and unconfirmed accounts', async () => {

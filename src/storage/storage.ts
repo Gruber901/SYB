@@ -252,6 +252,11 @@ export interface Storage {
   /** Creates an account and signs in to it. Its email isn't confirmed yet. */
   createAccount(email: string, password: string): Promise<void>;
   signIn(email: string, password: string): Promise<void>;
+  /**
+   * Emails a link that sets a new password. Succeeds without an account for the address
+   * too, so as not to reveal who has one.
+   */
+  sendPasswordReset(email: string): Promise<void>;
   /** Emails the signed-in person a link that confirms their address. */
   sendConfirmation(): Promise<void>;
   /**

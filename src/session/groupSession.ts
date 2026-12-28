@@ -456,6 +456,8 @@ export type GroupSession = {
    */
   createAccount(email: string, password: string): Promise<AccountProblem | undefined>;
   signIn(email: string, password: string): Promise<AccountProblem | undefined>;
+  /** Emails a link that sets a new password, if the address has an account. */
+  sendPasswordReset(email: string): Promise<AccountProblem | undefined>;
   /** Emails the link that confirms the address again. */
   sendConfirmation(): Promise<AccountProblem | undefined>;
   /** Gives up an account whose email isn't confirmed, to use a different one. */
@@ -1327,6 +1329,9 @@ export function createGroupSession({
     },
 
     signIn: (email, password) => runForProblem(() => storage.signIn(email.trim(), password)),
+
+    sendPasswordReset: (email) =>
+      runForProblem(() => storage.sendPasswordReset(email.trim())),
 
     sendConfirmation: () => runForProblem(sendConfirmation),
 

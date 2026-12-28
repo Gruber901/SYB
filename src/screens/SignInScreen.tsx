@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { type GroupSession, MIN_PASSWORD_LENGTH } from '../session/groupSession';
 import { AccountProblemText } from './AccountProblemText';
 import { Button } from './Button';
+import { ForgotPasswordScreen } from './ForgotPasswordScreen';
 import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, PageScroll } from './Page';
@@ -19,6 +20,7 @@ type SignInScreenProps = {
 /** Shown until someone signs in or creates an account. */
 export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
   const [isNew, setIsNew] = useState(false);
+  const [isPasswordForgotten, setIsPasswordForgotten] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSignedIn, setIsSignedIn] = useState(false);
@@ -51,6 +53,23 @@ export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
     setIsNew(!isNew);
     setPassword('');
     action.clearProblem();
+  }
+
+  function openForgotPassword() {
+    setIsPasswordForgotten(true);
+    setPassword('');
+    action.clearProblem();
+  }
+
+  if (isPasswordForgotten) {
+    return (
+      <ForgotPasswordScreen
+        session={session}
+        email={email}
+        onChangeEmail={setEmail}
+        onBack={() => setIsPasswordForgotten(false)}
+      />
+    );
   }
 
   return (
@@ -110,6 +129,14 @@ export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
         action={action}
         failure={isNew ? 'The account wasn’t created.' : 'You aren’t signed in yet.'}
       />
+      {!isNew && (
+        <Button
+          label="Forgot password"
+          look="plain"
+          disabled={isBusy}
+          onPress={openForgotPassword}
+        />
+      )}
       <Button
         label={isNew ? 'I already have an account' : 'Create an account'}
         look="plain"

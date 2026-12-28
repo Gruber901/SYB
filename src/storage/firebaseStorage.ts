@@ -4,6 +4,7 @@ import {
   deleteUser,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   type User,
@@ -225,6 +226,15 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
 
     async signIn(email, password) {
       await signInWithEmailAndPassword(auth, email, password);
+    },
+
+    async sendPasswordReset(email) {
+      try {
+        await sendPasswordResetEmail(auth, email);
+      } catch (error) {
+        // Firebase says so only if the project's email enumeration protection is off.
+        if (codeOf(error) !== 'auth/user-not-found') throw error;
+      }
     },
 
     async sendConfirmation() {
