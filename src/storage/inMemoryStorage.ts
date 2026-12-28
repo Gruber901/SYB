@@ -1,4 +1,4 @@
-import type { GroupData, GuestRecord, Storage, StoredRecord } from './storage';
+import type { Account, GroupData, GuestRecord, Storage, StoredRecord } from './storage';
 
 type Records = Map<string, StoredRecord>;
 
@@ -13,6 +13,18 @@ export type InMemoryPhone = Storage & {
 export function createInMemoryDatabase() {
   const records: Records = new Map();
   const watchers = new Set<() => void>();
+  const accounts = new Map<string, Account & { password: string }>();
+  let nextAccount = 1;
+  /** The address of each confirmation email sent. */
+  const confirmationEmails: string[] = [];
+
+  /** Follows the link in a confirmation email, as if in another browser. */
+  function confirmEmail(email: string) {
+    const account = accounts.get(email);
+    if (!account) throw new Error(`There is no account for ${email}`);
+    accounts.set(email, { ...account, isConfirmed: true });
+    reportToAll();
+  }
 
   function watch(report: () => void) {
     watchers.add(report);
@@ -96,14 +108,29 @@ export function createInMemoryDatabase() {
     for (const record of changed) records.set(keyOfRecord(record), record);
   }
 
-  function connect(userId: string): InMemoryPhone {
+  /** With an ID, that person is signed in already. Without one, nobody is. */
+  function connect(userId?: string): InMemoryPhone {
+    let signedInEmail: string | undefined;
+    if (userId !== undefined) {
+      signedInEmail = `${userId}@example.com`;
+      accounts.set(signedInEmail, {
+        id: userId,
+        email: signedInEmail,
+        password: 'password',
+        isConfirmed: true,
+      });
+    }
+    const signedIn = () => accounts.get(signedInEmail ?? '');
+    const checkSignal = () => {
+      if (copy) throw accountError('network-request-failed');
+    };
     /** What this phone shows while it has no signal. */
     let copy: Records | undefined;
     /** Changes made without signal. */
     let unsent: (() => void)[] = [];
     const visible = () => copy ?? records;
     const isMember = ({ members }: GroupData) =>
-      members.some((member) => member.id === userId && !member.deleted);
+      members.some((member) => member.id === signedIn()?.id && !member.deleted);
 
     /** Resolves once the database has made the change, like Firestore's writes. */
     async function save(change: (records: Records) => void) {
@@ -149,8 +176,51 @@ export function createInMemoryDatabase() {
         sending.forEach((send) => send());
         reportToAll();
       },
-      async signIn() {
-        return userId;
+      watchAccount(onData) {
+        let reported: string | undefined;
+        return watch(() => {
+          const account = signedIn();
+          const current = `${account?.email} ${account?.isConfirmed}`;
+          if (current === reported) return;
+          reported = current;
+          onData(
+            account && {
+              id: account.id,
+              email: account.email,
+              isConfirmed: account.isConfirmed,
+            },
+          );
+        });
+      },
+      async createAccount(email, password) {
+        checkSignal();
+        if (accounts.has(email)) throw accountError('email-already-in-use');
+        accounts.set(email, {
+          id: `account-${nextAccount++}`,
+          email,
+          password,
+          isConfirmed: false,
+        });
+        signedInEmail = email;
+        reportToAll();
+      },
+      async signIn(email, password) {
+        checkSignal();
+        if (accounts.get(email)?.password !== password) {
+          throw accountError('invalid-credential');
+        }
+        signedInEmail = email;
+        reportToAll();
+      },
+      async sendConfirmation() {
+        checkSignal();
+        confirmationEmails.push(signedIn()!.email);
+      },
+      async discardAccount() {
+        checkSignal();
+        accounts.delete(signedIn()!.email);
+        signedInEmail = undefined;
+        reportToAll();
       },
       write,
       async writeNow(changed) {
@@ -196,12 +266,17 @@ export function createInMemoryDatabase() {
     };
   }
 
-  return { connect };
+  return { connect, confirmEmail, confirmationEmails };
 }
 
 /** An error that satisfies `isRefusal`. */
 function refusal(message: string) {
   return Object.assign(new Error(message), { code: 'permission-denied' });
+}
+
+/** An error that `accountProblemOf` explains. */
+function accountError(code: string) {
+  return Object.assign(new Error(code), { code: `auth/${code}` });
 }
 
 function keyOfRecord(record: StoredRecord) {

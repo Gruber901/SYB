@@ -1,5 +1,5 @@
 import { deleteApp, type FirebaseApp, initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, signInAnonymously } from 'firebase/auth';
 import {
   collection,
   collectionGroup,
@@ -45,7 +45,13 @@ afterAll(async () => {
   await Promise.all(apps.splice(0).map((app) => deleteApp(app)));
 });
 
-function connectPhone() {
+const AUTH_URL = 'http://127.0.0.1:9099';
+const PASSWORD = 'long enough';
+
+const newEmail = () => `${crypto.randomUUID()}@example.com`;
+
+/** A phone where nobody has signed in. */
+function connectNewPhone() {
   const app = initializeApp(
     { projectId: 'sybowl-650fe', apiKey: 'emulator' },
     crypto.randomUUID(),
@@ -56,6 +62,7 @@ function connectPhone() {
   connectToEmulators(auth, firestore);
   return {
     storage: createFirebaseStorage(auth, firestore),
+    auth,
     firestore,
     /**
      * Asks the database for a document or collection as this phone's person, and
@@ -69,6 +76,42 @@ function connectPhone() {
       return response.status;
     },
   };
+}
+
+/** A phone signed in to a new account whose email is confirmed. */
+async function connectPhone() {
+  const phone = connectNewPhone();
+  const email = newEmail();
+  // As the emulator's owner, since confirming it by email takes a few seconds.
+  const response = await fetch(
+    `${AUTH_URL}/identitytoolkit.googleapis.com/v1/projects/sybowl-650fe/accounts`,
+    {
+      method: 'POST',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: PASSWORD, emailVerified: true }),
+    },
+  );
+  if (!response.ok) throw new Error(await response.text());
+  await phone.storage.signIn(email, PASSWORD);
+  return phone;
+}
+
+/** The sign-in ID of the person signed in with this storage. */
+function userIdOf(storage: Storage) {
+  return new Promise<string>((resolve) => {
+    stops.push(storage.watchAccount((account) => account && resolve(account.id)));
+  });
+}
+
+/** The links in the confirmation emails sent to an address. */
+async function confirmationLinksTo(email: string): Promise<string[]> {
+  const response = await fetch(`${AUTH_URL}/emulator/v1/projects/sybowl-650fe/oobCodes`);
+  const { oobCodes } = (await response.json()) as {
+    oobCodes: { email: string; requestType: string; oobLink: string }[];
+  };
+  return oobCodes
+    .filter((code) => code.email === email && code.requestType === 'VERIFY_EMAIL')
+    .map(({ oobLink }) => oobLink);
 }
 
 function openSession(storage: Storage, inviteLink?: string) {
@@ -146,8 +189,8 @@ async function inviteLinkFrom(storage: Storage) {
 
 /** Joins with a new phone as Alex, a player the group already has. */
 async function connectMember(creator: Storage, groupId: string) {
-  const { storage, statusOfReading } = connectPhone();
-  const userId = await storage.signIn();
+  const { storage, statusOfReading } = await connectPhone();
+  const userId = await userIdOf(storage);
   const playerId = `player-of-${userId}`;
   // Like a player saved before hiding and starting totals existed, this one has
   // neither field.
@@ -183,7 +226,7 @@ function untilGroup(
 }
 
 test.concurrent('a created group is saved and opens again', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const created = await createGroup(storage);
 
   const reopened = await until(openSession(storage), 'group');
@@ -196,8 +239,7 @@ test.concurrent('a created group is saved and opens again', async () => {
 });
 
 test.concurrent('without signal, the app waits rather than showing no group', async () => {
-  const { storage, firestore } = connectPhone();
-  await storage.signIn();
+  const { storage, firestore } = await connectPhone();
   await disableNetwork(firestore);
 
   const session = openSession(storage);
@@ -209,11 +251,10 @@ test.concurrent('without signal, the app waits rather than showing no group', as
 });
 
 test.concurrent('someone outside the group cannot read it', async () => {
-  const creator = connectPhone();
+  const creator = await connectPhone();
   const { id } = await createGroup(creator.storage);
-  const creatorId = await creator.storage.signIn();
-  const { storage, firestore } = connectPhone();
-  await storage.signIn();
+  const creatorId = await userIdOf(creator.storage);
+  const { storage, firestore } = await connectPhone();
   const refused = { code: 'permission-denied' };
   const group = doc(firestore, 'groups', id);
 
@@ -230,11 +271,11 @@ test.concurrent('someone outside the group cannot read it', async () => {
 });
 
 test.concurrent('someone outside the group cannot add themselves or change it', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId } = await createGroup(creator);
   const data = await readGroup(creator, groupId);
-  const { storage: outsider } = connectPhone();
-  const outsiderId = await outsider.signIn();
+  const { storage: outsider } = await connectPhone();
+  const outsiderId = await userIdOf(outsider);
   const fields = {
     createdAt: 1,
     updatedAt: 1,
@@ -274,7 +315,7 @@ test.concurrent('someone outside the group cannot add themselves or change it', 
 });
 
 test.concurrent('changes a member makes to players reach the other phones', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -294,7 +335,7 @@ test.concurrent('changes a member makes to players reach the other phones', asyn
 });
 
 test.concurrent('a member can rename the group but only the creator can delete it', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const {
@@ -321,10 +362,10 @@ test.concurrent('a member can rename the group but only the creator can delete i
 });
 
 test.concurrent('a deleted group cannot be changed or brought back', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const data = await readGroup(storage, groupId);
-  const userId = await storage.signIn();
+  const userId = await userIdOf(storage);
   const session = openSession(storage);
   await until(session, 'group');
   await session.deleteGroup();
@@ -340,10 +381,10 @@ test.concurrent('a deleted group cannot be changed or brought back', async () =>
 });
 
 test.concurrent('the access rules refuse changes that would break a player', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const { players } = await readGroup(storage, groupId);
-  const userId = await storage.signIn();
+  const userId = await userIdOf(storage);
   const change = { updatedAt: 2, updatedBy: userId };
   const refused = { code: 'permission-denied' };
 
@@ -367,7 +408,7 @@ test.concurrent('the access rules refuse changes that would break a player', asy
 });
 
 test.concurrent('starting totals reach the other phones, and protect the player', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { storage: memberStorage, userId, session: member } = await connectMember(
@@ -397,10 +438,10 @@ test.concurrent('starting totals reach the other phones, and protect the player'
 });
 
 test.concurrent('a friend joins with the current code and both phones update live', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   await createGroup(storage);
   const creator = openSession(storage);
-  const friend = openSession(connectPhone().storage, await inviteLinkFrom(storage));
+  const friend = openSession((await connectPhone()).storage, await inviteLinkFrom(storage));
   expect(await until(friend, 'invited')).toMatchObject({
     groupName: 'Sunday Football',
     players: [{ name: 'Sam' }],
@@ -417,21 +458,21 @@ test.concurrent('a friend joins with the current code and both phones update liv
 });
 
 test.concurrent('a wrong code is refused', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   await createGroup(storage);
   const link = await inviteLinkFrom(storage);
 
-  const friend = openSession(connectPhone().storage, `${link}x`);
+  const friend = openSession((await connectPhone()).storage, `${link}x`);
 
   await until(friend, 'invite-refused');
 });
 
 test.concurrent('a group that has never been shared cannot be joined', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
 
   const friend = openSession(
-    connectPhone().storage,
+    (await connectPhone()).storage,
     `https://braket.example/join/${groupId}/undefined`,
   );
 
@@ -439,11 +480,11 @@ test.concurrent('a group that has never been shared cannot be joined', async () 
 });
 
 test.concurrent('a guest can read only the group and its players, and only add themselves', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId, players } = await createGroup(creator);
   const code = (await inviteLinkFrom(creator)).split('/').at(-1)!;
-  const { storage: guest, firestore } = connectPhone();
-  const guestId = await guest.signIn();
+  const { storage: guest, firestore } = await connectPhone();
+  const guestId = await userIdOf(guest);
   const fields = { createdAt: 1, updatedAt: 1, updatedBy: guestId, deleted: false };
   const player = {
     ...fields,
@@ -494,9 +535,9 @@ test.concurrent('a guest can read only the group and its players, and only add t
 });
 
 test.concurrent('a guest loses access when the code changes', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId, players } = await createGroup(creator);
-  const { storage, firestore } = connectPhone();
+  const { storage, firestore } = await connectPhone();
   const guest = openSession(storage, await inviteLinkFrom(creator));
   await until(guest, 'invited');
 
@@ -516,10 +557,10 @@ test.concurrent('a guest loses access when the code changes', async () => {
 });
 
 test.concurrent('someone outside the group cannot see or make its invite', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId } = await createGroup(creator);
-  const { storage, firestore } = connectPhone();
-  const userId = await storage.signIn();
+  const { storage, firestore } = await connectPhone();
+  const userId = await userIdOf(storage);
   const refused = { code: 'permission-denied' };
   const invite = {
     kind: 'invite',
@@ -540,7 +581,7 @@ test.concurrent('someone outside the group cannot see or make its invite', async
 });
 
 test.concurrent('a member resets the invite, and existing members keep access', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const oldLink = await inviteLinkFrom(storage);
@@ -552,14 +593,14 @@ test.concurrent('a member resets the invite, and existing members keep access', 
     creator,
     ({ group }) => group.inviteLink !== undefined && group.inviteLink !== oldLink,
   );
-  await until(openSession(connectPhone().storage, oldLink), 'invite-refused');
-  await until(openSession(connectPhone().storage, newLink), 'invited');
+  await until(openSession((await connectPhone()).storage, oldLink), 'invite-refused');
+  await until(openSession((await connectPhone()).storage, newLink), 'invited');
   await member.addPlayer('Pat');
   await untilGroup(creator, ({ group }) => group.players.some((p) => p.name === 'Pat'));
 });
 
 test.concurrent('a removed member can no longer read, change or rejoin the group', async () => {
-  const { storage: creatorStorage } = connectPhone();
+  const { storage: creatorStorage } = await connectPhone();
   const { id: groupId } = await createGroup(creatorStorage);
   const creator = openSession(creatorStorage);
   const oldLink = await inviteLinkFrom(creatorStorage);
@@ -573,7 +614,7 @@ test.concurrent('a removed member can no longer read, change or rejoin the group
   const data = await readGroup(storage, groupId);
   const alex = data.members.find(({ id }) => id === userId)!.playerId;
   // A second phone, so that removing covers both in one change.
-  const secondPhone = openSession(connectPhone().storage, oldLink);
+  const secondPhone = openSession((await connectPhone()).storage, oldLink);
   await until(secondPhone, 'invited');
   await secondPhone.joinAs(alex);
   await until(secondPhone, 'group');
@@ -629,9 +670,9 @@ test.concurrent('a removed member can no longer read, change or rejoin the group
 });
 
 test.concurrent('only the creator can remove access, and only while resetting the invite', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId } = await createGroup(creator);
-  const creatorId = await creator.signIn();
+  const creatorId = await userIdOf(creator);
   const { storage: member, userId } = await connectMember(creator, groupId);
   const { members, invite } = await readGroup(member, groupId);
   const creatorRecord = members.find(({ id }) => id === creatorId)!;
@@ -666,7 +707,7 @@ test.concurrent('only the creator can remove access, and only while resetting th
 });
 
 test.concurrent('teams made and changed on one phone reach the other', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -689,7 +730,7 @@ test.concurrent('teams made and changed on one phone reach the other', async () 
 });
 
 test.concurrent('someone outside the group cannot see or make its teams', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId, players } = await createGroup(creator);
   const session = openSession(creator);
   await until(session, 'group');
@@ -697,8 +738,8 @@ test.concurrent('someone outside the group cannot see or make its teams', async 
   await untilGroup(session, ({ group }) => group.players.length === 2);
   await session.makeTeams([players[0].id, patId], 2);
   const { currentTeams } = await readGroup(creator, groupId);
-  const { storage, firestore } = connectPhone();
-  const byOutsider = { updatedBy: await storage.signIn() };
+  const { storage, firestore } = await connectPhone();
+  const byOutsider = { updatedBy: await userIdOf(storage) };
   const refused = { code: 'permission-denied' };
 
   await expect(
@@ -713,7 +754,7 @@ test.concurrent('someone outside the group cannot see or make its teams', async 
 });
 
 test.concurrent('the access rules refuse teams that would break the group', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId, players } = await createGroup(storage);
   const teams: CurrentTeamsRecord = {
     kind: 'current-teams',
@@ -722,7 +763,7 @@ test.concurrent('the access rules refuse teams that would break the group', asyn
     teams: [{ playerIds: [players[0].id] }, { playerIds: [] }],
     createdAt: 1,
     updatedAt: 1,
-    updatedBy: await storage.signIn(),
+    updatedBy: await userIdOf(storage),
     deleted: false,
   };
   const refused = { code: 'permission-denied' };
@@ -739,7 +780,7 @@ test.concurrent('the access rules refuse teams that would break the group', asyn
 });
 
 test.concurrent('a bracket made and changed on one phone reaches the other', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -762,7 +803,7 @@ test.concurrent('a bracket made and changed on one phone reaches the other', asy
 });
 
 test.concurrent('the access rules refuse brackets that would break the group', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId, players } = await createGroup(storage);
   const team = (number: number) => ({
     id: `team-${number}`,
@@ -779,11 +820,11 @@ test.concurrent('the access rules refuse brackets that would break the group', a
     teams: listTeams(4),
     createdAt: 1,
     updatedAt: 1,
-    updatedBy: await storage.signIn(),
+    updatedBy: await userIdOf(storage),
     deleted: false,
   };
-  const outsider = connectPhone().storage;
-  const byOutsider = { updatedBy: await outsider.signIn() };
+  const outsider = (await connectPhone()).storage;
+  const byOutsider = { updatedBy: await userIdOf(outsider) };
   const refused = { code: 'permission-denied' };
 
   for (const spoiled of [
@@ -820,7 +861,7 @@ async function startBowl(session: ReturnType<typeof openSession>) {
 }
 
 test.concurrent('sides picked on one phone reach the other, which can change them', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -879,7 +920,7 @@ test.concurrent('sides picked on one phone reach the other, which can change the
 });
 
 test.concurrent('the access rules refuse bowls and sides that would break the group', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const session = openSession(storage);
   await until(session, 'group');
@@ -906,7 +947,7 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
 
   const [one, two, three, four] = data.players.map((player) => player.id).sort();
   const matchup: MatchupRecord = {
-    ...newFields(await storage.signIn()),
+    ...newFields(await userIdOf(storage)),
     kind: 'matchup',
     id: `${id}-${one}-${two}`,
     groupId,
@@ -932,8 +973,8 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
     const record = { ...matchup, ...spoiled } as MatchupRecord;
     await expect(storage.write([record])).rejects.toMatchObject(refused);
   }
-  const outsider = connectPhone().storage;
-  const byOutsider = { updatedBy: await outsider.signIn() };
+  const outsider = (await connectPhone()).storage;
+  const byOutsider = { updatedBy: await userIdOf(outsider) };
   await expect(
     outsider.write([{ ...matchup, ...byOutsider }]),
   ).rejects.toMatchObject(refused);
@@ -1037,7 +1078,7 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
 });
 
 test.concurrent('someone who leaves a bowl is added after those who left before', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -1057,7 +1098,7 @@ test.concurrent('someone who leaves a bowl is added after those who left before'
   const [bowl] = (await readGroup(storage, groupId)).brackets;
   const [first, second] = bowl.departures!;
   const third = { playerId: three, date: '2026-12-25' };
-  const byCreator = { updatedBy: await storage.signIn() };
+  const byCreator = { updatedBy: await userIdOf(storage) };
   const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID() };
   delete teamBracket.bowl;
   delete teamBracket.departures;
@@ -1085,7 +1126,7 @@ test.concurrent('someone who leaves a bowl is added after those who left before'
 });
 
 test.concurrent('two phones recording the same match end with one game', async () => {
-  const { storage, firestore } = connectPhone();
+  const { storage, firestore } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -1139,7 +1180,7 @@ test.concurrent('two phones recording the same match end with one game', async (
 });
 
 test.concurrent('a late correction can’t clear a match that was played again', async () => {
-  const { storage, firestore } = connectPhone();
+  const { storage, firestore } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -1176,7 +1217,7 @@ test.concurrent('a late correction can’t clear a match that was played again',
 });
 
 test.concurrent('one member deletes a bracket and another restores it with its games', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -1216,11 +1257,11 @@ test.concurrent('one member deletes a bracket and another restores it with its g
 });
 
 test.concurrent('a deleted bracket can only be restored, or deleted again', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const teams = ['sam', 'alex', 'pat'].map((id) => ({ id, name: id, playerIds: [id] }));
   const bracket: BracketRecord = {
-    ...newFields(await storage.signIn()),
+    ...newFields(await userIdOf(storage)),
     kind: 'bracket',
     id: crypto.randomUUID(),
     groupId,
@@ -1239,8 +1280,8 @@ test.concurrent('a deleted bracket can only be restored, or deleted again', asyn
   await expect(
     storage.update(bracket, { deleted: false, ...reordered }),
   ).rejects.toMatchObject(refused);
-  const { storage: outsider } = connectPhone();
-  const updatedBy = await outsider.signIn();
+  const { storage: outsider } = await connectPhone();
+  const updatedBy = await userIdOf(outsider);
   await expect(
     outsider.update(bracket, { deleted: false, updatedBy }),
   ).rejects.toMatchObject(refused);
@@ -1250,9 +1291,9 @@ test.concurrent('a deleted bracket can only be restored, or deleted again', asyn
 });
 
 test.concurrent('the access rules refuse match games that would break a bracket', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
-  const userId = await storage.signIn();
+  const userId = await userIdOf(storage);
   const bracketId = crypto.randomUUID();
   const team = (id: string) => ({ id, name: id, playerIds: [id] });
   await storage.write([
@@ -1305,7 +1346,7 @@ test.concurrent('the access rules refuse match games that would break a bracket'
 });
 
 test.concurrent('members record and edit games, and each sees the other’s live', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId, players } = await createGroup(storage);
   const sam = players[0].id;
   const creator = openSession(storage);
@@ -1343,7 +1384,7 @@ test.concurrent('members record and edit games, and each sees the other’s live
 });
 
 test.concurrent('one member deletes a game and another restores it unchanged', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId, players } = await createGroup(storage);
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
@@ -1376,9 +1417,9 @@ test.concurrent('one member deletes a game and another restores it unchanged', a
 });
 
 test.concurrent('a deleted game can only be restored, or deleted again', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
-  const game = gameIn(groupId, await storage.signIn());
+  const game = gameIn(groupId, await userIdOf(storage));
   const refused = { code: 'permission-denied' };
   await expect(storage.write([{ ...game, deleted: true }])).rejects.toMatchObject(refused);
   await storage.write([game]);
@@ -1391,8 +1432,8 @@ test.concurrent('a deleted game can only be restored, or deleted again', async (
   await expect(
     storage.update(game, { deleted: false, updatedBy: 'someone-else' }),
   ).rejects.toMatchObject(refused);
-  const { storage: outsider } = connectPhone();
-  const updatedBy = await outsider.signIn();
+  const { storage: outsider } = await connectPhone();
+  const updatedBy = await userIdOf(outsider);
   await expect(
     outsider.update(game, { deleted: false, updatedBy }),
   ).rejects.toMatchObject(refused);
@@ -1402,12 +1443,12 @@ test.concurrent('a deleted game can only be restored, or deleted again', async (
 });
 
 test.concurrent('someone outside the group cannot see or record its games', async () => {
-  const { storage: creator } = connectPhone();
+  const { storage: creator } = await connectPhone();
   const { id: groupId } = await createGroup(creator);
-  const game = gameIn(groupId, await creator.signIn());
+  const game = gameIn(groupId, await userIdOf(creator));
   await creator.write([game]);
-  const { storage, firestore } = connectPhone();
-  const byOutsider = { updatedBy: await storage.signIn() };
+  const { storage, firestore } = await connectPhone();
+  const byOutsider = { updatedBy: await userIdOf(storage) };
   const refused = { code: 'permission-denied' };
 
   await expect(
@@ -1422,9 +1463,9 @@ test.concurrent('someone outside the group cannot see or record its games', asyn
 });
 
 test.concurrent('the access rules refuse games that would break the group', async () => {
-  const { storage } = connectPhone();
+  const { storage } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
-  const game = gameIn(groupId, await storage.signIn());
+  const game = gameIn(groupId, await userIdOf(storage));
   await storage.write([game]);
 
   const broken = [
@@ -1456,7 +1497,7 @@ test.concurrent('the access rules refuse games that would break the group', asyn
 });
 
 test.concurrent('changes made without signal are shared after reconnecting', async () => {
-  const { storage, firestore } = connectPhone();
+  const { storage, firestore } = await connectPhone();
   const { id: groupId, players } = await createGroup(storage);
   const friend = await connectMember(storage, groupId);
   const session = openSession(storage);
@@ -1502,7 +1543,7 @@ test.concurrent('changes made without signal are shared after reconnecting', asy
 });
 
 test.concurrent('a change refused after reconnecting is undone, and the app says so', async () => {
-  const { storage, firestore } = connectPhone();
+  const { storage, firestore } = await connectPhone();
   const { id: groupId } = await createGroup(storage);
   const friend = await connectMember(storage, groupId);
   const session = openSession(storage);
@@ -1521,10 +1562,10 @@ test.concurrent('a change refused after reconnecting is undone, and the app says
 });
 
 test.concurrent('without signal, a group that was never loaded isn’t shown half empty', async () => {
-  const { storage, firestore } = connectPhone();
+  const { storage, firestore } = await connectPhone();
   const football = await createGroup(storage);
-  const basketball = await createGroup(connectPhone().storage);
-  const userId = await storage.signIn();
+  const basketball = await createGroup((await connectPhone()).storage);
+  const userId = await userIdOf(storage);
   await saveAsOwner(`groups/${basketball.id}/members/${userId}`, {
     kind: 'member',
     id: userId,
@@ -1573,3 +1614,120 @@ function gameIn(groupId: string, userId: string): GameRecord {
 function newFields(userId: string) {
   return { createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
 }
+
+test.concurrent('an account is created, confirmed elsewhere and signed in to', async () => {
+  const { storage } = connectNewPhone();
+  const email = newEmail();
+  const session = openSession(storage);
+  await until(session, 'signed-out');
+
+  expect(await session.createAccount(email, PASSWORD)).toBeUndefined();
+  expect(await until(session, 'unconfirmed')).toMatchObject({ email });
+  expect(await session.sendConfirmation()).toBeUndefined();
+  const links = await confirmationLinksTo(email);
+  expect(links).toHaveLength(2);
+
+  await fetch(links[1]);
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  const { group } = await until(session, 'group');
+
+  const second = openSession(connectNewPhone().storage);
+  await until(second, 'signed-out');
+  expect(await second.signIn(email, PASSWORD)).toBeUndefined();
+  expect((await until(second, 'group')).group).toEqual(group);
+});
+
+test.concurrent('an account confirmed while the app was closed opens', async () => {
+  const { storage, auth } = connectNewPhone();
+  const email = newEmail();
+  await storage.createAccount(email, PASSWORD);
+  await storage.sendConfirmation();
+  const [link] = await confirmationLinksTo(email);
+  await fetch(link);
+  // Firebase does this when the app opens. The sign-in token is still the one from before.
+  await auth.currentUser!.reload();
+
+  await createGroup(storage);
+});
+
+test.concurrent('an unconfirmed account leads back to confirming, or is discarded', async () => {
+  const email = newEmail();
+  await connectNewPhone().storage.createAccount(email, PASSWORD);
+  const session = openSession(connectNewPhone().storage);
+  await until(session, 'signed-out');
+  await session.signIn(email, PASSWORD);
+  await until(session, 'unconfirmed');
+
+  expect(await session.discardAccount()).toBeUndefined();
+
+  await until(session, 'signed-out');
+  expect(await session.signIn(email, PASSWORD)).toBe('wrong-email-or-password');
+});
+
+test.concurrent('an account that was just confirmed is not discarded', async () => {
+  const email = newEmail();
+  const session = openSession(connectNewPhone().storage);
+  await until(session, 'signed-out');
+  await session.createAccount(email, PASSWORD);
+  await until(session, 'unconfirmed');
+  const [link] = await confirmationLinksTo(email);
+  await fetch(link);
+
+  await session.discardAccount();
+
+  await until(session, 'no-group');
+});
+
+test.concurrent('what went wrong with an account is told apart', async () => {
+  const email = newEmail();
+  await connectNewPhone().storage.createAccount(email, PASSWORD);
+  const session = openSession(connectNewPhone().storage);
+  await until(session, 'signed-out');
+
+  expect(await session.signIn(email, 'not the password')).toBe('wrong-email-or-password');
+  expect(await session.signIn(newEmail(), PASSWORD)).toBe('wrong-email-or-password');
+  expect(await session.createAccount(email, PASSWORD)).toBe('email-in-use');
+  expect(await session.createAccount('not an email', PASSWORD)).toBe('invalid-email');
+  expect(session.getState()).toEqual({ status: 'signed-out' });
+});
+
+test.concurrent('the access rules refuse anonymous and unconfirmed accounts', async () => {
+  const { storage: creator } = await connectPhone();
+  const { id: groupId } = await createGroup(creator);
+  const code = new URL(await inviteLinkFrom(creator)).pathname.split('/').pop()!;
+  const anonymous = connectNewPhone();
+  await signInAnonymously(anonymous.auth);
+  const unconfirmed = connectNewPhone();
+  await unconfirmed.storage.createAccount(newEmail(), PASSWORD);
+
+  /** What an account needs to start, each as a separate request. */
+  function attempts({ storage, auth, firestore }: ReturnType<typeof connectNewPhone>) {
+    const userId = auth.currentUser!.uid;
+    const own = { ...newFields(userId), id: userId };
+    const ownGroupId = `group-of-${userId}`;
+    return [
+      () => storage.write([{ ...own, kind: 'guest', groupId, code }]),
+      () =>
+        storage.write([
+          { ...own, id: ownGroupId, kind: 'group', name: 'Mine', creatorId: userId },
+          {
+            ...own,
+            id: 'p',
+            kind: 'player',
+            groupId: ownGroupId,
+            name: 'Sam',
+            hidden: false,
+            startingTotals: { wins: 0, losses: 0, ties: 0 },
+          },
+          { ...own, kind: 'member', groupId: ownGroupId, playerId: 'p' },
+        ]),
+      () => getDocs(query(collectionGroup(firestore, 'members'), where('id', '==', userId))),
+    ];
+  }
+
+  for (const attempt of attempts(await connectPhone())) await attempt();
+  for (const attempt of [...attempts(anonymous), ...attempts(unconfirmed)]) {
+    await expect(attempt()).rejects.toMatchObject({ code: 'permission-denied' });
+  }
+});

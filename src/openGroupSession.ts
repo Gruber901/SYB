@@ -28,7 +28,7 @@ const firebaseConfig = {
 export function openGroupSession(): GroupSession {
   const app = initializeApp(firebaseConfig);
   // `getAuth` would also load Google's sign-in script on phones before opening, and
-  // wait for it on a weak signal. Anonymous sign-in doesn't use it.
+  // wait for it on a weak signal. Signing in with a password doesn't use it.
   const auth = initializeAuth(app, {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence],
   });

@@ -27,6 +27,8 @@ In another, start the app, then open http://localhost:8081:
 npm run web
 ```
 
+Accounts are local too. No emails are sent: the link that confirms an address is printed in the first terminal.
+
 This uses only the local emulators, so nothing reaches the live site. Local data is lost when the emulators stop.
 
 ## Test

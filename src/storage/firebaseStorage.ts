@@ -1,4 +1,13 @@
-import { type Auth, signInAnonymously } from 'firebase/auth';
+import {
+  type Auth,
+  createUserWithEmailAndPassword,
+  deleteUser,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   collectionGroup,
@@ -18,22 +27,26 @@ import {
 } from 'firebase/firestore';
 
 import { NO_STARTING_TOTALS } from '../rules/leaderboard';
-import type {
-  BracketRecord,
-  CurrentTeamsRecord,
-  DriveRecord,
-  GameRecord,
-  GroupData,
-  GroupRecord,
-  InvitedGroupData,
-  InviteRecord,
-  MatchupRecord,
-  MemberRecord,
-  PlayerRecord,
-  Storage,
-  StoredRecord,
-  Unsubscribe,
+import {
+  type BracketRecord,
+  codeOf,
+  type CurrentTeamsRecord,
+  type DriveRecord,
+  type GameRecord,
+  type GroupData,
+  type GroupRecord,
+  type InvitedGroupData,
+  type InviteRecord,
+  type MatchupRecord,
+  type MemberRecord,
+  type PlayerRecord,
+  type Storage,
+  type StoredRecord,
+  type Unsubscribe,
 } from './storage';
+
+/** How often to ask whether an email was confirmed. */
+const CONFIRMATION_CHECK_MS = 3000;
 
 /**
  * Keeps groups at `groups/{id}`, with everything that belongs to them in
@@ -176,11 +189,60 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     };
   }
 
+  function requireUser(): User {
+    if (!auth.currentUser) throw new Error('Nobody is signed in');
+    return auth.currentUser;
+  }
+
   return {
-    async signIn() {
-      await auth.authStateReady();
-      const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
-      return user.uid;
+    watchAccount(onData) {
+      let latest = 0;
+      const stop = onAuthStateChanged(auth, async (user) => {
+        const current = ++latest;
+        // Browsers used before there were accounts have a user without an email.
+        if (!user?.email) return onData(undefined);
+        const account = { id: user.uid, email: user.email };
+        let isConfirmed = await wasConfirmed(user);
+        if (current !== latest) return;
+        onData({ ...account, isConfirmed });
+        while (!isConfirmed) {
+          await new Promise((resolve) => setTimeout(resolve, CONFIRMATION_CHECK_MS));
+          if (current !== latest) return;
+          isConfirmed = await checkConfirmed(user);
+          if (current !== latest) return;
+          if (isConfirmed) onData({ ...account, isConfirmed });
+        }
+      });
+      return () => {
+        latest++;
+        stop();
+      };
+    },
+
+    async createAccount(email, password) {
+      await createUserWithEmailAndPassword(auth, email, password);
+    },
+
+    async signIn(email, password) {
+      await signInWithEmailAndPassword(auth, email, password);
+    },
+
+    async sendConfirmation() {
+      await sendEmailVerification(requireUser());
+    },
+
+    async discardAccount() {
+      const user = requireUser();
+      // It may have been confirmed since the last check, and have groups by now.
+      await user.reload();
+      if (user.emailVerified) return;
+      try {
+        await deleteUser(user);
+      } catch (error) {
+        // Firebase deletes an account only within minutes of signing in to it.
+        if (codeOf(error) !== 'auth/requires-recent-login') throw error;
+        await signOut(auth);
+      }
     },
 
     async write(records) {
@@ -345,6 +407,34 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       return () => stops.forEach((stop) => stop());
     },
   };
+}
+
+/**
+ * Whether the email was confirmed and the access rules know it, as far as this phone can
+ * tell without signal.
+ */
+async function wasConfirmed(user: User): Promise<boolean> {
+  if (!user.emailVerified) return false;
+  // The rules go by the sign-in token, which may be from before. A token that is still
+  // valid is read at once. An expired one isn't waited for, since the next one will know.
+  const token = await Promise.race([
+    user.getIdTokenResult().catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(resolve, 0)),
+  ]);
+  return token?.claims.email_verified !== false;
+}
+
+/** Asks whether the email is confirmed by now, and if so lets the access rules know. */
+async function checkConfirmed(user: User): Promise<boolean> {
+  try {
+    await user.reload();
+    if (!user.emailVerified) return false;
+    await user.getIdToken(true);
+    return true;
+  } catch {
+    // There is no signal, or the account is gone, which signs this phone out.
+    return false;
+  }
 }
 
 function pathOf(record: StoredRecord): string {

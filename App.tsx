@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { openGroupSession } from './src/openGroupSession';
 import { registerServiceWorker } from './src/registerServiceWorker';
 import { restartAfterBreak } from './src/restartAfterBreak';
+import { CheckEmailScreen } from './src/screens/CheckEmailScreen';
 import { CreateGroupScreen } from './src/screens/CreateGroupScreen';
 import { GroupScreen } from './src/screens/GroupScreen';
 import { InviteRefusedScreen } from './src/screens/InviteRefusedScreen';
@@ -12,6 +13,7 @@ import { JoinScreen } from './src/screens/JoinScreen';
 import { LoadingScreen } from './src/screens/LoadingScreen';
 import { ProblemScreen } from './src/screens/ProblemScreen';
 import { SharingNotice } from './src/screens/SharingNotice';
+import { SignInScreen } from './src/screens/SignInScreen';
 import { shared } from './src/screens/style';
 
 const session = openGroupSession();
@@ -36,20 +38,16 @@ export default function App() {
     <View style={shared.app}>
       <StatusBar style="dark" />
       {state.status === 'loading' && <LoadingScreen session={session} state={state} />}
-      {state.status === 'failed' && (
-        <ProblemScreen problem="Your group couldn’t be opened. Check your connection, then try again." />
-      )}
-      {state.status === 'needs-connection' && (
-        <ProblemScreen
-          problem={
-            state.isOpeningInvite
-              ? 'Joining a group needs a connection. Connect to the internet, then try again.'
-              : 'The first time you open the app on this phone, it needs a connection. Connect to the internet, then try again.'
-          }
+      {state.status === 'signed-out' && <SignInScreen session={session} />}
+      {state.status === 'unconfirmed' && (
+        <CheckEmailScreen
+          session={session}
+          email={state.email}
+          isEmailUnsent={state.isEmailUnsent}
         />
       )}
-      {state.status === 'sign-in-limited' && (
-        <ProblemScreen problem="Too many new phones have used this Wi-Fi or network in the last hour. Turn off Wi-Fi to use mobile data, then try again. Or try again in an hour." />
+      {state.status === 'failed' && (
+        <ProblemScreen problem="Your group couldn’t be opened. Check your connection, then try again." />
       )}
       {state.status === 'no-group' && <CreateGroupScreen session={session} />}
       {state.status === 'invited' && (

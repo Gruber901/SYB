@@ -607,25 +607,6 @@ test.each([
   await untilOpen(friend, 'Sunday Football');
 });
 
-test('a new phone on a network with too many new sign-ins is told so', async () => {
-  const database = createInMemoryDatabase();
-  const link = await inviteLinkFrom(await openAppWithGroup(database));
-  const limited = (storage: Storage): Storage => ({
-    ...storage,
-    signIn: () =>
-      Promise.reject(
-        Object.assign(new Error('Too many'), { code: 'auth/too-many-requests' }),
-      ),
-  });
-  const friend = openApp(
-    { connect: (userId) => limited(database.connect(userId)) },
-    'phone-2',
-    createDevice(),
-    link,
-  );
-  await until(friend, 'sign-in-limited');
-});
-
 /** Varied but repeatable numbers from 0 up to 1. */
 function createRandom(seed = 1) {
   let value = seed;
@@ -1694,24 +1675,6 @@ test('opening an invite without signal says so, and continues with signal', asyn
 
   phone.regainSignal();
   await until(friend, 'invited');
-});
-
-test('a new phone that can’t sign in without signal is told it needs a connection', async () => {
-  const database = createInMemoryDatabase();
-  const link = await inviteLinkFrom(await openAppWithGroup(database));
-  const offline = (storage: Storage): Storage => ({
-    ...storage,
-    signIn: () =>
-      Promise.reject(
-        Object.assign(new Error('Offline'), { code: 'auth/network-request-failed' }),
-      ),
-  });
-  const connect = (userId: string) => offline(database.connect(userId));
-
-  const invited = openApp({ connect }, 'phone-2', createDevice(), link);
-  expect(await until(invited, 'needs-connection')).toMatchObject({ isOpeningInvite: true });
-  const other = openApp({ connect }, 'phone-3');
-  expect(await until(other, 'needs-connection')).toMatchObject({ isOpeningInvite: false });
 });
 
 test('while another group can’t be loaded, the person can open their others', async () => {
@@ -4292,4 +4255,153 @@ test('touchdowns don’t count once another phone’s drive puts someone else in
     expect(matchupIn(each, id, FINAL).drives).toEqual([]);
     expect(each.touchdownTotals(finalist)).toEqual({ asQuarterback: 1, caught: 0 });
   }
+});
+
+const SAM = { email: 'sam@example.com', password: 'long enough' };
+
+/** Opens the app in a browser where nobody has signed in. */
+function openNewBrowser(database: Database, phone = database.connect()) {
+  return openApp({ connect: () => phone });
+}
+
+/** Opens the app in a new browser and creates an account, without confirming its email. */
+async function createSamsAccount(database: Database) {
+  const session = openNewBrowser(database);
+  await until(session, 'signed-out');
+  expect(await session.createAccount(SAM.email, SAM.password)).toBeUndefined();
+  await until(session, 'unconfirmed');
+  return session;
+}
+
+test('a new account can create a group once its email is confirmed', async () => {
+  const database = createInMemoryDatabase();
+  const session = openNewBrowser(database);
+  await until(session, 'signed-out');
+
+  await session.createAccount(' sam@example.com ', SAM.password);
+  expect(await until(session, 'unconfirmed')).toEqual({
+    status: 'unconfirmed',
+    email: 'sam@example.com',
+    isEmailUnsent: false,
+  });
+  expect(database.confirmationEmails).toEqual(['sam@example.com']);
+
+  database.confirmEmail('sam@example.com');
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await untilOpen(session, 'Sunday Football');
+});
+
+test('an account opens the same groups in another browser', async () => {
+  const database = createInMemoryDatabase();
+  const first = await createSamsAccount(database);
+  database.confirmEmail(SAM.email);
+  await until(first, 'no-group');
+  await first.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  const { group } = await untilOpen(first, 'Sunday Football');
+
+  const second = openNewBrowser(database);
+  await until(second, 'signed-out');
+  expect(await second.signIn(` ${SAM.email} `, SAM.password)).toBeUndefined();
+
+  expect((await until(second, 'group')).group).toEqual(group);
+});
+
+test('signing in with an unconfirmed account asks to confirm the email again', async () => {
+  const database = createInMemoryDatabase();
+  await createSamsAccount(database);
+
+  const second = openNewBrowser(database);
+  await until(second, 'signed-out');
+  await second.signIn(SAM.email, SAM.password);
+
+  expect(await until(second, 'unconfirmed')).toMatchObject({ email: SAM.email });
+});
+
+test('the confirmation email can be sent again', async () => {
+  const database = createInMemoryDatabase();
+  const session = await createSamsAccount(database);
+
+  expect(await session.sendConfirmation()).toBeUndefined();
+
+  expect(database.confirmationEmails).toEqual([SAM.email, SAM.email]);
+});
+
+test('a new account is told when its confirmation email could not be sent', async () => {
+  const phone = createInMemoryDatabase().connect();
+  let isFailing = true;
+  const session = openApp({
+    connect: () => ({
+      ...phone,
+      sendConfirmation: () =>
+        isFailing ? Promise.reject(new Error('Not sent')) : phone.sendConfirmation(),
+    }),
+  });
+  await until(session, 'signed-out');
+
+  await session.createAccount(SAM.email, SAM.password);
+  await until(session, 'unconfirmed', ({ isEmailUnsent }) => isEmailUnsent);
+
+  isFailing = false;
+  await session.sendConfirmation();
+  await until(session, 'unconfirmed', ({ isEmailUnsent }) => !isEmailUnsent);
+});
+
+test('using a different email discards the unconfirmed account', async () => {
+  const database = createInMemoryDatabase();
+  const session = await createSamsAccount(database);
+
+  expect(await session.discardAccount()).toBeUndefined();
+
+  await until(session, 'signed-out');
+  expect(await session.signIn(SAM.email, SAM.password)).toBe('wrong-email-or-password');
+  expect(await session.createAccount(SAM.email, SAM.password)).toBeUndefined();
+});
+
+test('what went wrong with an account is told apart', async () => {
+  const database = createInMemoryDatabase();
+  await createSamsAccount(database);
+  const phone = database.connect();
+  const session = openNewBrowser(database, phone);
+  await until(session, 'signed-out');
+
+  expect(await session.signIn(SAM.email, 'not the password')).toBe('wrong-email-or-password');
+  expect(await session.signIn('alex@example.com', SAM.password)).toBe(
+    'wrong-email-or-password',
+  );
+  expect(await session.createAccount(SAM.email, SAM.password)).toBe('email-in-use');
+  phone.loseSignal();
+  expect(await session.signIn(SAM.email, SAM.password)).toBe('no-connection');
+  expect(await session.createAccount('alex@example.com', SAM.password)).toBe('no-connection');
+
+  expect(session.getState()).toEqual({ status: 'signed-out' });
+});
+
+test('an account needs a password of at least 8 characters', async () => {
+  const session = openNewBrowser(createInMemoryDatabase());
+  await until(session, 'signed-out');
+
+  await expect(session.createAccount(SAM.email, '1234567')).rejects.toThrow();
+  expect(session.getState()).toEqual({ status: 'signed-out' });
+
+  expect(await session.createAccount(SAM.email, '12345678')).toBeUndefined();
+});
+
+test('once signed in, the app opens and records without signal', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect();
+  const session = openNewBrowser(database, phone);
+  await until(session, 'signed-out');
+  await session.createAccount(SAM.email, SAM.password);
+  database.confirmEmail(SAM.email);
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await until(session, 'group');
+  phone.loseSignal();
+
+  const reopened = openNewBrowser(database, phone);
+  await until(reopened, 'group');
+  await reopened.addPlayer('Alex');
+
+  expect(namesOf(groupIn(reopened).players)).toEqual(['Alex', 'Sam']);
 });
