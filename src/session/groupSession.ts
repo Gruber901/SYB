@@ -57,6 +57,9 @@ import {
 import { shuffle } from '../rules/shuffle';
 import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
+  type Account,
+  type AccountProblem,
+  accountProblemOf,
   type BracketRecord,
   type BracketTeam,
   type CurrentTeamsRecord,
@@ -66,10 +69,7 @@ import {
   type GroupRecord,
   type InvitedGroupData,
   type InviteRecord,
-  isKeyRefusal,
-  isOutOfReach,
   isRefusal,
-  isSignInLimit,
   type MatchupRecord,
   type MemberRecord,
   type PlayerRecord,
@@ -104,7 +104,9 @@ export {
   type Sides,
   type StartingTotals,
 };
+export type { AccountProblem };
 export const MAX_NAME_LENGTH = 40;
+export const MIN_PASSWORD_LENGTH = 8;
 
 export type PlayerView = {
   id: string;
@@ -394,6 +396,19 @@ export type ListedPlayer = { id: string; name: string };
 export type GroupSummary = { id: string; name: string };
 
 export type SessionState =
+  /** Nobody is signed in on this browser. */
+  | {
+      status: 'signed-out';
+      /** Whether an invite link is open, which continues after signing in. */
+      isOpeningInvite: boolean;
+    }
+  /** Someone is signed in, but hasn't confirmed their email yet. */
+  | {
+      status: 'unconfirmed';
+      email: string;
+      /** Whether the email with the link couldn't be sent the last time. */
+      isEmailUnsent: boolean;
+    }
   | {
       status: 'loading';
       /** Whether this is for an invite link, which needs signal. */
@@ -402,10 +417,6 @@ export type SessionState =
       otherGroups: GroupSummary[];
     }
   | { status: 'failed' }
-  /** This phone is new, and there was no signal to set it up. */
-  | { status: 'needs-connection'; isOpeningInvite: boolean }
-  /** This phone is new, and its network has had too many new phones for now. */
-  | { status: 'sign-in-limited' }
   | { status: 'no-group' }
   /** An invite link is open, and this person can join its group. */
   | {
@@ -416,13 +427,13 @@ export type SessionState =
     }
   /** The open invite link is incomplete or no longer works. */
   | { status: 'invite-refused' }
-  /** The key that was opened is incomplete or was reset. */
-  | { status: 'key-refused' }
   | {
       status: 'group';
       group: GroupView;
       /** Every group this person belongs to, by name. */
       groups: GroupSummary[];
+      /** This person's own, which other members never see. */
+      email: string;
       /** Whether changes made on this phone are still waiting to be shared. */
       hasUnsharedChanges: boolean;
       /**
@@ -434,11 +445,39 @@ export type SessionState =
     };
 
 export type GroupSession = {
-  /** Signs in and keeps the state up to date until the returned function is called. */
+  /** Keeps the state up to date until the returned function is called. */
   start(): Unsubscribe;
   getState(): SessionState;
   /** Calls `listener` whenever the state changes. */
   subscribe(listener: () => void): Unsubscribe;
+
+  // These need signal. They return what went wrong if the person can do something about it.
+
+  /**
+   * Creates an account, signs in to it and emails a link to confirm the address. Refused
+   * for a password under `MIN_PASSWORD_LENGTH`.
+   */
+  createAccount(email: string, password: string): Promise<AccountProblem | undefined>;
+  signIn(email: string, password: string): Promise<AccountProblem | undefined>;
+  /** Emails a link that sets a new password, if the address has an account. */
+  sendPasswordReset(email: string): Promise<AccountProblem | undefined>;
+  /** Emails the link that confirms the address again. */
+  sendConfirmation(): Promise<AccountProblem | undefined>;
+  /** Gives up an account whose email isn't confirmed, to use a different one. */
+  discardAccount(): Promise<AccountProblem | undefined>;
+
+  /**
+   * Replaces the password of whoever is signed in. Refused for a new one under
+   * `MIN_PASSWORD_LENGTH`.
+   */
+  changePassword(current: string, next: string): Promise<AccountProblem | undefined>;
+
+  /**
+   * Signs out, with or without signal. Changes that weren't shared yet are kept, and
+   * shared once the same person signs in here again.
+   */
+  signOut(): Promise<void>;
+
   /** Creates a group and opens it. Fails without signal, and is not done later. */
   createGroup(names: { groupName: string; playerName: string }): Promise<void>;
   /** Switches to another group this person belongs to. */
@@ -458,18 +497,6 @@ export type GroupSession = {
   joinAs(playerId: string): Promise<void>;
   /** Leaves the open invite link without joining. */
   dismissInvite(): void;
-
-  /**
-   * Signs in as the person the key belongs to, with all their groups. Ignored if this
-   * person already has a group.
-   */
-  openKey(key: string): void;
-  /** Goes on without the key that was refused. */
-  dismissKey(): void;
-  /** Returns this person's key, which signs in as them elsewhere. Needs signal once. */
-  createKey(): Promise<string>;
-  /** Replaces the key and signs out this person's other copies. Returns the new one. */
-  resetKey(): Promise<string>;
 
   /** Stops saying that a change was refused. */
   dismissRefusedChange(): void;
@@ -688,22 +715,54 @@ export function createGroupSession({
   };
   /** The open group's records, once loaded. */
   let openGroupData: GroupData | undefined;
-  /** This person's sign-in ID, once they are signed in. */
+  /** This person's sign-in ID, while they are signed in with a confirmed email. */
   let signedInUserId: string | undefined;
   let invitation: Invitation | undefined;
-  /** A key that hasn't been used yet. */
-  let openedKey: string | undefined;
+  let isEmailUnsent = false;
   let hasUnsharedChanges = false;
   /** The group in which a change was last refused. */
   let refusedInGroupId: string | undefined;
   /** Works out the state again. Set while the session is running. */
   let refresh: (() => void) | undefined;
-  /** Stops what is being watched. Set while the session is running. */
-  let stopRunning: Unsubscribe | undefined;
 
   function setState(next: SessionState) {
     state = next;
     listeners.forEach((listener) => listener());
+  }
+
+  function requireUserId(): string {
+    if (signedInUserId === undefined) throw new Error('Nobody is signed in');
+    return signedInUserId;
+  }
+
+  /** Runs an action, and returns what went wrong if the person can do something about it. */
+  async function runForProblem(action: () => Promise<void>) {
+    try {
+      await action();
+      return undefined;
+    } catch (error) {
+      const problem = accountProblemOf(error);
+      if (!problem) throw error;
+      return problem;
+    }
+  }
+
+  function requireLongEnough(password: string) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`A password needs ${MIN_PASSWORD_LENGTH} characters`);
+    }
+  }
+
+  async function sendConfirmation() {
+    try {
+      await storage.sendConfirmation();
+      isEmailUnsent = false;
+    } catch (error) {
+      isEmailUnsent = true;
+      throw error;
+    } finally {
+      if (state.status === 'unconfirmed') setState({ ...state, isEmailUnsent });
+    }
   }
 
   function newRecord(id: string, userId: string): RecordFields {
@@ -815,7 +874,7 @@ export function createGroupSession({
         playerIds: team.playerIds,
       }),
     );
-    const userId = await storage.signIn();
+    const userId = requireUserId();
     const bracketId = createId();
     await untilShown(
       storage.write([
@@ -951,7 +1010,7 @@ export function createGroupSession({
       throw new Error(`${playerIds.length} players can't make ${teamCount} teams`);
     }
     const teams = splitIntoTeams(playerIds, teamCount, random);
-    const userId = await storage.signIn();
+    const userId = requireUserId();
     // Replaces the whole record, so that it works whether or not another phone
     // has just made the group's first teams.
     await untilShown(
@@ -974,7 +1033,7 @@ export function createGroupSession({
 
   /** Waits for the database, so without signal this doesn't finish. */
   async function changeOnceAccepted<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
-    const userId = await storage.signIn();
+    const userId = requireUserId();
     await storage.update(record, { ...changes, ...changedBy(userId) });
   }
 
@@ -983,19 +1042,19 @@ export function createGroupSession({
    * joined as meanwhile, leaving them no way to choose another.
    */
   async function deleteNow(record: GroupRecord | PlayerRecord) {
-    const userId = await storage.signIn();
+    const userId = requireUserId();
     await storage.updateNow(record, { deleted: true, ...changedBy(userId) });
   }
 
   /** Finishes once this phone shows the change, with or without signal. */
   async function change<T extends StoredRecord>(record: T, changes: RecordChanges<T>) {
-    const userId = await storage.signIn();
+    const userId = requireUserId();
     await untilShown(storage.update(record, { ...changes, ...changedBy(userId) }));
   }
 
   /** Like `change`, for several records: either all of them change or none do. */
   async function changeTogether(updates: GameOrDriveUpdate[], created: GameRecord[] = []) {
-    const changed = changedBy(await storage.signIn());
+    const changed = changedBy(requireUserId());
     await untilShown(
       storage.updateTogether(
         updates.map(
@@ -1030,8 +1089,8 @@ export function createGroupSession({
     refresh?.();
   }
 
-  /** Signs in, with the opened key if `usesKey`, and keeps the state up to date. */
-  function run(usesKey = false) {
+  /** Follows the groups of the person who is signed in, until the returned function is called. */
+  function followGroups({ id: userId, email }: Account): Unsubscribe {
     let stopped = false;
     let failed = false;
     /** The groups this person can use, once loaded. */
@@ -1050,13 +1109,7 @@ export function createGroupSession({
       if (stopped) return;
       console.error(error);
       failed = true;
-      if (isKeyRefusal(error)) {
-        setState({ status: 'key-refused' });
-      } else if (isOutOfReach(error)) {
-        setState({ status: 'needs-connection', isOpeningInvite: !!invitation });
-      } else {
-        setState({ status: isSignInLimit(error) ? 'sign-in-limited' : 'failed' });
-      }
+      setState({ status: 'failed' });
     };
 
     function setMemberships(records: MemberRecord[]) {
@@ -1148,7 +1201,7 @@ export function createGroupSession({
     }
 
     /** Shows the invite's code to the database, then watches what it lets this person see. */
-    async function enter(entered: Invitation, userId: string) {
+    async function enter(entered: Invitation) {
       const { groupId, code } = entered;
       const onError = (error: unknown) => {
         if (invitation !== entered) return;
@@ -1179,7 +1232,7 @@ export function createGroupSession({
      * Moves the open invite link along, and returns what to show for it.
      * Returns nothing once there is no link or its group can simply open.
      */
-    function followInvitation(userId: string): SessionState | undefined {
+    function followInvitation(): SessionState | undefined {
       if (!invitation) return undefined;
       const { groupId, data, isRefused, stop } = invitation;
       if (isRefused || data?.group.deleted) return { status: 'invite-refused' };
@@ -1189,7 +1242,7 @@ export function createGroupSession({
         lastGroup.save(groupId);
         return undefined;
       }
-      if (!stop) enter(invitation, userId);
+      if (!stop) enter(invitation);
       if (!data) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
       return {
         status: 'invited',
@@ -1198,63 +1251,47 @@ export function createGroupSession({
       };
     }
 
-    async function signIn(): Promise<string> {
-      const key = openedKey;
-      if (key === undefined || (!usesKey && (await storage.isSignedIn()))) {
-        return storage.signIn();
-      }
-      const userId = await storage.signInWithKey(key);
-      openedKey = undefined;
-      return userId;
-    }
-
-    async function watch() {
-      const userId = await signIn();
-      if (stopped) return;
-      signedInUserId = userId;
-      refresh = () => {
-        if (failed) return;
-        const invited = followInvitation(userId);
-        if (invited) {
-          setState(invited);
-          return;
-        }
-        const picked = pickGroup();
-        watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
-        if (picked === undefined) {
-          if (openedKey !== undefined) return switchToKey();
-          setState({ status: 'no-group' });
-        } else if (picked === 'loading' || !openGroupData) {
-          const loadingId = picked === 'loading' ? lastGroup.read() : picked.id;
-          setState({
-            status: 'loading',
-            isOpeningInvite: false,
-            otherGroups: listGroups().filter(({ id }) => id !== loadingId),
-          });
-        } else {
-          // Merging two people isn't possible.
-          openedKey = undefined;
-          setState({
-            status: 'group',
-            group: viewGroup(openGroupData, userId, siteUrl),
-            groups: listGroups(),
-            hasUnsharedChanges,
-            wasChangeRefused: refusedInGroupId === openGroupData.group.id,
-          });
-        }
-      };
-      stopUnshared = storage.watchUnshared((hasUnshared) => {
-        hasUnsharedChanges = hasUnshared;
-        refresh?.();
-      });
-      stopMemberships = storage.watchMemberships(userId, setMemberships, fail);
-    }
     setState({ status: 'loading', isOpeningInvite: !!invitation, otherGroups: [] });
-    watch().catch(fail);
+    signedInUserId = userId;
+    refresh = () => {
+      if (failed) return;
+      const invited = followInvitation();
+      if (invited) {
+        setState(invited);
+        return;
+      }
+      const picked = pickGroup();
+      watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
+      if (picked === undefined) {
+        setState({ status: 'no-group' });
+      } else if (picked === 'loading' || !openGroupData) {
+        const loadingId = picked === 'loading' ? lastGroup.read() : picked.id;
+        setState({
+          status: 'loading',
+          isOpeningInvite: false,
+          otherGroups: listGroups().filter(({ id }) => id !== loadingId),
+        });
+      } else {
+        setState({
+          status: 'group',
+          group: viewGroup(openGroupData, userId, siteUrl),
+          groups: listGroups(),
+          email,
+          hasUnsharedChanges,
+          wasChangeRefused: refusedInGroupId === openGroupData.group.id,
+        });
+      }
+    };
+    stopUnshared = storage.watchUnshared((hasUnshared) => {
+      hasUnsharedChanges = hasUnshared;
+      refresh?.();
+    });
+    stopMemberships = storage.watchMemberships(userId, setMemberships, fail);
 
     return () => {
       stopped = true;
       refresh = undefined;
+      signedInUserId = undefined;
       openGroupData = undefined;
       stopMemberships();
       stopUnshared();
@@ -1268,19 +1305,31 @@ export function createGroupSession({
     };
   }
 
-  /** Starts again as the person the opened key belongs to. */
-  function switchToKey() {
-    // Stopped first, since the database would refuse this person's watches after it.
-    stopRunning?.();
-    stopRunning = run(true);
-  }
-
   return {
     start() {
-      stopRunning = run();
+      let stopFollowing: Unsubscribe = () => {};
+      setState({ status: 'loading', isOpeningInvite: !!invitation, otherGroups: [] });
+      const stopAccount = storage.watchAccount((account) => {
+        stopFollowing();
+        stopFollowing = () => {};
+        if (!account) {
+          isEmailUnsent = false;
+          hasUnsharedChanges = false;
+          refusedInGroupId = undefined;
+          refresh = () => setState({ status: 'signed-out', isOpeningInvite: !!invitation });
+          refresh();
+          stopFollowing = () => {
+            refresh = undefined;
+          };
+        } else if (!account.isConfirmed) {
+          setState({ status: 'unconfirmed', email: account.email, isEmailUnsent });
+        } else {
+          stopFollowing = followGroups(account);
+        }
+      });
       return () => {
-        stopRunning?.();
-        stopRunning = undefined;
+        stopAccount();
+        stopFollowing();
       };
     },
 
@@ -1293,10 +1342,36 @@ export function createGroupSession({
       };
     },
 
+    async createAccount(email, password) {
+      requireLongEnough(password);
+      const problem = await runForProblem(() => storage.createAccount(email.trim(), password));
+      // The account is there even if this fails, so the state says so instead.
+      if (!problem) await sendConfirmation().catch(console.error);
+      return problem;
+    },
+
+    signIn: (email, password) => runForProblem(() => storage.signIn(email.trim(), password)),
+
+    sendPasswordReset: (email) =>
+      runForProblem(() => storage.sendPasswordReset(email.trim())),
+
+    sendConfirmation: () => runForProblem(sendConfirmation),
+
+    discardAccount: () => runForProblem(() => storage.discardAccount()),
+
+    async changePassword(current, next) {
+      requireLongEnough(next);
+      const problem = await runForProblem(() => storage.changePassword(current, next));
+      // Nobody typed an email here.
+      return problem === 'wrong-email-or-password' ? 'wrong-password' : problem;
+    },
+
+    signOut: () => storage.signOut(),
+
     async createGroup({ groupName, playerName }) {
       const name = cleanName(groupName);
       const creatorName = cleanName(playerName);
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const groupId = createId();
       const playerId = createId();
       await storage.writeNow([
@@ -1323,21 +1398,6 @@ export function createGroupSession({
       refresh?.();
     },
 
-    openKey(key) {
-      openedKey = key.trim();
-      refresh?.();
-    },
-
-    dismissKey() {
-      openedKey = undefined;
-      stopRunning?.();
-      stopRunning = run();
-    },
-
-    createKey: () => storage.createKey(),
-
-    resetKey: () => storage.resetKey(),
-
     dismissRefusedChange() {
       refusedInGroupId = undefined;
       refresh?.();
@@ -1349,7 +1409,7 @@ export function createGroupSession({
       const cleaned = cleanName(name);
       const listed = listPlayers(data).find((player) => isSameName(player.name, cleaned));
       if (listed) return listed;
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const playerId = createId();
       await writeJoin([
         newPlayer(playerId, userId, groupId, cleaned),
@@ -1363,7 +1423,7 @@ export function createGroupSession({
       if (!listPlayers(data).some(({ id }) => id === playerId)) {
         throw new Error(`There is no player ${playerId}`);
       }
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       await writeJoin([newMember(userId, data.group.id, playerId)]);
     },
 
@@ -1373,7 +1433,7 @@ export function createGroupSession({
 
     async deleteGroup() {
       const { group } = requireOpenGroup();
-      if (!canDeleteGroup(group, await storage.signIn())) {
+      if (!canDeleteGroup(group, requireUserId())) {
         throw new Error('Only the creator can delete a group');
       }
       await deleteNow(group);
@@ -1382,7 +1442,7 @@ export function createGroupSession({
     async addPlayer(name) {
       const groupId = requireOpenGroup().group.id;
       const cleaned = cleanName(name);
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const playerId = createId();
       await untilShown(storage.write([newPlayer(playerId, userId, groupId, cleaned)]));
       return playerId;
@@ -1445,11 +1505,11 @@ export function createGroupSession({
 
     leaderboardFor(period) {
       const data = requireOpenGroup();
-      if (signedInUserId === undefined) throw new Error('Nobody is signed in');
-      if (period === 'all') return { rows: viewLeaderboard(data, signedInUserId) };
+      const userId = requireUserId();
+      if (period === 'all') return { rows: viewLeaderboard(data, userId) };
       const today = toCalendarDate(now());
       const from = startOfPeriod(period, today);
-      return { rows: viewLeaderboard(data, signedInUserId, { from, to: today }), from };
+      return { rows: viewLeaderboard(data, userId, { from, to: today }), from };
     },
 
     touchdownTotals(playerId) {
@@ -1470,7 +1530,7 @@ export function createGroupSession({
         sides: checkSides(sides, listPlayerIds(data)),
         ...readOutcome(outcome),
       };
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       await untilShown(
         storage.write([
           { ...newRecord(createId(), userId), kind: 'game', groupId, ...fields },
@@ -1561,7 +1621,7 @@ export function createGroupSession({
           `The offense needs ${countOffense(available.length)} players who aren’t quarterbacks`,
         );
       }
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       // Replaces the whole record, so that it works whether or not another phone has
       // just picked too.
       await untilShown(
@@ -1597,7 +1657,7 @@ export function createGroupSession({
       if (!next) throw new Error('The matchup is over');
       if (order !== next.order) throw new Error(`Drive ${order} isn’t the next one`);
       const outcome = readDriveResult(result, record, matchup.needsCatcher);
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const drive = newDrive(userId, record, {
         order,
         quarterbackId: quarterbacks[next.side],
@@ -1642,7 +1702,7 @@ export function createGroupSession({
         return changeTogether([...updates, { record: game, changes }]);
       }
       if (game) return changeTogether([...updates, deletionOf(game)]);
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const match = { bracketId, ...position };
       // The correction may be made on a later day than the matchup was played.
       const playedAt = Math.max(...kept.map(({ createdAt }) => createdAt));
@@ -1669,7 +1729,7 @@ export function createGroupSession({
         position,
       );
       if (!record || !winnerIfEnded) throw new Error('The matchup can’t end yet, or is over');
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const result = newMatchupGame(userId, { bracketId, ...position }, quarterbacks, drives);
       const { order, quarterbackId, isTouchdown, caughtBy } = drives[drives.length - 1];
       // With the last drive, so that the database refuses this if the drives were deleted
@@ -1729,7 +1789,7 @@ export function createGroupSession({
           ...toClear.flatMap((later) => (later.game ? deletionOf(later.game) : [])),
         ]);
       }
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const played = newMatchGame(userId, { bracketId, round, slot }, { sides, ...fields });
       await untilShown(storage.write([played]));
     },
@@ -1737,7 +1797,7 @@ export function createGroupSession({
     async createInvite() {
       const { group, invite } = requireOpenGroup();
       if (invite) return;
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       await storage.write([
         {
           ...newRecord(group.id, userId),
@@ -1753,7 +1813,7 @@ export function createGroupSession({
     },
 
     async removeAccess(playerId) {
-      const userId = await storage.signIn();
+      const userId = requireUserId();
       const members = listRemovableMembers(playerId, requireOpenGroup(), userId);
       if (members.length === 0) {
         throw new Error('Only the creator can remove access, and only from another phone');

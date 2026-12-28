@@ -14,7 +14,6 @@ import { createGroupSession, type GroupSession } from './session/groupSession';
 import { connectToEmulators } from './storage/emulators';
 import { createFirebaseStorage } from './storage/firebaseStorage';
 import { createBrowserLastGroup } from './storage/lastGroup';
-import { createBrowserSavedKeys } from './storage/savedKeys';
 
 // These values identify the project and are sent to every visitor. They are not
 // secrets: the access rules in firestore.rules are what protect the data.
@@ -29,7 +28,7 @@ const firebaseConfig = {
 export function openGroupSession(): GroupSession {
   const app = initializeApp(firebaseConfig);
   // `getAuth` would also load Google's sign-in script on phones before opening, and
-  // wait for it on a weak signal. Anonymous sign-in doesn't use it.
+  // wait for it on a weak signal. Signing in with a password doesn't use it.
   const auth = initializeAuth(app, {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence],
   });
@@ -42,7 +41,7 @@ export function openGroupSession(): GroupSession {
     connectToEmulators(auth, firestore);
   }
   return createGroupSession({
-    storage: createFirebaseStorage(auth, firestore, createBrowserSavedKeys()),
+    storage: createFirebaseStorage(auth, firestore),
     lastGroup: createBrowserLastGroup(),
     now: () => new Date(),
     createId: () => crypto.randomUUID(),

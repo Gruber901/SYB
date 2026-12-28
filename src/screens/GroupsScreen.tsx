@@ -12,10 +12,12 @@ type GroupsScreenProps = {
   groups: GroupSummary[];
   onOpen: (groupId: string) => void;
   onCreate: () => void;
+  onOpenAccount: () => void;
 };
 
 /** Lists every group this person is in. */
-export function GroupsScreen({ group, groups, onOpen, onCreate }: GroupsScreenProps) {
+export function GroupsScreen(props: GroupsScreenProps) {
+  const { group, groups, onOpen, onCreate, onOpenAccount } = props;
   return (
     <Page main={<Button label="Create another group" onPress={onCreate} />}>
       <PageScroll title="Groups" icon="group">
@@ -31,6 +33,7 @@ export function GroupsScreen({ group, groups, onOpen, onCreate }: GroupsScreenPr
           ))}
         </View>
       </PageScroll>
+      <Button label="Account" look="plain" onPress={onOpenAccount} />
     </Page>
   );
 }

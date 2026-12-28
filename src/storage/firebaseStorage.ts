@@ -1,10 +1,14 @@
 import {
   type Auth,
+  createUserWithEmailAndPassword,
+  deleteUser,
   EmailAuthProvider,
-  linkWithCredential,
+  onAuthStateChanged,
   reauthenticateWithCredential,
-  signInAnonymously,
-  signInWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
   updatePassword,
   type User,
 } from 'firebase/auth';
@@ -27,34 +31,32 @@ import {
 } from 'firebase/firestore';
 
 import { NO_STARTING_TOTALS } from '../rules/leaderboard';
-import type { SavedKeys } from './savedKeys';
-import type {
-  BracketRecord,
-  CurrentTeamsRecord,
-  DriveRecord,
-  GameRecord,
-  GroupData,
-  GroupRecord,
-  InvitedGroupData,
-  InviteRecord,
-  MatchupRecord,
-  MemberRecord,
-  PlayerRecord,
-  Storage,
-  StoredRecord,
-  Unsubscribe,
+import {
+  type BracketRecord,
+  codeOf,
+  type CurrentTeamsRecord,
+  type DriveRecord,
+  type GameRecord,
+  type GroupData,
+  type GroupRecord,
+  type InvitedGroupData,
+  type InviteRecord,
+  type MatchupRecord,
+  type MemberRecord,
+  type PlayerRecord,
+  type Storage,
+  type StoredRecord,
+  type Unsubscribe,
 } from './storage';
-import { isKeyRefusal } from './storage';
+
+/** How often to ask whether an email was confirmed. */
+const CONFIRMATION_CHECK_MS = 3000;
 
 /**
  * Keeps groups at `groups/{id}`, with everything that belongs to them in
  * collections beneath, so that the access rules can protect a group as a whole.
  */
-export function createFirebaseStorage(
-  auth: Auth,
-  firestore: Firestore,
-  savedKeys: SavedKeys,
-): Storage {
+export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage {
   /** Invite codes this phone saved and the database accepted. */
   const acceptedCodes = new Set<string>();
   const onCodeAccepted = new Set<() => void>();
@@ -196,71 +198,77 @@ export function createFirebaseStorage(
     return auth.currentUser;
   }
 
-  function savedKeysOf(user: User): string[] {
-    return savedKeys.read().filter((key) => key.startsWith(`${user.uid}-`));
-  }
-
-  /** Signs the same person in afresh with the saved key that works, and returns it. */
-  async function signInAgain(user: User): Promise<string> {
-    for (const key of savedKeysOf(user)) {
-      try {
-        await reauthenticateWithCredential(user, credentialOf(key));
-        savedKeys.save([key]);
-        return key;
-      } catch (error) {
-        if (!isKeyRefusal(error)) throw error;
-      }
-    }
-    throw new Error('No saved key works');
-  }
-
   return {
-    async signIn() {
-      await auth.authStateReady();
-      const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
-      return user.uid;
+    watchAccount(onData) {
+      let latest = 0;
+      const stop = onAuthStateChanged(auth, async (user) => {
+        const current = ++latest;
+        // Browsers used before there were accounts have a user without an email.
+        if (!user?.email) return onData(undefined);
+        const account = { id: user.uid, email: user.email };
+        let isConfirmed = await wasConfirmed(user);
+        if (current !== latest) return;
+        onData({ ...account, isConfirmed });
+        while (!isConfirmed) {
+          await new Promise((resolve) => setTimeout(resolve, CONFIRMATION_CHECK_MS));
+          if (current !== latest) return;
+          isConfirmed = await checkConfirmed(user);
+          if (current !== latest) return;
+          if (isConfirmed) onData({ ...account, isConfirmed });
+        }
+      });
+      return () => {
+        latest++;
+        stop();
+      };
     },
 
-    async isSignedIn() {
-      await auth.authStateReady();
-      return auth.currentUser !== null;
+    async createAccount(email, password) {
+      await createUserWithEmailAndPassword(auth, email, password);
     },
 
-    async signInWithKey(key) {
-      const { user } = await signInWithCredential(auth, credentialOf(key));
-      savedKeys.save([key]);
-      return user.uid;
+    async signIn(email, password) {
+      await signInWithEmailAndPassword(auth, email, password);
     },
 
-    async createKey() {
-      const user = requireUser();
-      const saved = savedKeysOf(user);
-      if (user.providerData.some(({ providerId }) => providerId === 'password')) {
-        return saved.length === 1 ? saved[0] : signInAgain(user);
-      }
-      const key = saved[0] ?? newKey(user);
-      // Saved first, in case the answer is lost and this has to be tried again.
-      savedKeys.save([key]);
+    async sendPasswordReset(email) {
       try {
-        await linkWithCredential(user, credentialOf(key));
+        await sendPasswordResetEmail(auth, email);
       } catch (error) {
-        // An earlier try did reach Firebase.
-        if ((error as { code?: string }).code !== 'auth/provider-already-linked') throw error;
-        await signInAgain(user);
+        // Firebase says so only if the project's email enumeration protection is off.
+        if (codeOf(error) !== 'auth/user-not-found') throw error;
       }
-      return key;
     },
 
-    async resetKey() {
-      const user = requireUser();
-      // Firebase refuses to change the password of someone who signed in long ago.
-      const current = await signInAgain(user);
-      const next = newKey(user);
-      savedKeys.save([next, current]);
-      await updatePassword(user, secretOf(next));
-      savedKeys.save([next]);
-      return next;
+    async sendConfirmation() {
+      await sendEmailVerification(requireUser());
     },
+
+    async discardAccount() {
+      const user = requireUser();
+      // It may have been confirmed since the last check, and have groups by now.
+      await user.reload();
+      if (user.emailVerified) return;
+      try {
+        await deleteUser(user);
+      } catch (error) {
+        // Firebase deletes an account only within minutes of signing in to it.
+        if (codeOf(error) !== 'auth/requires-recent-login') throw error;
+        await signOut(auth);
+      }
+    },
+
+    async changePassword(current, next) {
+      const user = requireUser();
+      // This checks the current password, and Firebase changes one only just after it.
+      await reauthenticateWithCredential(
+        user,
+        EmailAuthProvider.credential(user.email!, current),
+      );
+      await updatePassword(user, next);
+    },
+
+    signOut: () => signOut(auth),
 
     async write(records) {
       const batch = writeBatch(firestore);
@@ -426,22 +434,32 @@ export function createFirebaseStorage(
   };
 }
 
-/** A key is the sign-in ID, which never changes, and a secret, which a reset replaces. */
-function newKey(user: User): string {
-  return `${user.uid}-${crypto.randomUUID().replaceAll('-', '')}`;
+/**
+ * Whether the email was confirmed and the access rules know it, as far as this phone can
+ * tell without signal.
+ */
+async function wasConfirmed(user: User): Promise<boolean> {
+  if (!user.emailVerified) return false;
+  // The rules go by the sign-in token, which may be from before. A token that is still
+  // valid is read at once. An expired one isn't waited for, since the next one will know.
+  const token = await Promise.race([
+    user.getIdTokenResult().catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(resolve, 0)),
+  ]);
+  return token?.claims.email_verified !== false;
 }
 
-function secretOf(key: string): string {
-  return key.slice(key.lastIndexOf('-') + 1);
-}
-
-/** Firebase knows a key as an email address and password. No such address exists. */
-function credentialOf(key: string) {
-  if (!/^[a-z0-9]+-[a-z0-9]+$/i.test(key)) {
-    throw Object.assign(new Error('Not a key'), { code: 'auth/invalid-credential' });
+/** Asks whether the email is confirmed by now, and if so lets the access rules know. */
+async function checkConfirmed(user: User): Promise<boolean> {
+  try {
+    await user.reload();
+    if (!user.emailVerified) return false;
+    await user.getIdToken(true);
+    return true;
+  } catch {
+    // There is no signal, or the account is gone, which signs this phone out.
+    return false;
   }
-  const [userId] = key.split('-');
-  return EmailAuthProvider.credential(`${userId}@braket.invalid`, secretOf(key));
 }
 
 function pathOf(record: StoredRecord): string {

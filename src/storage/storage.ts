@@ -193,30 +193,48 @@ export type InvitedGroupData = Pick<GroupData, 'group' | 'players'>;
 
 export type Unsubscribe = () => void;
 
-function hasCode(error: unknown, code: string): boolean {
-  return (error as { code?: unknown } | undefined)?.code === code;
+/** The code that Firebase gives an error, if it has one. */
+export function codeOf(error: unknown): unknown {
+  return (error as { code?: unknown } | undefined)?.code;
 }
 
 /** Whether the database refused something, rather than being out of reach. */
 export function isRefusal(error: unknown): boolean {
-  return hasCode(error, 'permission-denied');
+  return codeOf(error) === 'permission-denied';
 }
 
-/** Whether too many new people have signed in from this network in the last hour. */
-export function isSignInLimit(error: unknown): boolean {
-  return hasCode(error, 'auth/too-many-requests');
-}
+/** The person's own account, which other members never see. */
+export type Account = {
+  /** Their sign-in ID. */
+  id: string;
+  email: string;
+  /** Whether they confirmed their email. Until then the access rules refuse them. */
+  isConfirmed: boolean;
+};
 
-/** Whether signing in failed because the network couldn't be reached. */
-export function isOutOfReach(error: unknown): boolean {
-  return hasCode(error, 'auth/network-request-failed');
-}
+/** Why something about an account didn't work, when the person can do something about it. */
+export type AccountProblem =
+  | 'wrong-email-or-password'
+  /** What the session reports instead of the one before, to someone who is signed in. */
+  | 'wrong-password'
+  | 'email-in-use'
+  | 'invalid-email'
+  | 'no-connection'
+  | 'too-many-tries';
 
-/** Whether a key is incomplete, or was reset. */
-export function isKeyRefusal(error: unknown): boolean {
-  return ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].some(
-    (code) => hasCode(error, code),
-  );
+const ACCOUNT_PROBLEMS: Record<string, AccountProblem> = {
+  'auth/invalid-credential': 'wrong-email-or-password',
+  'auth/user-not-found': 'wrong-email-or-password',
+  'auth/wrong-password': 'wrong-email-or-password',
+  'auth/email-already-in-use': 'email-in-use',
+  'auth/invalid-email': 'invalid-email',
+  'auth/network-request-failed': 'no-connection',
+  'auth/too-many-requests': 'too-many-tries',
+};
+
+/** The problem behind an error from the account functions, unless it is another kind. */
+export function accountProblemOf(error: unknown): AccountProblem | undefined {
+  return ACCOUNT_PROBLEMS[String(codeOf(error))];
 }
 
 /**
@@ -225,29 +243,37 @@ export function isKeyRefusal(error: unknown): boolean {
  */
 export interface Storage {
   /**
-   * Signs in without asking the person anything, and returns their sign-in ID.
-   * The error satisfies `isSignInLimit` when the network has reached its limit, and
-   * `isOutOfReach` without signal. Someone who signed in before needs no signal.
+   * Reports the account signed in on this browser, or nothing, now and after every
+   * change. That includes its email being confirmed, even in another browser. Someone
+   * who signed in before needs no signal.
    */
-  signIn(): Promise<string>;
+  watchAccount(onData: (account: Account | undefined) => void): Unsubscribe;
 
-  /** Whether someone signed in on this device before. */
-  isSignedIn(): Promise<boolean>;
+  // These need signal. `accountProblemOf` explains their errors.
+
+  /** Creates an account and signs in to it. Its email isn't confirmed yet. */
+  createAccount(email: string, password: string): Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
+  /**
+   * Emails a link that sets a new password. Succeeds without an account for the address
+   * too, so as not to reveal who has one.
+   */
+  sendPasswordReset(email: string): Promise<void>;
+  /** Emails the signed-in person a link that confirms their address. */
+  sendConfirmation(): Promise<void>;
+  /**
+   * Signs out of an account whose email isn't confirmed, and deletes it if it can. Does
+   * nothing if the email turns out to be confirmed, which `watchAccount` then reports.
+   */
+  discardAccount(): Promise<void>;
+  /** Replaces the signed-in person's password. Fails if `current` isn't the one they have. */
+  changePassword(current: string, next: string): Promise<void>;
 
   /**
-   * Signs in as the person the key belongs to, in place of anyone signed in now, and
-   * returns their sign-in ID. The error satisfies `isKeyRefusal` for a wrong key.
+   * Signs out, with or without signal. Changes still waiting to reach the database are
+   * kept on this phone, and sent once the same person signs in here again.
    */
-  signInWithKey(key: string): Promise<string>;
-
-  /**
-   * Returns a key that signs in as this person elsewhere, and makes it the first time.
-   * Used only after `signIn`, like `resetKey`.
-   */
-  createKey(): Promise<string>;
-
-  /** Replaces the key, and signs out everywhere but here. Returns the new one. */
-  resetKey(): Promise<string>;
+  signOut(): Promise<void>;
 
   /**
    * Saves the records together: either all of them are saved or none are.
@@ -286,7 +312,7 @@ export interface Storage {
   /**
    * Reports now and after every change whether any change made on this phone, even
    * before the app was last closed, is still waiting to reach the database. Used
-   * only after `signIn`.
+   * only while someone is signed in.
    */
   watchUnshared(onData: (hasUnshared: boolean) => void): Unsubscribe;
 

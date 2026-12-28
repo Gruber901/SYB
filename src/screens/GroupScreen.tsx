@@ -12,10 +12,12 @@ import type {
   Sides,
   TeamView,
 } from '../session/groupSession';
+import { AccountScreen } from './AccountScreen';
 import { AddPlayerScreen } from './AddPlayerScreen';
 import { AttendanceScreen } from './AttendanceScreen';
 import { BracketScreen } from './BracketScreen';
 import { BracketsScreen } from './BracketsScreen';
+import { ChangePasswordScreen } from './ChangePasswordScreen';
 import { CreateGroupScreen } from './CreateGroupScreen';
 import { FullBracketScreen } from './FullBracketScreen';
 import { GamesScreen } from './GamesScreen';
@@ -45,11 +47,11 @@ type GroupScreenProps = {
   session: GroupSession;
   group: GroupView;
   groups: GroupSummary[];
-  /**
-   * The page to start on: the group's after choosing it in Groups, or the one for adding
-   * the app to the home screen, which loads the app again.
-   */
-  start: 'play' | 'group' | 'home-screen';
+  /** This person's own. */
+  email: string;
+  hasUnsharedChanges: boolean;
+  /** Whether to start on the group's page, as after choosing it in Groups. */
+  startsOnGroupPage: boolean;
   /** Opens another group on its page. */
   onOpenGroup: (groupId: string) => void;
 };
@@ -62,6 +64,8 @@ type Place =
         | 'add-player'
         | 'invite'
         | 'create-group'
+        | 'account'
+        | 'change-password'
         | 'group-settings'
         | 'home-screen'
         | 'attendance'
@@ -85,13 +89,12 @@ type Place =
 
 /** Moves between the pages of an open group. */
 export function GroupScreen(props: GroupScreenProps) {
-  const { session, group, groups, start, onOpenGroup } = props;
+  const { session, group, groups, email, hasUnsharedChanges } = props;
+  const { startsOnGroupPage, onOpenGroup } = props;
   /** The open page last, after the ones Back leads through. The first is a tab's. */
-  const [path, setPath] = useState<Place[]>(() => {
-    if (start === 'play') return [{ name: 'play' }];
-    const group: Place[] = [{ name: 'groups' }, { name: 'group' }];
-    return start === 'group' ? group : [...group, { name: 'home-screen' }];
-  });
+  const [path, setPath] = useState<Place[]>(
+    startsOnGroupPage ? [{ name: 'groups' }, { name: 'group' }] : [{ name: 'play' }],
+  );
   // Kept here, so that coming back from a player shows the same leaderboard.
   const [period, setPeriod] = useState<Period>('all');
 
@@ -140,6 +143,8 @@ export function GroupScreen(props: GroupScreenProps) {
         return group.name;
       case 'groups':
         return 'Groups';
+      case 'account':
+        return 'Account';
       case 'pick-teams':
         return 'Which teams played?';
       case 'bracket':
@@ -460,14 +465,29 @@ export function GroupScreen(props: GroupScreenProps) {
             groups={groups}
             onOpen={(id) => (id === group.id ? open({ name: 'group' }) : onOpenGroup(id))}
             onCreate={() => open({ name: 'create-group' })}
+            onOpenAccount={() => open({ name: 'account' })}
           />
         );
 
       case 'create-group':
         return <CreateGroupScreen session={session} back={back} />;
 
+      case 'account':
+        return (
+          <AccountScreen
+            session={session}
+            email={email}
+            hasUnsharedChanges={hasUnsharedChanges}
+            onChangePassword={() => open({ name: 'change-password' })}
+            back={back}
+          />
+        );
+
+      case 'change-password':
+        return <ChangePasswordScreen session={session} email={email} back={back} />;
+
       case 'home-screen':
-        return <HomeScreenScreen session={session} back={back} />;
+        return <HomeScreenScreen back={back} />;
 
       case 'group-settings':
         return (

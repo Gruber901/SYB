@@ -1,11 +1,11 @@
-import type { GroupData, GuestRecord, Storage, StoredRecord } from './storage';
+import type { Account, GroupData, GuestRecord, Storage, StoredRecord } from './storage';
 
 type Records = Map<string, StoredRecord>;
 
 /** One person's phone, which can lose its signal. */
 export type InMemoryPhone = Storage & {
   loseSignal(): void;
-  /** Sends the changes made without signal, in order. */
+  /** Sends the changes that whoever is signed in made without signal, in order. */
   regainSignal(): void;
 };
 
@@ -13,8 +13,27 @@ export type InMemoryPhone = Storage & {
 export function createInMemoryDatabase() {
   const records: Records = new Map();
   const watchers = new Set<() => void>();
-  /** Whose key each one is. */
-  const keys = new Map<string, string>();
+  const accounts = new Map<string, Account & { password: string }>();
+  let nextAccount = 1;
+  /** The address of each confirmation email sent. */
+  const confirmationEmails: string[] = [];
+  /** The address of each password reset email sent. */
+  const passwordResetEmails: string[] = [];
+
+  /** Follows the link in a confirmation email, as if in another browser. */
+  function confirmEmail(email: string) {
+    const account = accounts.get(email);
+    if (!account) throw new Error(`There is no account for ${email}`);
+    accounts.set(email, { ...account, isConfirmed: true });
+    reportToAll();
+  }
+
+  /** Follows the link in a password reset email, and chooses a new password. */
+  function resetPassword(email: string, password: string) {
+    const account = accounts.get(email);
+    if (!account) throw new Error(`There is no account for ${email}`);
+    accounts.set(email, { ...account, password });
+  }
 
   function watch(report: () => void) {
     watchers.add(report);
@@ -98,15 +117,38 @@ export function createInMemoryDatabase() {
     for (const record of changed) records.set(keyOfRecord(record), record);
   }
 
-  function connect(userId: string): InMemoryPhone {
-    let isSignedIn = false;
+  /** With an ID, that person is signed in already. Without one, nobody is. */
+  function connect(userId?: string): InMemoryPhone {
+    let signedInEmail: string | undefined;
+    if (userId !== undefined) {
+      signedInEmail = `${userId}@example.com`;
+      accounts.set(signedInEmail, {
+        id: userId,
+        email: signedInEmail,
+        password: 'password',
+        isConfirmed: true,
+      });
+    }
+    const signedIn = () => accounts.get(signedInEmail ?? '');
+    const checkSignal = () => {
+      if (copy) throw accountError('network-request-failed');
+    };
     /** What this phone shows while it has no signal. */
     let copy: Records | undefined;
-    /** Changes made without signal. */
-    let unsent: (() => void)[] = [];
+    /** Changes made without signal, with the ID of whoever made each. */
+    let unsent: { userId?: string; send: () => void }[] = [];
+    const isOwn = ({ userId }: { userId?: string }) => userId === signedIn()?.id;
+
+    /** Sends the changes of whoever is signed in. Other people's wait for them. */
+    function sendOwn() {
+      const sending = unsent.filter(isOwn);
+      unsent = unsent.filter((change) => !isOwn(change));
+      sending.forEach(({ send }) => send());
+    }
+
     const visible = () => copy ?? records;
     const isMember = ({ members }: GroupData) =>
-      members.some((member) => member.id === userId && !member.deleted);
+      members.some((member) => member.id === signedIn()?.id && !member.deleted);
 
     /** Resolves once the database has made the change, like Firestore's writes. */
     async function save(change: (records: Records) => void) {
@@ -117,14 +159,15 @@ export function createInMemoryDatabase() {
       }
       change(copy);
       const sent = new Promise<void>((resolve, reject) => {
-        unsent.push(() => {
+        const send = () => {
           try {
             change(records);
             resolve();
           } catch (error) {
             reject(error);
           }
-        });
+        };
+        unsent.push({ userId: signedIn()?.id, send });
       });
       reportToAll();
       await sent;
@@ -147,37 +190,69 @@ export function createInMemoryDatabase() {
       },
       regainSignal() {
         copy = undefined;
-        const sending = unsent;
-        unsent = [];
-        sending.forEach((send) => send());
+        sendOwn();
         reportToAll();
       },
-      async signIn() {
-        isSignedIn = true;
-        return userId;
+      watchAccount(onData) {
+        let reported: string | undefined;
+        return watch(() => {
+          const account = signedIn();
+          const current = `${account?.email} ${account?.isConfirmed}`;
+          if (current === reported) return;
+          reported = current;
+          onData(
+            account && {
+              id: account.id,
+              email: account.email,
+              isConfirmed: account.isConfirmed,
+            },
+          );
+        });
       },
-      async isSignedIn() {
-        return isSignedIn;
+      async createAccount(email, password) {
+        checkSignal();
+        if (accounts.has(email)) throw accountError('email-already-in-use');
+        accounts.set(email, {
+          id: `account-${nextAccount++}`,
+          email,
+          password,
+          isConfirmed: false,
+        });
+        signedInEmail = email;
+        reportToAll();
       },
-      async signInWithKey(key) {
-        const owner = keys.get(key);
-        if (!owner) {
-          throw Object.assign(new Error('Wrong key'), { code: 'auth/invalid-credential' });
+      async signIn(email, password) {
+        checkSignal();
+        if (accounts.get(email)?.password !== password) {
+          throw accountError('invalid-credential');
         }
-        userId = owner;
-        isSignedIn = true;
-        return userId;
+        signedInEmail = email;
+        sendOwn();
+        reportToAll();
       },
-      async createKey() {
-        const key = [...keys].find(([, owner]) => owner === userId)?.[0] ?? `${userId}-key`;
-        keys.set(key, userId);
-        return key;
+      async sendPasswordReset(email) {
+        checkSignal();
+        if (accounts.has(email)) passwordResetEmails.push(email);
       },
-      async resetKey() {
-        const [old] = [...keys].find(([, owner]) => owner === userId)!;
-        keys.delete(old);
-        keys.set(`${old}-new`, userId);
-        return `${old}-new`;
+      async sendConfirmation() {
+        checkSignal();
+        confirmationEmails.push(signedIn()!.email);
+      },
+      async discardAccount() {
+        checkSignal();
+        accounts.delete(signedIn()!.email);
+        signedInEmail = undefined;
+        reportToAll();
+      },
+      async changePassword(current, next) {
+        checkSignal();
+        const account = signedIn()!;
+        if (account.password !== current) throw accountError('invalid-credential');
+        accounts.set(account.email, { ...account, password: next });
+      },
+      async signOut() {
+        signedInEmail = undefined;
+        reportToAll();
       },
       write,
       async writeNow(changed) {
@@ -200,7 +275,7 @@ export function createInMemoryDatabase() {
       // Changes are reported as they are made.
       async changesShown() {},
       watchUnshared(onData) {
-        return watch(() => onData(unsent.length > 0));
+        return watch(() => onData(unsent.some(isOwn)));
       },
       watchMemberships(memberId, onData) {
         return watch(() =>
@@ -223,12 +298,23 @@ export function createInMemoryDatabase() {
     };
   }
 
-  return { connect };
+  return {
+    connect,
+    confirmEmail,
+    confirmationEmails,
+    resetPassword,
+    passwordResetEmails,
+  };
 }
 
 /** An error that satisfies `isRefusal`. */
 function refusal(message: string) {
   return Object.assign(new Error(message), { code: 'permission-denied' });
+}
+
+/** An error that `accountProblemOf` explains. */
+function accountError(code: string) {
+  return Object.assign(new Error(code), { code: `auth/${code}` });
 }
 
 function keyOfRecord(record: StoredRecord) {

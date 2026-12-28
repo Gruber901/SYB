@@ -2,8 +2,11 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Only an account whose email is confirmed counts, so not an anonymous one.
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email_verified == true;
     }
 
     function groupPath(groupId) {

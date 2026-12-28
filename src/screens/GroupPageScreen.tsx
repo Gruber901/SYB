@@ -21,8 +21,6 @@ type GroupPageScreenProps = {
 export function GroupPageScreen(props: GroupPageScreenProps) {
   const { group, onOpenPlayer, onAddPlayer, onInvite } = props;
   const { onOpenSettings, onAddToHomeScreen, back } = props;
-  // An iPhone's home screen app shows the key there.
-  const canAdd = phone === 'iphone' || (phone === 'android' && !isHomeScreenApp);
   const row = (player: PlayerView) => (
     <ListRow
       key={player.id}
@@ -45,7 +43,7 @@ export function GroupPageScreen(props: GroupPageScreenProps) {
           </View>
         )}
         {/* At the end, away from what is used every day. */}
-        {canAdd && (
+        {phone && !isHomeScreenApp && (
           <Button label="Add to home screen" look="plain" onPress={onAddToHomeScreen} />
         )}
         <Button label="Group settings" look="plain" onPress={onOpenSettings} />
