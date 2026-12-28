@@ -82,6 +82,12 @@ function connectNewPhone() {
 async function connectPhone() {
   const phone = connectNewPhone();
   const email = newEmail();
+  await createConfirmedAccount(email);
+  await phone.storage.signIn(email, PASSWORD);
+  return phone;
+}
+
+async function createConfirmedAccount(email: string) {
   // As the emulator's owner, since confirming it by email takes a few seconds.
   const response = await fetch(
     `${AUTH_URL}/identitytoolkit.googleapis.com/v1/projects/sybowl-650fe/accounts`,
@@ -92,8 +98,6 @@ async function connectPhone() {
     },
   );
   if (!response.ok) throw new Error(await response.text());
-  await phone.storage.signIn(email, PASSWORD);
-  return phone;
 }
 
 /** The sign-in ID of the person signed in with this storage. */
@@ -1711,6 +1715,62 @@ test.concurrent('a forgotten password is replaced from an emailed link', async (
   expect(await session.signIn(email, PASSWORD)).toBe('wrong-email-or-password');
   expect(await session.signIn(email, 'a new password')).toBeUndefined();
   expect((await until(session, 'group')).group.id).toBe(groupId);
+});
+
+test.concurrent('changing the password needs the current one', async () => {
+  const { storage, auth } = await connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const email = auth.currentUser!.email!;
+  const session = openSession(storage);
+  await until(session, 'group');
+
+  expect(await session.changePassword('not the password', 'a new password')).toBe(
+    'wrong-password',
+  );
+  expect(await session.changePassword(PASSWORD, 'a new password')).toBeUndefined();
+  // The person is still signed in, and the database still accepts their changes.
+  await session.renameGroup('Saturday Football');
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  await session.signOut();
+  await until(session, 'signed-out');
+  expect(await session.signIn(email, PASSWORD)).toBe('wrong-email-or-password');
+  expect(await session.signIn(email, 'a new password')).toBeUndefined();
+  expect((await until(session, 'group')).group.id).toBe(groupId);
+});
+
+test.concurrent('changes unshared when signing out are shared after signing in again', async () => {
+  const { storage, auth, firestore } = await connectPhone();
+  const { id: groupId } = await createGroup(storage);
+  const email = auth.currentUser!.email!;
+  const { session: friend } = await connectMember(storage, groupId);
+  const session = openSession(storage);
+  await untilGroup(session, ({ group }) => group.players.length === 2);
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  await disableNetwork(firestore);
+  await session.addPlayer('Jo');
+  await untilGroup(session, ({ hasUnsharedChanges }) => hasUnsharedChanges);
+
+  await session.signOut();
+  await until(session, 'signed-out');
+  await enableNetwork(firestore);
+
+  // Someone else who signs in here sees only their own groups, and sends nothing of Sam's.
+  const otherEmail = newEmail();
+  await createConfirmedAccount(otherEmail);
+  await session.signIn(otherEmail, PASSWORD);
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Pat' });
+  const other = await until(session, 'group');
+  expect(other.groups).toMatchObject([{ name: 'Basketball' }]);
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(groupIn(friend).players).toHaveLength(2);
+  await session.signOut();
+  await until(session, 'signed-out');
+
+  await session.signIn(email, PASSWORD);
+  await untilGroup(friend, ({ group }) => group.players.some(({ name }) => name === 'Jo'));
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
 });
 
 test.concurrent('resetting a password does not reveal whether an email has an account', async () => {

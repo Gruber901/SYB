@@ -215,6 +215,8 @@ export type Account = {
 /** Why something about an account didn't work, when the person can do something about it. */
 export type AccountProblem =
   | 'wrong-email-or-password'
+  /** What the session reports instead of the one before, to someone who is signed in. */
+  | 'wrong-password'
   | 'email-in-use'
   | 'invalid-email'
   | 'no-connection'
@@ -264,6 +266,14 @@ export interface Storage {
    * nothing if the email turns out to be confirmed, which `watchAccount` then reports.
    */
   discardAccount(): Promise<void>;
+  /** Replaces the signed-in person's password. Fails if `current` isn't the one they have. */
+  changePassword(current: string, next: string): Promise<void>;
+
+  /**
+   * Signs out, with or without signal. Changes still waiting to reach the database are
+   * kept on this phone, and sent once the same person signs in here again.
+   */
+  signOut(): Promise<void>;
 
   /**
    * Saves the records together: either all of them are saved or none are.

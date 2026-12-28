@@ -75,6 +75,8 @@ export default function App() {
             session={session}
             group={state.group}
             groups={state.groups}
+            email={state.email}
+            hasUnsharedChanges={state.hasUnsharedChanges}
             startsOnGroupPage={state.group.id === chosenGroupId}
             onOpenGroup={(groupId) => {
               setChosenGroupId(groupId);

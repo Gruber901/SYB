@@ -12,10 +12,12 @@ import type {
   Sides,
   TeamView,
 } from '../session/groupSession';
+import { AccountScreen } from './AccountScreen';
 import { AddPlayerScreen } from './AddPlayerScreen';
 import { AttendanceScreen } from './AttendanceScreen';
 import { BracketScreen } from './BracketScreen';
 import { BracketsScreen } from './BracketsScreen';
+import { ChangePasswordScreen } from './ChangePasswordScreen';
 import { CreateGroupScreen } from './CreateGroupScreen';
 import { FullBracketScreen } from './FullBracketScreen';
 import { GamesScreen } from './GamesScreen';
@@ -45,6 +47,9 @@ type GroupScreenProps = {
   session: GroupSession;
   group: GroupView;
   groups: GroupSummary[];
+  /** This person's own. */
+  email: string;
+  hasUnsharedChanges: boolean;
   /** Whether to start on the group's page, as after choosing it in Groups. */
   startsOnGroupPage: boolean;
   /** Opens another group on its page. */
@@ -59,6 +64,8 @@ type Place =
         | 'add-player'
         | 'invite'
         | 'create-group'
+        | 'account'
+        | 'change-password'
         | 'group-settings'
         | 'home-screen'
         | 'attendance'
@@ -82,7 +89,8 @@ type Place =
 
 /** Moves between the pages of an open group. */
 export function GroupScreen(props: GroupScreenProps) {
-  const { session, group, groups, startsOnGroupPage, onOpenGroup } = props;
+  const { session, group, groups, email, hasUnsharedChanges } = props;
+  const { startsOnGroupPage, onOpenGroup } = props;
   /** The open page last, after the ones Back leads through. The first is a tab's. */
   const [path, setPath] = useState<Place[]>(
     startsOnGroupPage ? [{ name: 'groups' }, { name: 'group' }] : [{ name: 'play' }],
@@ -135,6 +143,8 @@ export function GroupScreen(props: GroupScreenProps) {
         return group.name;
       case 'groups':
         return 'Groups';
+      case 'account':
+        return 'Account';
       case 'pick-teams':
         return 'Which teams played?';
       case 'bracket':
@@ -455,11 +465,26 @@ export function GroupScreen(props: GroupScreenProps) {
             groups={groups}
             onOpen={(id) => (id === group.id ? open({ name: 'group' }) : onOpenGroup(id))}
             onCreate={() => open({ name: 'create-group' })}
+            onOpenAccount={() => open({ name: 'account' })}
           />
         );
 
       case 'create-group':
         return <CreateGroupScreen session={session} back={back} />;
+
+      case 'account':
+        return (
+          <AccountScreen
+            session={session}
+            email={email}
+            hasUnsharedChanges={hasUnsharedChanges}
+            onChangePassword={() => open({ name: 'change-password' })}
+            back={back}
+          />
+        );
+
+      case 'change-password':
+        return <ChangePasswordScreen session={session} email={email} back={back} />;
 
       case 'home-screen':
         return <HomeScreenScreen back={back} />;

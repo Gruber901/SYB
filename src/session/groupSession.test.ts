@@ -155,6 +155,7 @@ test('a created group opens with its creator as a player', async () => {
       canDelete: true,
     },
     groups: [{ id: expect.any(String), name: 'Sunday Football' }],
+    email: 'phone-1@example.com',
     hasUnsharedChanges: false,
     wasChangeRefused: false,
   });
@@ -4269,11 +4270,21 @@ function openNewBrowser(
 }
 
 /** Opens the app in a new browser and creates an account, without confirming its email. */
-async function createSamsAccount(database: Database) {
-  const session = openNewBrowser(database);
+async function createSamsAccount(database: Database, phone = database.connect()) {
+  const session = openNewBrowser(database, phone);
   await until(session, 'signed-out');
   expect(await session.createAccount(SAM.email, SAM.password)).toBeUndefined();
   await until(session, 'unconfirmed');
+  return session;
+}
+
+/** Opens the app in a new browser with Sam's account and group. */
+async function createSamsGroup(database: Database, phone = database.connect()) {
+  const session = await createSamsAccount(database, phone);
+  database.confirmEmail(SAM.email);
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await untilOpen(session, 'Sunday Football');
   return session;
 }
 
@@ -4515,4 +4526,74 @@ test('an invite can be left before signing in', async () => {
   expect(session.getState()).toEqual({ status: 'signed-out', isOpeningInvite: false });
   await session.signIn(SAM.email, SAM.password);
   await until(session, 'no-group');
+});
+
+test('after signing out, someone else signs in and sees only their own groups', async () => {
+  const database = createInMemoryDatabase();
+  const session = await createSamsGroup(database);
+  expect(groupStateOf(session).email).toBe(SAM.email);
+
+  await session.signOut();
+  expect(await until(session, 'signed-out')).toEqual({
+    status: 'signed-out',
+    isOpeningInvite: false,
+  });
+
+  await session.createAccount('alex@example.com', 'another password');
+  database.confirmEmail('alex@example.com');
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  const { groups, email } = await untilOpen(session, 'Basketball');
+  expect(namesOf(groups)).toEqual(['Basketball']);
+  expect(email).toBe('alex@example.com');
+});
+
+test('changes unshared when signing out are shared once the same person signs in again', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect();
+  const session = await createSamsGroup(database, phone);
+  const friend = await joinOpenGroup(database, session, 'phone-2');
+  phone.loseSignal();
+  await session.addPlayer('Jo');
+  expect(groupStateOf(session).hasUnsharedChanges).toBe(true);
+
+  await session.signOut();
+  await until(session, 'signed-out');
+  phone.regainSignal();
+
+  // Someone else who signs in here doesn't send them, or hear of them.
+  await session.createAccount('pat@example.com', 'another password');
+  database.confirmEmail('pat@example.com');
+  await until(session, 'no-group');
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Pat' });
+  expect((await untilOpen(session, 'Basketball')).hasUnsharedChanges).toBe(false);
+  expect(namesOf(groupIn(friend).players)).toEqual(['Alex', 'Sam']);
+  await session.signOut();
+  await until(session, 'signed-out');
+
+  await session.signIn(SAM.email, SAM.password);
+  await until(session, 'group', ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+  expect(namesOf(groupIn(friend).players)).toEqual(['Alex', 'Jo', 'Sam']);
+});
+
+test('changing the password needs the current one, and keeps the person signed in', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect();
+  const session = await createSamsGroup(database, phone);
+
+  expect(await session.changePassword('not the password', 'a new password')).toBe(
+    'wrong-password',
+  );
+  await expect(session.changePassword(SAM.password, '1234567')).rejects.toThrow();
+  phone.loseSignal();
+  expect(await session.changePassword(SAM.password, 'a new password')).toBe('no-connection');
+  phone.regainSignal();
+  expect(await session.changePassword(SAM.password, 'a new password')).toBeUndefined();
+  expect(session.getState().status).toBe('group');
+
+  await session.signOut();
+  await until(session, 'signed-out');
+  expect(await session.signIn(SAM.email, SAM.password)).toBe('wrong-email-or-password');
+  expect(await session.signIn(SAM.email, 'a new password')).toBeUndefined();
+  await untilOpen(session, 'Sunday Football');
 });

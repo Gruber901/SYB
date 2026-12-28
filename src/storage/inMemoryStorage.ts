@@ -5,7 +5,7 @@ type Records = Map<string, StoredRecord>;
 /** One person's phone, which can lose its signal. */
 export type InMemoryPhone = Storage & {
   loseSignal(): void;
-  /** Sends the changes made without signal, in order. */
+  /** Sends the changes that whoever is signed in made without signal, in order. */
   regainSignal(): void;
 };
 
@@ -135,8 +135,17 @@ export function createInMemoryDatabase() {
     };
     /** What this phone shows while it has no signal. */
     let copy: Records | undefined;
-    /** Changes made without signal. */
-    let unsent: (() => void)[] = [];
+    /** Changes made without signal, with the ID of whoever made each. */
+    let unsent: { userId?: string; send: () => void }[] = [];
+    const isOwn = ({ userId }: { userId?: string }) => userId === signedIn()?.id;
+
+    /** Sends the changes of whoever is signed in. Other people's wait for them. */
+    function sendOwn() {
+      const sending = unsent.filter(isOwn);
+      unsent = unsent.filter((change) => !isOwn(change));
+      sending.forEach(({ send }) => send());
+    }
+
     const visible = () => copy ?? records;
     const isMember = ({ members }: GroupData) =>
       members.some((member) => member.id === signedIn()?.id && !member.deleted);
@@ -150,14 +159,15 @@ export function createInMemoryDatabase() {
       }
       change(copy);
       const sent = new Promise<void>((resolve, reject) => {
-        unsent.push(() => {
+        const send = () => {
           try {
             change(records);
             resolve();
           } catch (error) {
             reject(error);
           }
-        });
+        };
+        unsent.push({ userId: signedIn()?.id, send });
       });
       reportToAll();
       await sent;
@@ -180,9 +190,7 @@ export function createInMemoryDatabase() {
       },
       regainSignal() {
         copy = undefined;
-        const sending = unsent;
-        unsent = [];
-        sending.forEach((send) => send());
+        sendOwn();
         reportToAll();
       },
       watchAccount(onData) {
@@ -219,6 +227,7 @@ export function createInMemoryDatabase() {
           throw accountError('invalid-credential');
         }
         signedInEmail = email;
+        sendOwn();
         reportToAll();
       },
       async sendPasswordReset(email) {
@@ -232,6 +241,16 @@ export function createInMemoryDatabase() {
       async discardAccount() {
         checkSignal();
         accounts.delete(signedIn()!.email);
+        signedInEmail = undefined;
+        reportToAll();
+      },
+      async changePassword(current, next) {
+        checkSignal();
+        const account = signedIn()!;
+        if (account.password !== current) throw accountError('invalid-credential');
+        accounts.set(account.email, { ...account, password: next });
+      },
+      async signOut() {
         signedInEmail = undefined;
         reportToAll();
       },
@@ -256,7 +275,7 @@ export function createInMemoryDatabase() {
       // Changes are reported as they are made.
       async changesShown() {},
       watchUnshared(onData) {
-        return watch(() => onData(unsent.length > 0));
+        return watch(() => onData(unsent.some(isOwn)));
       },
       watchMemberships(memberId, onData) {
         return watch(() =>

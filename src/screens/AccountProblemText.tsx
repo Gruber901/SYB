@@ -8,6 +8,7 @@ import type { AccountAction } from './useAccountAction';
 const DESCRIPTIONS: Record<AccountProblem, string> = {
   'wrong-email-or-password':
     'That email and password don’t match an account. Check both and try again.',
+  'wrong-password': 'That isn’t your current password. Check it and try again.',
   'email-in-use': 'That email already has an account. Sign in with it instead.',
   'invalid-email': 'That isn’t an email address. Check it and try again.',
   'no-connection': 'This needs a connection. Connect to the internet, then try again.',

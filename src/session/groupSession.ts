@@ -57,6 +57,7 @@ import {
 import { shuffle } from '../rules/shuffle';
 import { canSplit, MIN_TEAMS, splitIntoTeams } from '../rules/splitIntoTeams';
 import {
+  type Account,
   type AccountProblem,
   accountProblemOf,
   type BracketRecord,
@@ -431,6 +432,8 @@ export type SessionState =
       group: GroupView;
       /** Every group this person belongs to, by name. */
       groups: GroupSummary[];
+      /** This person's own, which other members never see. */
+      email: string;
       /** Whether changes made on this phone are still waiting to be shared. */
       hasUnsharedChanges: boolean;
       /**
@@ -462,6 +465,18 @@ export type GroupSession = {
   sendConfirmation(): Promise<AccountProblem | undefined>;
   /** Gives up an account whose email isn't confirmed, to use a different one. */
   discardAccount(): Promise<AccountProblem | undefined>;
+
+  /**
+   * Replaces the password of whoever is signed in. Refused for a new one under
+   * `MIN_PASSWORD_LENGTH`.
+   */
+  changePassword(current: string, next: string): Promise<AccountProblem | undefined>;
+
+  /**
+   * Signs out, with or without signal. Changes that weren't shared yet are kept, and
+   * shared once the same person signs in here again.
+   */
+  signOut(): Promise<void>;
 
   /** Creates a group and opens it. Fails without signal, and is not done later. */
   createGroup(names: { groupName: string; playerName: string }): Promise<void>;
@@ -729,6 +744,12 @@ export function createGroupSession({
       const problem = accountProblemOf(error);
       if (!problem) throw error;
       return problem;
+    }
+  }
+
+  function requireLongEnough(password: string) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`A password needs ${MIN_PASSWORD_LENGTH} characters`);
     }
   }
 
@@ -1069,7 +1090,7 @@ export function createGroupSession({
   }
 
   /** Follows the groups of the person who is signed in, until the returned function is called. */
-  function followGroups(userId: string): Unsubscribe {
+  function followGroups({ id: userId, email }: Account): Unsubscribe {
     let stopped = false;
     let failed = false;
     /** The groups this person can use, once loaded. */
@@ -1255,6 +1276,7 @@ export function createGroupSession({
           status: 'group',
           group: viewGroup(openGroupData, userId, siteUrl),
           groups: listGroups(),
+          email,
           hasUnsharedChanges,
           wasChangeRefused: refusedInGroupId === openGroupData.group.id,
         });
@@ -1292,6 +1314,8 @@ export function createGroupSession({
         stopFollowing = () => {};
         if (!account) {
           isEmailUnsent = false;
+          hasUnsharedChanges = false;
+          refusedInGroupId = undefined;
           refresh = () => setState({ status: 'signed-out', isOpeningInvite: !!invitation });
           refresh();
           stopFollowing = () => {
@@ -1300,7 +1324,7 @@ export function createGroupSession({
         } else if (!account.isConfirmed) {
           setState({ status: 'unconfirmed', email: account.email, isEmailUnsent });
         } else {
-          stopFollowing = followGroups(account.id);
+          stopFollowing = followGroups(account);
         }
       });
       return () => {
@@ -1319,9 +1343,7 @@ export function createGroupSession({
     },
 
     async createAccount(email, password) {
-      if (password.length < MIN_PASSWORD_LENGTH) {
-        throw new Error(`A password needs ${MIN_PASSWORD_LENGTH} characters`);
-      }
+      requireLongEnough(password);
       const problem = await runForProblem(() => storage.createAccount(email.trim(), password));
       // The account is there even if this fails, so the state says so instead.
       if (!problem) await sendConfirmation().catch(console.error);
@@ -1336,6 +1358,15 @@ export function createGroupSession({
     sendConfirmation: () => runForProblem(sendConfirmation),
 
     discardAccount: () => runForProblem(() => storage.discardAccount()),
+
+    async changePassword(current, next) {
+      requireLongEnough(next);
+      const problem = await runForProblem(() => storage.changePassword(current, next));
+      // Nobody typed an email here.
+      return problem === 'wrong-email-or-password' ? 'wrong-password' : problem;
+    },
+
+    signOut: () => storage.signOut(),
 
     async createGroup({ groupName, playerName }) {
       const name = cleanName(groupName);

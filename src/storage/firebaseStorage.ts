@@ -2,11 +2,14 @@ import {
   type Auth,
   createUserWithEmailAndPassword,
   deleteUser,
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   type User,
 } from 'firebase/auth';
 import {
@@ -254,6 +257,18 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
         await signOut(auth);
       }
     },
+
+    async changePassword(current, next) {
+      const user = requireUser();
+      // This checks the current password, and Firebase changes one only just after it.
+      await reauthenticateWithCredential(
+        user,
+        EmailAuthProvider.credential(user.email!, current),
+      );
+      await updatePassword(user, next);
+    },
+
+    signOut: () => signOut(auth),
 
     async write(records) {
       const batch = writeBatch(firestore);
