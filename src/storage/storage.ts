@@ -212,13 +212,6 @@ export function isOutOfReach(error: unknown): boolean {
   return hasCode(error, 'auth/network-request-failed');
 }
 
-/** Whether a key is incomplete, or was reset. */
-export function isKeyRefusal(error: unknown): boolean {
-  return ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].some(
-    (code) => hasCode(error, code),
-  );
-}
-
 /**
  * Everything the group session needs from the shared database. Errors for what
  * the access rules don't allow satisfy `isRefusal`.
@@ -230,24 +223,6 @@ export interface Storage {
    * `isOutOfReach` without signal. Someone who signed in before needs no signal.
    */
   signIn(): Promise<string>;
-
-  /** Whether someone signed in on this device before. */
-  isSignedIn(): Promise<boolean>;
-
-  /**
-   * Signs in as the person the key belongs to, in place of anyone signed in now, and
-   * returns their sign-in ID. The error satisfies `isKeyRefusal` for a wrong key.
-   */
-  signInWithKey(key: string): Promise<string>;
-
-  /**
-   * Returns a key that signs in as this person elsewhere, and makes it the first time.
-   * Used only after `signIn`, like `resetKey`.
-   */
-  createKey(): Promise<string>;
-
-  /** Replaces the key, and signs out everywhere but here. Returns the new one. */
-  resetKey(): Promise<string>;
 
   /**
    * Saves the records together: either all of them are saved or none are.

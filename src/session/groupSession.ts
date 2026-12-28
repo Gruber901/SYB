@@ -66,7 +66,6 @@ import {
   type GroupRecord,
   type InvitedGroupData,
   type InviteRecord,
-  isKeyRefusal,
   isOutOfReach,
   isRefusal,
   isSignInLimit,
@@ -416,8 +415,6 @@ export type SessionState =
     }
   /** The open invite link is incomplete or no longer works. */
   | { status: 'invite-refused' }
-  /** The key that was opened is incomplete or was reset. */
-  | { status: 'key-refused' }
   | {
       status: 'group';
       group: GroupView;
@@ -458,18 +455,6 @@ export type GroupSession = {
   joinAs(playerId: string): Promise<void>;
   /** Leaves the open invite link without joining. */
   dismissInvite(): void;
-
-  /**
-   * Signs in as the person the key belongs to, with all their groups. Ignored if this
-   * person already has a group.
-   */
-  openKey(key: string): void;
-  /** Goes on without the key that was refused. */
-  dismissKey(): void;
-  /** Returns this person's key, which signs in as them elsewhere. Needs signal once. */
-  createKey(): Promise<string>;
-  /** Replaces the key and signs out this person's other copies. Returns the new one. */
-  resetKey(): Promise<string>;
 
   /** Stops saying that a change was refused. */
   dismissRefusedChange(): void;
@@ -691,15 +676,11 @@ export function createGroupSession({
   /** This person's sign-in ID, once they are signed in. */
   let signedInUserId: string | undefined;
   let invitation: Invitation | undefined;
-  /** A key that hasn't been used yet. */
-  let openedKey: string | undefined;
   let hasUnsharedChanges = false;
   /** The group in which a change was last refused. */
   let refusedInGroupId: string | undefined;
   /** Works out the state again. Set while the session is running. */
   let refresh: (() => void) | undefined;
-  /** Stops what is being watched. Set while the session is running. */
-  let stopRunning: Unsubscribe | undefined;
 
   function setState(next: SessionState) {
     state = next;
@@ -1030,257 +1011,226 @@ export function createGroupSession({
     refresh?.();
   }
 
-  /** Signs in, with the opened key if `usesKey`, and keeps the state up to date. */
-  function run(usesKey = false) {
-    let stopped = false;
-    let failed = false;
-    /** The groups this person can use, once loaded. */
-    let memberships: MemberRecord[] | undefined;
-    /** Groups that refused this person, until their membership is reported as removed. */
-    const refusedGroupIds = new Set<string>();
-    /** The group record of each membership, once loaded. */
-    const groupRecords = new Map<string, GroupRecord>();
-    const groupRecordStops = new Map<string, Unsubscribe>();
-    let openGroupId: string | undefined;
-    let stopMemberships: Unsubscribe = () => {};
-    let stopUnshared: Unsubscribe = () => {};
-    let stopOpenGroup: Unsubscribe = () => {};
-
-    const fail = (error: unknown) => {
-      if (stopped) return;
-      console.error(error);
-      failed = true;
-      if (isKeyRefusal(error)) {
-        setState({ status: 'key-refused' });
-      } else if (isOutOfReach(error)) {
-        setState({ status: 'needs-connection', isOpeningInvite: !!invitation });
-      } else {
-        setState({ status: isSignInLimit(error) ? 'sign-in-limited' : 'failed' });
-      }
-    };
-
-    function setMemberships(records: MemberRecord[]) {
-      const current = records.filter((record) => !record.deleted);
-      for (const groupId of refusedGroupIds) {
-        if (!current.some((member) => member.groupId === groupId)) {
-          refusedGroupIds.delete(groupId);
-        }
-      }
-      applyMemberships(current);
-    }
-
-    function applyMemberships(records: MemberRecord[] | undefined) {
-      memberships = records?.filter(({ groupId }) => !refusedGroupIds.has(groupId));
-      watchGroupRecords();
-      refresh?.();
-    }
-
-    /**
-     * Someone whose access was removed may be refused the group before hearing
-     * that they are no longer a member. Their other groups must stay open.
-     */
-    const onGroupError = (groupId: string) => (error: unknown) => {
-      if (stopped) return;
-      if (!isRefusal(error)) return fail(error);
-      refusedGroupIds.add(groupId);
-      applyMemberships(memberships);
-    };
-
-    function watchGroupRecords() {
-      const groupIds = new Set(memberships?.map(({ groupId }) => groupId));
-      for (const [groupId, stop] of groupRecordStops) {
-        if (groupIds.has(groupId)) continue;
-        stop();
-        groupRecordStops.delete(groupId);
-        groupRecords.delete(groupId);
-        if (groupId === openGroupId) watchOpenGroup(undefined);
-      }
-      for (const groupId of groupIds) {
-        if (groupRecordStops.has(groupId)) continue;
-        groupRecordStops.set(
-          groupId,
-          storage.watchGroupRecord(
-            groupId,
-            (record) => {
-              groupRecords.set(groupId, record);
-              refresh?.();
-            },
-            onGroupError(groupId),
-          ),
-        );
-      }
-    }
-
-    /** The last group used, or else the one joined most recently. */
-    function pickGroup(): GroupRecord | 'loading' | undefined {
-      if (!memberships) return 'loading';
-      const last = groupRecords.get(lastGroup.read() ?? '');
-      if (last && !last.deleted) return last;
-      if (memberships.some(({ groupId }) => !groupRecords.has(groupId))) return 'loading';
-      return [...memberships]
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .map(({ groupId }) => groupRecords.get(groupId))
-        .find((record) => record && !record.deleted);
-    }
-
-    function listGroups(): GroupSummary[] {
-      return [...groupRecords.values()]
-        .filter((record) => !record.deleted)
-        .map(({ id, name }) => ({ id, name }))
-        .sort(byName);
-    }
-
-    function watchOpenGroup(groupId: string | undefined) {
-      if (groupId === openGroupId) return;
-      stopOpenGroup();
-      openGroupId = groupId;
-      openGroupData = undefined;
-      if (groupId === undefined) return;
-      stopOpenGroup = storage.watchGroup(
-        groupId,
-        (data) => {
-          openGroupData = settleMatchups(data);
-          groupRecords.set(groupId, data.group);
-          refresh?.();
-        },
-        onGroupError(groupId),
-      );
-    }
-
-    /** Shows the invite's code to the database, then watches what it lets this person see. */
-    async function enter(entered: Invitation, userId: string) {
-      const { groupId, code } = entered;
-      const onError = (error: unknown) => {
-        if (invitation !== entered) return;
-        if (!isRefusal(error)) return fail(error);
-        entered.isRefused = true;
-        refresh?.();
-      };
-      entered.stop = () => {};
-      try {
-        await storage.write([
-          { ...newRecord(userId, userId), kind: 'guest', groupId, code },
-        ]);
-        if (stopped || invitation !== entered) return;
-        entered.stop = storage.watchInvitedGroup(
-          groupId,
-          (data) => {
-            entered.data = data;
-            refresh?.();
-          },
-          onError,
-        );
-      } catch (error) {
-        onError(error);
-      }
-    }
-
-    /**
-     * Moves the open invite link along, and returns what to show for it.
-     * Returns nothing once there is no link or its group can simply open.
-     */
-    function followInvitation(userId: string): SessionState | undefined {
-      if (!invitation) return undefined;
-      const { groupId, data, isRefused, stop } = invitation;
-      if (isRefused || data?.group.deleted) return { status: 'invite-refused' };
-      if (!memberships) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
-      if (memberships.some((member) => member.groupId === groupId)) {
-        closeInvitation();
-        lastGroup.save(groupId);
-        return undefined;
-      }
-      if (!stop) enter(invitation, userId);
-      if (!data) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
-      return {
-        status: 'invited',
-        groupName: data.group.name,
-        players: listPlayers(data),
-      };
-    }
-
-    async function signIn(): Promise<string> {
-      const key = openedKey;
-      if (key === undefined || (!usesKey && (await storage.isSignedIn()))) {
-        return storage.signIn();
-      }
-      const userId = await storage.signInWithKey(key);
-      openedKey = undefined;
-      return userId;
-    }
-
-    async function watch() {
-      const userId = await signIn();
-      if (stopped) return;
-      signedInUserId = userId;
-      refresh = () => {
-        if (failed) return;
-        const invited = followInvitation(userId);
-        if (invited) {
-          setState(invited);
-          return;
-        }
-        const picked = pickGroup();
-        watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
-        if (picked === undefined) {
-          if (openedKey !== undefined) return switchToKey();
-          setState({ status: 'no-group' });
-        } else if (picked === 'loading' || !openGroupData) {
-          const loadingId = picked === 'loading' ? lastGroup.read() : picked.id;
-          setState({
-            status: 'loading',
-            isOpeningInvite: false,
-            otherGroups: listGroups().filter(({ id }) => id !== loadingId),
-          });
-        } else {
-          // Merging two people isn't possible.
-          openedKey = undefined;
-          setState({
-            status: 'group',
-            group: viewGroup(openGroupData, userId, siteUrl),
-            groups: listGroups(),
-            hasUnsharedChanges,
-            wasChangeRefused: refusedInGroupId === openGroupData.group.id,
-          });
-        }
-      };
-      stopUnshared = storage.watchUnshared((hasUnshared) => {
-        hasUnsharedChanges = hasUnshared;
-        refresh?.();
-      });
-      stopMemberships = storage.watchMemberships(userId, setMemberships, fail);
-    }
-    setState({ status: 'loading', isOpeningInvite: !!invitation, otherGroups: [] });
-    watch().catch(fail);
-
-    return () => {
-      stopped = true;
-      refresh = undefined;
-      openGroupData = undefined;
-      stopMemberships();
-      stopUnshared();
-      stopOpenGroup();
-      if (invitation) {
-        invitation.stop?.();
-        // So that starting again shows the code again.
-        invitation.stop = undefined;
-      }
-      groupRecordStops.forEach((stop) => stop());
-    };
-  }
-
-  /** Starts again as the person the opened key belongs to. */
-  function switchToKey() {
-    // Stopped first, since the database would refuse this person's watches after it.
-    stopRunning?.();
-    stopRunning = run(true);
-  }
-
   return {
     start() {
-      stopRunning = run();
+      let stopped = false;
+      let failed = false;
+      /** The groups this person can use, once loaded. */
+      let memberships: MemberRecord[] | undefined;
+      /** Groups that refused this person, until their membership is reported as removed. */
+      const refusedGroupIds = new Set<string>();
+      /** The group record of each membership, once loaded. */
+      const groupRecords = new Map<string, GroupRecord>();
+      const groupRecordStops = new Map<string, Unsubscribe>();
+      let openGroupId: string | undefined;
+      let stopMemberships: Unsubscribe = () => {};
+      let stopUnshared: Unsubscribe = () => {};
+      let stopOpenGroup: Unsubscribe = () => {};
+
+      const fail = (error: unknown) => {
+        if (stopped) return;
+        console.error(error);
+        failed = true;
+        if (isOutOfReach(error)) {
+          setState({ status: 'needs-connection', isOpeningInvite: !!invitation });
+        } else {
+          setState({ status: isSignInLimit(error) ? 'sign-in-limited' : 'failed' });
+        }
+      };
+
+      function setMemberships(records: MemberRecord[]) {
+        const current = records.filter((record) => !record.deleted);
+        for (const groupId of refusedGroupIds) {
+          if (!current.some((member) => member.groupId === groupId)) {
+            refusedGroupIds.delete(groupId);
+          }
+        }
+        applyMemberships(current);
+      }
+
+      function applyMemberships(records: MemberRecord[] | undefined) {
+        memberships = records?.filter(({ groupId }) => !refusedGroupIds.has(groupId));
+        watchGroupRecords();
+        refresh?.();
+      }
+
+      /**
+       * Someone whose access was removed may be refused the group before hearing
+       * that they are no longer a member. Their other groups must stay open.
+       */
+      const onGroupError = (groupId: string) => (error: unknown) => {
+        if (stopped) return;
+        if (!isRefusal(error)) return fail(error);
+        refusedGroupIds.add(groupId);
+        applyMemberships(memberships);
+      };
+
+      function watchGroupRecords() {
+        const groupIds = new Set(memberships?.map(({ groupId }) => groupId));
+        for (const [groupId, stop] of groupRecordStops) {
+          if (groupIds.has(groupId)) continue;
+          stop();
+          groupRecordStops.delete(groupId);
+          groupRecords.delete(groupId);
+          if (groupId === openGroupId) watchOpenGroup(undefined);
+        }
+        for (const groupId of groupIds) {
+          if (groupRecordStops.has(groupId)) continue;
+          groupRecordStops.set(
+            groupId,
+            storage.watchGroupRecord(
+              groupId,
+              (record) => {
+                groupRecords.set(groupId, record);
+                refresh?.();
+              },
+              onGroupError(groupId),
+            ),
+          );
+        }
+      }
+
+      /** The last group used, or else the one joined most recently. */
+      function pickGroup(): GroupRecord | 'loading' | undefined {
+        if (!memberships) return 'loading';
+        const last = groupRecords.get(lastGroup.read() ?? '');
+        if (last && !last.deleted) return last;
+        if (memberships.some(({ groupId }) => !groupRecords.has(groupId))) return 'loading';
+        return [...memberships]
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map(({ groupId }) => groupRecords.get(groupId))
+          .find((record) => record && !record.deleted);
+      }
+
+      function listGroups(): GroupSummary[] {
+        return [...groupRecords.values()]
+          .filter((record) => !record.deleted)
+          .map(({ id, name }) => ({ id, name }))
+          .sort(byName);
+      }
+
+      function watchOpenGroup(groupId: string | undefined) {
+        if (groupId === openGroupId) return;
+        stopOpenGroup();
+        openGroupId = groupId;
+        openGroupData = undefined;
+        if (groupId === undefined) return;
+        stopOpenGroup = storage.watchGroup(
+          groupId,
+          (data) => {
+            openGroupData = settleMatchups(data);
+            groupRecords.set(groupId, data.group);
+            refresh?.();
+          },
+          onGroupError(groupId),
+        );
+      }
+
+      /** Shows the invite's code to the database, then watches what it lets this person see. */
+      async function enter(entered: Invitation, userId: string) {
+        const { groupId, code } = entered;
+        const onError = (error: unknown) => {
+          if (invitation !== entered) return;
+          if (!isRefusal(error)) return fail(error);
+          entered.isRefused = true;
+          refresh?.();
+        };
+        entered.stop = () => {};
+        try {
+          await storage.write([
+            { ...newRecord(userId, userId), kind: 'guest', groupId, code },
+          ]);
+          if (stopped || invitation !== entered) return;
+          entered.stop = storage.watchInvitedGroup(
+            groupId,
+            (data) => {
+              entered.data = data;
+              refresh?.();
+            },
+            onError,
+          );
+        } catch (error) {
+          onError(error);
+        }
+      }
+
+      /**
+       * Moves the open invite link along, and returns what to show for it.
+       * Returns nothing once there is no link or its group can simply open.
+       */
+      function followInvitation(userId: string): SessionState | undefined {
+        if (!invitation) return undefined;
+        const { groupId, data, isRefused, stop } = invitation;
+        if (isRefused || data?.group.deleted) return { status: 'invite-refused' };
+        if (!memberships) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
+        if (memberships.some((member) => member.groupId === groupId)) {
+          closeInvitation();
+          lastGroup.save(groupId);
+          return undefined;
+        }
+        if (!stop) enter(invitation, userId);
+        if (!data) return { status: 'loading', isOpeningInvite: true, otherGroups: [] };
+        return {
+          status: 'invited',
+          groupName: data.group.name,
+          players: listPlayers(data),
+        };
+      }
+
+      async function run() {
+        const userId = await storage.signIn();
+        if (stopped) return;
+        signedInUserId = userId;
+        refresh = () => {
+          if (failed) return;
+          const invited = followInvitation(userId);
+          if (invited) {
+            setState(invited);
+            return;
+          }
+          const picked = pickGroup();
+          watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
+          if (picked === undefined) {
+            setState({ status: 'no-group' });
+          } else if (picked === 'loading' || !openGroupData) {
+            const loadingId = picked === 'loading' ? lastGroup.read() : picked.id;
+            setState({
+              status: 'loading',
+              isOpeningInvite: false,
+              otherGroups: listGroups().filter(({ id }) => id !== loadingId),
+            });
+          } else {
+            setState({
+              status: 'group',
+              group: viewGroup(openGroupData, userId, siteUrl),
+              groups: listGroups(),
+              hasUnsharedChanges,
+              wasChangeRefused: refusedInGroupId === openGroupData.group.id,
+            });
+          }
+        };
+        stopUnshared = storage.watchUnshared((hasUnshared) => {
+          hasUnsharedChanges = hasUnshared;
+          refresh?.();
+        });
+        stopMemberships = storage.watchMemberships(userId, setMemberships, fail);
+      }
+      setState({ status: 'loading', isOpeningInvite: !!invitation, otherGroups: [] });
+      run().catch(fail);
+
       return () => {
-        stopRunning?.();
-        stopRunning = undefined;
+        stopped = true;
+        refresh = undefined;
+        openGroupData = undefined;
+        stopMemberships();
+        stopUnshared();
+        stopOpenGroup();
+        if (invitation) {
+          invitation.stop?.();
+          // So that starting again shows the code again.
+          invitation.stop = undefined;
+        }
+        groupRecordStops.forEach((stop) => stop());
       };
     },
 
@@ -1322,21 +1272,6 @@ export function createGroupSession({
       closeInvitation();
       refresh?.();
     },
-
-    openKey(key) {
-      openedKey = key.trim();
-      refresh?.();
-    },
-
-    dismissKey() {
-      openedKey = undefined;
-      stopRunning?.();
-      stopRunning = run();
-    },
-
-    createKey: () => storage.createKey(),
-
-    resetKey: () => storage.resetKey(),
 
     dismissRefusedChange() {
       refusedInGroupId = undefined;

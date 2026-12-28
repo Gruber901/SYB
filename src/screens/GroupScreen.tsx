@@ -45,11 +45,8 @@ type GroupScreenProps = {
   session: GroupSession;
   group: GroupView;
   groups: GroupSummary[];
-  /**
-   * The page to start on: the group's after choosing it in Groups, or the one for adding
-   * the app to the home screen, which loads the app again.
-   */
-  start: 'play' | 'group' | 'home-screen';
+  /** Whether to start on the group's page, as after choosing it in Groups. */
+  startsOnGroupPage: boolean;
   /** Opens another group on its page. */
   onOpenGroup: (groupId: string) => void;
 };
@@ -85,13 +82,11 @@ type Place =
 
 /** Moves between the pages of an open group. */
 export function GroupScreen(props: GroupScreenProps) {
-  const { session, group, groups, start, onOpenGroup } = props;
+  const { session, group, groups, startsOnGroupPage, onOpenGroup } = props;
   /** The open page last, after the ones Back leads through. The first is a tab's. */
-  const [path, setPath] = useState<Place[]>(() => {
-    if (start === 'play') return [{ name: 'play' }];
-    const group: Place[] = [{ name: 'groups' }, { name: 'group' }];
-    return start === 'group' ? group : [...group, { name: 'home-screen' }];
-  });
+  const [path, setPath] = useState<Place[]>(
+    startsOnGroupPage ? [{ name: 'groups' }, { name: 'group' }] : [{ name: 'play' }],
+  );
   // Kept here, so that coming back from a player shows the same leaderboard.
   const [period, setPeriod] = useState<Period>('all');
 
@@ -467,7 +462,7 @@ export function GroupScreen(props: GroupScreenProps) {
         return <CreateGroupScreen session={session} back={back} />;
 
       case 'home-screen':
-        return <HomeScreenScreen session={session} back={back} />;
+        return <HomeScreenScreen back={back} />;
 
       case 'group-settings':
         return (

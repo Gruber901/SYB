@@ -13,8 +13,6 @@ export type InMemoryPhone = Storage & {
 export function createInMemoryDatabase() {
   const records: Records = new Map();
   const watchers = new Set<() => void>();
-  /** Whose key each one is. */
-  const keys = new Map<string, string>();
 
   function watch(report: () => void) {
     watchers.add(report);
@@ -99,7 +97,6 @@ export function createInMemoryDatabase() {
   }
 
   function connect(userId: string): InMemoryPhone {
-    let isSignedIn = false;
     /** What this phone shows while it has no signal. */
     let copy: Records | undefined;
     /** Changes made without signal. */
@@ -153,31 +150,7 @@ export function createInMemoryDatabase() {
         reportToAll();
       },
       async signIn() {
-        isSignedIn = true;
         return userId;
-      },
-      async isSignedIn() {
-        return isSignedIn;
-      },
-      async signInWithKey(key) {
-        const owner = keys.get(key);
-        if (!owner) {
-          throw Object.assign(new Error('Wrong key'), { code: 'auth/invalid-credential' });
-        }
-        userId = owner;
-        isSignedIn = true;
-        return userId;
-      },
-      async createKey() {
-        const key = [...keys].find(([, owner]) => owner === userId)?.[0] ?? `${userId}-key`;
-        keys.set(key, userId);
-        return key;
-      },
-      async resetKey() {
-        const [old] = [...keys].find(([, owner]) => owner === userId)!;
-        keys.delete(old);
-        keys.set(`${old}-new`, userId);
-        return `${old}-new`;
       },
       write,
       async writeNow(changed) {
