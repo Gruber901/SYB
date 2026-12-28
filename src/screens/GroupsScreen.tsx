@@ -2,7 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { GroupSummary, GroupView } from '../session/groupSession';
 import { Button } from './Button';
-import { Icon } from './Icon';
+import { GroupBadge } from './GroupBadge';
+import { GROUP_TYPES } from './groupTypes';
 import { Page, PageScroll } from './Page';
 import { colors, shared } from './style';
 
@@ -22,12 +23,13 @@ export function GroupsScreen(props: GroupsScreenProps) {
     <Page main={<Button label="Create another group" onPress={onCreate} />}>
       <PageScroll title="Groups" icon="group">
         <View>
-          {groups.map(({ id, name }) => (
+          {groups.map(({ id, name, type }) => (
             <Pressable key={id} role="button" onPress={() => onOpen(id)} style={styles.row}>
-              <View style={styles.badge}>
-                <Icon name="group" color={colors.actionText} />
+              <GroupBadge type={type} />
+              <View style={styles.words}>
+                <Text style={[shared.body, styles.name]}>{name}</Text>
+                <Text style={shared.small}>{GROUP_TYPES[type].name}</Text>
               </View>
-              <Text style={[shared.body, styles.name]}>{name}</Text>
               {id === group.id && <Text style={[shared.body, styles.note]}>Open</Text>}
             </Pressable>
           ))}
@@ -47,14 +49,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: colors.line,
   },
-  badge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.action,
-  },
-  name: { flex: 1, fontWeight: '700' },
+  words: { flex: 1 },
+  name: { fontWeight: '700' },
   note: { color: colors.secondary },
 });

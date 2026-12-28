@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import type { GroupSession, ListedPlayer, NameMatch } from '../session/groupSession';
+import type { GroupSession, GroupType, ListedPlayer, NameMatch } from '../session/groupSession';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
 import { MainButton } from './MainButton';
@@ -14,6 +14,7 @@ import { useSaving } from './useSaving';
 type JoinScreenProps = {
   session: GroupSession;
   groupName: string;
+  groupType: GroupType;
   /** Those whose name is free. */
   players: ListedPlayer[];
 };
@@ -26,7 +27,8 @@ type Step =
   | { name: 'is-this-you'; player: ListedPlayer; from: NameStep };
 
 /** Shown to someone who opened an invite link. */
-export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
+export function JoinScreen(props: JoinScreenProps) {
+  const { session, groupName, groupType, players } = props;
   const [lastStep, setStep] = useState<Step>({ name: 'type-name' });
   const [name, setName] = useState('');
   const [hasJoined, setHasJoined] = useState(false);
@@ -154,7 +156,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
         />
       }
     >
-      <PageScroll title={`Join ${groupName}`} icon="group">
+      <PageScroll title={`Join ${groupName}`} groupType={groupType}>
         {step.name === 'type-name' && step.refusedName !== undefined && (
           <Text role="status" style={shared.body}>
             Use a name that tells you apart from {step.refusedName}, such as one with your

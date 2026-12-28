@@ -5,6 +5,7 @@ import type { Storage } from '../storage/storage';
 import {
   createGroupSession,
   type GameDetails,
+  type GroupType,
   type LastGroup,
   type LeaderboardRow,
   type SessionState,
@@ -73,7 +74,7 @@ async function openAppWithGroup(
 ) {
   const session = openApp(database, 'phone-1', lastGroup);
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   return session;
 }
@@ -127,13 +128,14 @@ test('a created group opens with its creator as a player', async () => {
   const session = openApp();
   await until(session, 'no-group');
 
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
 
   expect(await until(session, 'group')).toEqual({
     status: 'group',
     group: {
       id: expect.any(String),
       name: 'Sunday Football',
+      type: 'basic',
       players: [
         {
           id: expect.any(String),
@@ -154,7 +156,7 @@ test('a created group opens with its creator as a player', async () => {
       leaderboard: [],
       canDelete: true,
     },
-    groups: [{ id: expect.any(String), name: 'Sunday Football' }],
+    groups: [{ id: expect.any(String), name: 'Sunday Football', type: 'basic' }],
     email: 'phone-1@example.com',
     hasUnsharedChanges: false,
     wasChangeRefused: false,
@@ -165,18 +167,33 @@ test('names are saved without surrounding spaces', async () => {
   const session = openApp();
   await until(session, 'no-group');
 
-  await session.createGroup({ groupName: '  Sunday Football ', playerName: ' Sam ' });
+  await session.createGroup({ type: 'basic', groupName: '  Sunday Football ', playerName: ' Sam ' });
 
   expect(await until(session, 'group')).toMatchObject({
     group: { name: 'Sunday Football', players: [{ name: 'Sam' }] },
   });
 });
 
+test('a group’s type shows inside it, in the list of groups and to someone invited', async () => {
+  const database = createInMemoryDatabase();
+  const session = await openAppWithGroup(database);
+  await session.createGroup({ type: 'bowl', groupName: 'Bowlers', playerName: 'Sam' });
+
+  const { group, groups } = await untilOpen(session, 'Bowlers');
+  expect(group.type).toBe('bowl');
+  expect(groups).toMatchObject([
+    { name: 'Bowlers', type: 'bowl' },
+    { name: 'Sunday Football', type: 'basic' },
+  ]);
+  const friend = openLink(database, 'phone-2', await inviteLinkFrom(session));
+  expect(await until(friend, 'invited')).toMatchObject({ groupType: 'bowl' });
+});
+
 test.each([
-  ['a blank group name', { groupName: '  ', playerName: 'Sam' }],
-  ['a blank player name', { groupName: 'Sunday Football', playerName: '' }],
-  ['a name over 40 characters', { groupName: 'x'.repeat(41), playerName: 'Sam' }],
-])('a group is not created with %s', async (_, names) => {
+  ['a blank group name', { type: 'basic', groupName: '  ', playerName: 'Sam' }],
+  ['a blank player name', { type: 'basic', groupName: 'Sunday Football', playerName: '' }],
+  ['a name over 40 characters', { type: 'basic', groupName: 'x'.repeat(41), playerName: 'Sam' }],
+] as const)('a group is not created with %s', async (_, names) => {
   const session = openApp();
   await until(session, 'no-group');
 
@@ -254,13 +271,13 @@ test('a person can belong to several groups and switch between them', async () =
   const session = await openAppWithGroup();
   const football = groupIn(session);
 
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Sammy' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sammy' });
 
   const { group: basketball, groups } = await untilOpen(session, 'Basketball');
   expect(namesOf(basketball.players)).toEqual(['Sammy']);
   expect(groups).toEqual([
-    { id: basketball.id, name: 'Basketball' },
-    { id: football.id, name: 'Sunday Football' },
+    { id: basketball.id, name: 'Basketball', type: 'basic' },
+    { id: football.id, name: 'Sunday Football', type: 'basic' },
   ]);
 
   session.openGroup(football.id);
@@ -274,7 +291,7 @@ test.each(['Sunday Football', 'Basketball'])(
     const database = createInMemoryDatabase();
     const device = createDevice();
     const session = await openAppWithGroup(database, device);
-    await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+    await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sam' });
     const { groups } = await untilOpen(session, 'Basketball');
     session.openGroup(groups.find(({ name }) => name === lastUsed)!.id);
     await untilOpen(session, lastUsed);
@@ -293,7 +310,9 @@ test('any member can rename the group', async () => {
   await member.renameGroup(' Saturday Football ');
 
   const { group, groups } = await untilOpen(creator, 'Saturday Football');
-  expect(groups).toEqual([{ id: group.id, name: 'Saturday Football' }]);
+  expect(groups).toEqual([
+    { id: group.id, name: 'Saturday Football', type: 'basic' },
+  ]);
   await expect(member.renameGroup(' ')).rejects.toThrow();
 });
 
@@ -315,7 +334,7 @@ test('deleting a group opens another one the person belongs to', async () => {
   const database = createInMemoryDatabase();
   const device = createDevice();
   const session = await openAppWithGroup(database, device);
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sam' });
   await untilOpen(session, 'Basketball');
 
   await session.deleteGroup();
@@ -507,7 +526,7 @@ test('dismissing an invite goes back to the group that was open', async () => {
   const link = await inviteLinkFrom(await openAppWithGroup(database));
   const friend = openApp(database, 'phone-2');
   await until(friend, 'no-group');
-  await friend.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await friend.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Alex' });
   await untilOpen(friend, 'Basketball');
 
   friend.openInviteLink(link);
@@ -520,7 +539,7 @@ test('dismissing an invite goes back to the group that was open', async () => {
 test('an invite to a group the person is already in opens that group', async () => {
   const session = await openAppWithGroup();
   const link = await inviteLinkFrom(session);
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sam' });
   await untilOpen(session, 'Basketball');
 
   session.openInviteLink(link);
@@ -643,7 +662,7 @@ test.each([
   const link = await inviteLinkFrom(creator);
   const friend = openApp({ connect: (userId) => wrap(database.connect(userId)) }, 'phone-2');
   await until(friend, 'no-group');
-  await friend.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await friend.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Alex' });
   await untilOpen(friend, 'Basketball');
   friend.openInviteLink(link);
   await until(friend, 'invited');
@@ -674,12 +693,13 @@ function createRandom(seed = 1) {
 async function openAppWithPlayers(
   count: number,
   database: Connects = createInMemoryDatabase(),
+  type: GroupType = 'basic',
 ) {
   const session = openApp(database, 'phone-1', createDevice(), undefined, {
     random: createRandom(),
   });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type, groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   for (let number = 2; number <= count; number++) {
     await session.addPlayer(`Player ${number}`);
@@ -1009,7 +1029,7 @@ test('games are listed newest first, by date and then by when they were recorded
     now: () => new Date(++time),
   });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   const sam = playerNamed(session, 'Sam').id;
   const alex = await session.addPlayer('Alex');
@@ -1142,7 +1162,7 @@ test('the last game deleted is listed first, whenever it was played', async () =
     now: () => new Date(++time),
   });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   const ids = { sam: playerNamed(session, 'Sam').id, alex: await session.addPlayer('Alex') };
   const older = await recordGameIn(session, ids, '2026-12-20');
@@ -1346,7 +1366,7 @@ async function openAppWithGamesOn(dates: string[], today: string) {
     now: () => new Date(`${date}T12:00:00`),
   });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   const sam = playerNamed(session, 'Sam').id;
   const alex = await session.addPlayer('Alex');
@@ -1627,7 +1647,7 @@ async function openTwoPhones() {
   let phone!: InMemoryPhone;
   const session = openApp({ connect: (userId) => (phone = database.connect(userId)) });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   const friend = await joinOpenGroup(database, session, 'phone-2');
   const sam = playerNamed(session, 'Sam').id;
@@ -1710,7 +1730,7 @@ test('deleting, and creating a group, need signal and are not done later', async
 
   await expect(session.deletePlayer(jo)).rejects.toThrow();
   await expect(session.deleteGroup()).rejects.toThrow();
-  const names = { groupName: 'Basketball', playerName: 'Sam' };
+  const names = { type: 'basic', groupName: 'Basketball', playerName: 'Sam' } as const;
   await expect(session.createGroup(names)).rejects.toThrow();
   expect(groupStateOf(session).hasUnsharedChanges).toBe(false);
 
@@ -1744,16 +1764,18 @@ test('while another group can’t be loaded, the person can open their others', 
   };
   const session = openApp({ connect });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   const { group: football } = await untilOpen(session, 'Sunday Football');
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sam' });
   const { group: basketball } = await untilOpen(session, 'Basketball');
   unloaded.add(football.id);
 
   session.openGroup(football.id);
 
   const { otherGroups } = await until(session, 'loading');
-  expect(otherGroups).toEqual([{ id: basketball.id, name: 'Basketball' }]);
+  expect(otherGroups).toEqual([
+    { id: basketball.id, name: 'Basketball', type: 'basic' },
+  ]);
 
   // The same goes for opening the app again.
   const lastGroup = createDevice();
@@ -1930,7 +1952,7 @@ test('the latest bracket is listed first', async () => {
     now: () => new Date((time += 1000)),
   });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   await session.addPlayer('Alex');
   await session.addPlayer('Jo');
@@ -2641,7 +2663,7 @@ test('a game of a deleted bracket is restored only after its bracket', async () 
 
 /** Opens a group with enough players, and a bowl with all of them. */
 async function openAppWithBowl(playerCount: number, database: Connects = createInMemoryDatabase()) {
-  const session = await openAppWithPlayers(playerCount, database);
+  const session = await openAppWithPlayers(playerCount, database, 'bowl');
   const playerIds = idsOf(groupIn(session).players);
   const id = await session.createBowl({ name: 'Christmas Bowl', playerIds });
   return { session, id };
@@ -2683,7 +2705,7 @@ test.each([
   ['3 players', 3, /4 to 16 players/],
   ['17 players', 17, /4 to 16 players/],
 ])('a bowl is not started with %s', async (_, count, reason) => {
-  const session = await openAppWithPlayers(count);
+  const session = await openAppWithPlayers(count, undefined, 'bowl');
   const playerIds = idsOf(groupIn(session).players);
 
   await expect(session.createBowl({ name: 'Christmas Bowl', playerIds })).rejects.toThrow(
@@ -2694,7 +2716,7 @@ test.each([
 });
 
 test('a bowl is not started with someone listed twice, a stranger or a blank name', async () => {
-  const session = await openAppWithPlayers(4);
+  const session = await openAppWithPlayers(4, undefined, 'bowl');
   const playerIds = idsOf(groupIn(session).players);
   const start = (ids: string[], name = 'Christmas Bowl') =>
     session.createBowl({ name, playerIds: ids });
@@ -2717,6 +2739,40 @@ test('a quarterback who is renamed has the new name in the bowl', async () => {
     'Player 4',
     'Sam',
   ]);
+});
+
+test('a bowl is refused outside a Steve Young Bowl group', async () => {
+  const session = await openAppWithPlayers(4);
+  const playerIds = idsOf(groupIn(session).players);
+
+  await expect(session.createBowl({ name: 'Christmas Bowl', playerIds })).rejects.toThrow(
+    /basic group/,
+  );
+
+  expect(groupIn(session).brackets).toEqual([]);
+});
+
+test('teams, casual games, team brackets and starting totals are refused in a bowl group', async () => {
+  const session = await openAppWithPlayers(4, undefined, 'bowl');
+  const [a, b] = idsOf(groupIn(session).players);
+  const totals = { wins: 1, losses: 0, ties: 0 };
+  const game: GameDetails = {
+    date: '2026-12-25',
+    sides: { a: [a], b: [b] },
+    outcome: 'a',
+  };
+
+  for (const attempt of [
+    () => session.makeTeams([a, b], 2),
+    () => session.recordGame(game),
+    () => session.createBracket({ name: 'Christmas Cup', teams: onePlayerTeams(session) }),
+    () => session.setStartingTotals(a, totals),
+  ]) {
+    await expect(attempt()).rejects.toThrow(/bowl group/);
+  }
+
+  expect(groupIn(session)).toMatchObject({ games: [], brackets: [], leaderboard: [] });
+  expect(groupIn(session).currentTeams).toBeUndefined();
 });
 
 test('a team bracket is not a bowl', async () => {
@@ -3347,10 +3403,9 @@ test('a match in a bowl is won only by its drives, and one between teams has non
   const { session, id } = await openAppWithMatchup();
   await expect(session.recordMatch(id, FIRST, { winner: 'a' })).rejects.toThrow(/drives/);
 
-  const teams = onePlayerTeams(session);
-  const bracketId = await session.createBracket({ name: 'Christmas Cup', teams });
-  await expect(session.recordDrive(bracketId, FIRST, 0, NO_TOUCHDOWN)).rejects.toThrow();
-  await expect(session.endMatchup(bracketId, FIRST)).rejects.toThrow();
+  const { session: basic, id: bracketId } = await openAppWithBracket(4);
+  await expect(basic.recordDrive(bracketId, FIRST, 0, NO_TOUCHDOWN)).rejects.toThrow();
+  await expect(basic.endMatchup(bracketId, FIRST)).rejects.toThrow();
 });
 
 test('the order of a bowl locks at the first drive', async () => {
@@ -3569,7 +3624,7 @@ async function openAppWithBowlOverTime() {
     now: () => new Date((time += 1000)),
   });
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'bowl', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   for (const name of ['Alex', 'Kim', 'Pat']) await session.addPlayer(name);
   const id = await session.createBowl({
@@ -3841,9 +3896,8 @@ test('only someone still in a bowl can leave it', async () => {
 
   await expect(session.leaveBowl(id, player.id)).rejects.toThrow(/already left/);
   await expect(session.leaveBowl(id, outsider)).rejects.toThrow();
-  const teams = onePlayerTeams(session);
-  const cup = await session.createBracket({ name: 'Christmas Cup', teams });
-  await expect(session.leaveBowl(cup, player.id)).rejects.toThrow();
+  const { session: basic, id: cup, teams } = await openAppWithBracket(4);
+  await expect(basic.leaveBowl(cup, teams[0].playerIds[0])).rejects.toThrow();
 });
 
 /** Opens a bowl of 8 where only the first semifinal and the final are left to play. */
@@ -4337,7 +4391,7 @@ async function createSamsGroup(database: Database, phone = database.connect()) {
   const session = await createSamsAccount(database, phone);
   database.confirmEmail(SAM.email);
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await untilOpen(session, 'Sunday Football');
   return session;
 }
@@ -4357,7 +4411,7 @@ test('a new account can create a group once its email is confirmed', async () =>
 
   database.confirmEmail('sam@example.com');
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await untilOpen(session, 'Sunday Football');
 });
 
@@ -4366,7 +4420,7 @@ test('an account opens the same groups in another browser', async () => {
   const first = await createSamsAccount(database);
   database.confirmEmail(SAM.email);
   await until(first, 'no-group');
-  await first.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await first.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   const { group } = await untilOpen(first, 'Sunday Football');
 
   const second = openNewBrowser(database);
@@ -4483,7 +4537,7 @@ test('once signed in, the app opens and records without signal', async () => {
   await session.createAccount(SAM.email, SAM.password);
   database.confirmEmail(SAM.email);
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await until(session, 'group');
   phone.loseSignal();
 
@@ -4533,10 +4587,10 @@ test('a member who signs in from an invite goes straight to its group', async ()
   const first = await createSamsAccount(database);
   database.confirmEmail(SAM.email);
   await until(first, 'no-group');
-  await first.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await first.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   await untilOpen(first, 'Sunday Football');
   const link = await inviteLinkFrom(first);
-  await first.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await first.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sam' });
   await untilOpen(first, 'Basketball');
 
   const second = openNewBrowser(database, undefined, link);
@@ -4596,7 +4650,7 @@ test('after signing out, someone else signs in and sees only their own groups', 
   await session.createAccount('alex@example.com', 'another password');
   database.confirmEmail('alex@example.com');
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Alex' });
   const { groups, email } = await untilOpen(session, 'Basketball');
   expect(namesOf(groups)).toEqual(['Basketball']);
   expect(email).toBe('alex@example.com');
@@ -4619,7 +4673,7 @@ test('changes unshared when signing out are shared once the same person signs in
   await session.createAccount('pat@example.com', 'another password');
   database.confirmEmail('pat@example.com');
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Pat' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Pat' });
   expect((await untilOpen(session, 'Basketball')).hasUnsharedChanges).toBe(false);
   expect(namesOf(groupIn(friend).players)).toEqual(['Alex', 'Sam']);
   await session.signOut();
@@ -4717,7 +4771,7 @@ test('deleting an account needs the password, a connection and all changes share
 /** Alex is in Sam's group, and created Basketball, with Pat and Jo in it, and Chess, alone. */
 async function createGroupsOfAlex(database: Database, phone = database.connect()) {
   const { creator, session } = await createGroupWithAlex(database, phone);
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Alex' });
   await untilOpen(session, 'Basketball');
   const link = await inviteLinkFrom(session);
   const [pat, jo] = [openLink(database, 'pat', link), openLink(database, 'jo', link)];
@@ -4727,7 +4781,7 @@ async function createGroupsOfAlex(database: Database, phone = database.connect()
     await untilOpen(friend, 'Basketball');
   }
   await session.addPlayer('Has no account');
-  await session.createGroup({ groupName: 'Chess', playerName: 'Alex' });
+  await session.createGroup({ type: 'basic', groupName: 'Chess', playerName: 'Alex' });
   await untilOpen(session, 'Chess');
   const [basketball, chess] = await session.loadCreatedGroups();
   return { creator, session, pat, jo, basketball, chess };
@@ -4755,7 +4809,7 @@ test('someone sees the groups they created, with the members who could take each
 test('a creator deletes their account, and passes on each group or deletes it', async () => {
   const database = createInMemoryDatabase();
   const { creator, session, pat, jo, basketball, chess } = await createGroupsOfAlex(database);
-  await session.createGroup({ groupName: 'Tennis', playerName: 'Alex' });
+  await session.createGroup({ type: 'basic', groupName: 'Tennis', playerName: 'Alex' });
   await untilOpen(session, 'Tennis');
   const friend = openLink(database, 'phone-4', await inviteLinkFrom(session));
   await until(friend, 'invited');
@@ -4878,7 +4932,7 @@ test.each([
   const { creator, session } = await createGroupWithAlex(database, failing);
   const other = openApp(database, 'phone-3');
   await until(other, 'no-group');
-  await other.createGroup({ groupName: 'Basketball', playerName: 'Pat' });
+  await other.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Pat' });
   await untilOpen(other, 'Basketball');
   session.openInviteLink(await inviteLinkFrom(other));
   await until(session, 'invited');

@@ -41,6 +41,11 @@ service cloud.firestore {
       return isMember(groupId) && get(groupPath(groupId)).data.deleted == false;
     }
 
+    // A group has only what belongs to its type.
+    function isOfType(groupId, type) {
+      return get(groupPath(groupId)).data.type == type;
+    }
+
     function isCurrentCode(groupId, code) {
       return exists(invitePath(groupId))
         && get(invitePath(groupId)).data.code == code
@@ -111,8 +116,9 @@ service cloud.firestore {
     match /groups/{groupId} {
       allow read: if isMember(groupId) || isGuest(groupId);
       allow create: if isCreatingGroup(groupId)
-        && isNewRecord('group', groupId, ['name', 'creatorId'])
+        && isNewRecord('group', groupId, ['name', 'type', 'creatorId'])
         && hasValidName()
+        && request.resource.data.type in ['basic', 'bowl']
         && existsAfter(memberPath(groupId, request.auth.uid));
       allow update: if canChangeGroup(groupId)
         && ((isChangeTo(['name'])
@@ -214,7 +220,7 @@ service cloud.firestore {
               ['groupId', 'date', 'sides', 'result', 'score', 'bracketMatch'])
             && request.resource.data.groupId == groupId
             && isValidGame()
-            && (!isBracketMatch() || hasValidMatch());
+            && (isBracketMatch() ? hasValidMatch() : isOfType(groupId, 'basic'));
         }
 
         function isBracketMatch() {
@@ -308,7 +314,8 @@ service cloud.firestore {
               && hasValidTeams()));
 
         function isNewTeams() {
-          return isNewRecord('current-teams', teamsId, ['groupId', 'teams'])
+          return isOfType(groupId, 'basic')
+            && isNewRecord('current-teams', teamsId, ['groupId', 'teams'])
             && request.resource.data.groupId == groupId
             && hasValidTeams();
         }
@@ -330,7 +337,9 @@ service cloud.firestore {
           && request.resource.data.groupId == groupId
           && hasValidName()
           && hasValidTeams()
-          && (!('bowl' in request.resource.data) || isValidBowl());
+          && ('bowl' in request.resource.data
+            ? isOfType(groupId, 'bowl') && isValidBowl()
+            : isOfType(groupId, 'basic'));
         // A bracket is deleted or restored by itself, never while it is reordered. One
         // that is deleted already can be again, by a phone that didn't know. Its games
         // aren't changed along with it: the group session leaves them out meanwhile.

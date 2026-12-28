@@ -4,7 +4,7 @@ import type { GameView, GroupSession } from '../session/groupSession';
 import { Button } from './Button';
 import { describeDate } from './calendarDate';
 import { GameSummary } from './GameSummary';
-import { Page, type PageLink, PageScroll } from './Page';
+import { type GroupLink, Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { SwipeToDelete } from './SwipeToDelete';
@@ -23,7 +23,7 @@ type GamesScreenProps = {
   onOpen: (game: GameView) => void;
   onOpenDeleted: () => void;
   onRecord: () => void;
-  groupLink: PageLink;
+  groupLink: GroupLink;
 };
 
 /**

@@ -23,24 +23,38 @@ type RecentlyDeletedScreenProps = {
   games: GameView[];
   /** The last one deleted first. */
   brackets: DeletedBracketView[];
+  /** Whether they are Steve Young Bowls and the results of matchups. */
+  isBowl: boolean;
   back: PageLink;
 };
 
-const RESTORE_PROBLEMS: Record<RestoreProblem, string> = {
-  'bracket-deleted': 'Its bracket is deleted. Restore it first, from “Recently deleted” in Brackets.',
+const RESTORE_PROBLEMS: Record<Exclude<RestoreProblem, 'bracket-deleted'>, string> = {
   'later-match-played':
     'Can’t be restored: a quarterback left the bowl, and a later match was already played.',
   'matchup-changed':
     'Can’t be restored for now: its matchup went on or was played again, or its sides were picked again.',
   'sides-changed':
-    'Can’t be restored for now: an earlier result or the order of the bracket changed, so it no longer fits its match.',
+    'Can’t be restored for now: an earlier result or the order changed, so it no longer fits its match.',
 };
 
-/** Lists deleted brackets or games, whichever are given, each with a button that restores it. */
+/** Lists the deleted brackets and games that are given, each with a button that restores it. */
 export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
-  const { session, games, brackets, back } = props;
+  const { session, games, brackets, isBowl, back } = props;
   const [restored, setRestored] = useState<string>();
   const saving = useSaving();
+
+  function describeProblem(problem: RestoreProblem): string {
+    if (problem !== 'bracket-deleted') return RESTORE_PROBLEMS[problem];
+    return isBowl
+      ? 'Its bowl is deleted. Restore that first.'
+      : 'Its bracket is deleted. Restore it first, from “Recently deleted” in Brackets.';
+  }
+
+  function describeRestored(gameCount: number): string {
+    const place = isBowl ? 'The bowl is back' : 'The bracket is back in Brackets';
+    if (gameCount === 0) return `${place}.`;
+    return `${place}, and its ${isBowl ? 'results' : 'games'} count again.`;
+  }
 
   async function restore(action: () => Promise<void>, message: string) {
     setRestored(undefined);
@@ -63,14 +77,16 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
         {brackets.length > 0 && (
           <View>
             <Text role="heading" aria-level={2} style={shared.heading}>
-              Brackets
+              {isBowl ? 'Bowls' : 'Brackets'}
             </Text>
             {brackets.map(({ id, name, gameCount, deletedBy: player }) => (
               <View key={id} style={[shared.titleRow, styles.item]}>
                 <View style={[shared.besideButton, styles.details]}>
                   <Text style={[shared.body, styles.name]}>{name}</Text>
                   <Text style={shared.small}>
-                    {gameCount === 0 ? 'No games' : `With ${count(gameCount, 'game')}`}
+                    {gameCount === 0
+                      ? `No ${isBowl ? 'results' : 'games'}`
+                      : `With ${count(gameCount, isBowl ? 'result' : 'game')}`}
                   </Text>
                   {deletedBy(player)}
                 </View>
@@ -80,12 +96,7 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
                   look="plain"
                   disabled={saving.isSaving}
                   onPress={() =>
-                    restore(
-                      () => session.restoreBracket(id),
-                      gameCount === 0
-                        ? 'The bracket is back in Brackets.'
-                        : 'The bracket is back in Brackets, and its games count again.',
-                    )
+                    restore(() => session.restoreBracket(id), describeRestored(gameCount))
                   }
                 />
               </View>
@@ -95,7 +106,7 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
         {games.length > 0 && (
           <View>
             <Text role="heading" aria-level={2} style={shared.heading}>
-              Games
+              {isBowl ? 'Matchup results' : 'Games'}
             </Text>
             {games.map((game) => (
               <View key={game.id} style={[shared.titleRow, styles.item]}>
@@ -103,19 +114,19 @@ export function RecentlyDeletedScreen(props: RecentlyDeletedScreenProps) {
                   <GameSummary game={game} showsDate />
                   {deletedBy(game.lastChangedBy)}
                   {game.restoreProblem && (
-                    <Text style={shared.body}>{RESTORE_PROBLEMS[game.restoreProblem]}</Text>
+                    <Text style={shared.body}>{describeProblem(game.restoreProblem)}</Text>
                   )}
                 </View>
                 {!game.restoreProblem && (
                   <Button
                     label="Restore"
-                    accessibleLabel={`Restore game from ${describeDate(game.date)}`}
+                    accessibleLabel={`Restore ${isBowl ? 'result' : 'game'} from ${describeDate(game.date)}`}
                     look="plain"
                     disabled={saving.isSaving}
                     onPress={() =>
                       restore(
                         () => session.restoreGame(game.id),
-                        'The game is back in Games.',
+                        isBowl ? 'The result is back in its bowl.' : 'The game is back in Games.',
                       )
                     }
                   />

@@ -8,7 +8,6 @@ import {
   MAX_BRACKET_TEAMS,
   MIN_BRACKET_TEAMS,
 } from '../session/groupSession';
-import { BracketKind } from './BracketKind';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
 import { MainButton } from './MainButton';
@@ -22,8 +21,6 @@ import { useSaving } from './useSaving';
 type NewBracketScreenProps = {
   session: GroupSession;
   group: GroupView;
-  /** Called on choosing a Steve Young Bowl instead. */
-  onChooseBowl: () => void;
   onCreated: (bracketId: string) => void;
   back: PageLink;
 };
@@ -35,7 +32,7 @@ type Team = { number: number; playerIds: string[] };
  * built by tapping players. Players on a team leave the list, so nobody is on two.
  */
 export function NewBracketScreen(props: NewBracketScreenProps) {
-  const { session, group, onChooseBowl, onCreated, back } = props;
+  const { session, group, onCreated, back } = props;
   const [name, setName] = useState('');
   const [entered, setEntered] = useState<Team[]>([]);
   const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
@@ -128,10 +125,9 @@ export function NewBracketScreen(props: NewBracketScreenProps) {
       }
     >
       <PageScroll title="New bracket" icon="bracket">
-        {/* Not offered once there are teams, since it would discard them. */}
-        {teams.length === 0 && (
-          <BracketKind isBowl={false} disabled={saving.isSaving} onChange={onChooseBowl} />
-        )}
+        <Text style={shared.body}>
+          A bracket is a tournament: winning teams move on until one is left.
+        </Text>
         <NameField
           label="Bracket name"
           value={name}

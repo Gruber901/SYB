@@ -6,7 +6,7 @@ import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { shared } from './style';
 
-/** On Play, leads to the steps for adding the app to the home screen, until dismissed. */
+/** On the first tab, leads to the steps for adding the app to the home screen, until dismissed. */
 export function HomeScreenLine({ onOpen }: { onOpen: () => void }) {
   const [isDismissed, setIsDismissed] = useState(isLineDismissed);
   if (!phone || isHomeScreenApp || isDismissed) return null;

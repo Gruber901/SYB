@@ -12,7 +12,7 @@ import { Button } from './Button';
 import { ButtonPair } from './ButtonPair';
 import { Missing } from './Missing';
 import { OpenBracketLine } from './OpenBracketLine';
-import { Page, type PageLink, PageScroll } from './Page';
+import { type GroupLink, Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { TeamBlock } from './TeamBlock';
@@ -32,7 +32,7 @@ type TeamsScreenProps = {
   onPlay: (teams: Sides<TeamView>) => void;
   /** Asks which teams played, when there are more than two. */
   onPickTeams: () => void;
-  groupLink: PageLink;
+  groupLink: GroupLink;
 };
 
 /**

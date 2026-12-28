@@ -13,9 +13,14 @@ export type RecordFields = {
   deleted: boolean;
 };
 
+/** What a group plays: team games and brackets, or Steve Young Bowls. */
+export type GroupType = 'basic' | 'bowl';
+
 export type GroupRecord = RecordFields & {
   kind: 'group';
   name: string;
+  /** Never changes. */
+  type: GroupType;
   /** Sign-in ID of the member who created the group, or whom its creator passed it on to. */
   creatorId: string;
 };
@@ -168,7 +173,7 @@ export type StoredRecord =
 
 /** The fields of a record that can change after it is created. */
 export type RecordChanges<T extends StoredRecord> = Partial<
-  Omit<T, 'kind' | 'id' | 'groupId' | 'createdAt'>
+  Omit<T, 'kind' | 'id' | 'groupId' | 'createdAt' | 'type'>
 >;
 
 /** One record and the fields of it to change. */

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import {
   type GroupSession,
+  type GroupType,
   hasStartingTotals,
   type LeaderboardRow,
   type PlayerView,
@@ -19,6 +20,7 @@ import { useSaving } from './useSaving';
 
 type PlayerScreenProps = {
   session: GroupSession;
+  groupType: GroupType;
   player: PlayerView;
   isHidden: boolean;
   /** For all time. Missing until the player has a game or starting totals. */
@@ -30,7 +32,9 @@ type PlayerScreenProps = {
 
 /** Shows a player's record, and changes what the group keeps about them. */
 export function PlayerScreen(props: PlayerScreenProps) {
-  const { session, player, isHidden, record, onEditStartingTotals, onDone, back } = props;
+  const { session, groupType, player, isHidden, record } = props;
+  const { onEditStartingTotals, onDone, back } = props;
+  const isBowl = groupType === 'bowl';
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
   const touchdowns = session.touchdownTotals(player.id);
@@ -61,7 +65,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
               <View style={styles.numbers}>
                 <LabeledNumber label="Wins" value={record.wins} />
                 <LabeledNumber label="Losses" value={record.losses} />
-                <LabeledNumber label="Ties" value={record.ties} />
+                {!isBowl && <LabeledNumber label="Ties" value={record.ties} />}
               </View>
               <Text style={shared.body}>
                 {record.winPercentage.toFixed(1)}% wins in {count(record.gamesPlayed, 'game')}
@@ -77,18 +81,21 @@ export function PlayerScreen(props: PlayerScreenProps) {
             </Text>
           )}
         </View>
-        <View>
-          <Text role="heading" style={shared.heading}>Bowl touchdowns</Text>
-          <View style={styles.numbers}>
-            <LabeledNumber label="As quarterback" value={touchdowns.asQuarterback} />
-            <LabeledNumber label="Caught" value={touchdowns.caught} />
+        {isBowl ? (
+          <View>
+            <Text role="heading" style={shared.heading}>Touchdowns</Text>
+            <View style={styles.numbers}>
+              <LabeledNumber label="As quarterback" value={touchdowns.asQuarterback} />
+              <LabeledNumber label="Caught" value={touchdowns.caught} />
+            </View>
           </View>
-        </View>
-        <Button
-          label={hasTotals ? 'Change starting totals' : 'Add starting totals'}
-          look="plain"
-          onPress={onEditStartingTotals}
-        />
+        ) : (
+          <Button
+            label={hasTotals ? 'Change starting totals' : 'Add starting totals'}
+            look="plain"
+            onPress={onEditStartingTotals}
+          />
+        )}
         {rename.field}
         <Text style={shared.body}>
           {isHidden
@@ -130,8 +137,9 @@ export function PlayerScreen(props: PlayerScreenProps) {
           />
         ) : (
           <Text style={shared.body}>
-            Players who joined with an account, or who have starting totals, a bracket or games, even deleted
-            ones, can’t be deleted.
+            Players who joined with an account, or who have{' '}
+            {isBowl ? 'been in a bowl, even a deleted one' : 'starting totals, a bracket or games, even deleted ones'}
+            , can’t be deleted.
           </Text>
         )}
       </PageScroll>

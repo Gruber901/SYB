@@ -5,7 +5,7 @@ import { type GroupSession, type GroupView, MIN_TEAMS } from '../session/groupSe
 import { AttendanceList } from './AttendanceList';
 import { MainButton } from './MainButton';
 import { OpenBracketLine } from './OpenBracketLine';
-import { Page, type PageLink, PageScroll } from './Page';
+import { type GroupLink, Page, type PageLink, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { TeamCount } from './TeamCount';
@@ -20,7 +20,7 @@ type AttendanceScreenProps = {
   back?: PageLink;
   /** Given when it is the first page of Play, as it is until there are teams. */
   play?: {
-    groupLink: PageLink;
+    groupLink: GroupLink;
     /** Called once there is something here to lose, and again on each change. */
     onChoosing: () => void;
     onOpenBracket: (bracketId: string) => void;

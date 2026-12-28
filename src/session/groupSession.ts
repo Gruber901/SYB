@@ -67,6 +67,7 @@ import {
   type GameRecord,
   type GroupData,
   type GroupRecord,
+  type GroupType,
   type GuestRecord,
   type InvitedGroupData,
   type InviteRecord,
@@ -106,7 +107,7 @@ export {
   type Sides,
   type StartingTotals,
 };
-export type { AccountProblem };
+export type { AccountProblem, GroupType };
 export const MAX_NAME_LENGTH = 40;
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -370,6 +371,7 @@ export type GameChanges = { date?: string } & (
 export type GroupView = {
   id: string;
   name: string;
+  type: GroupType;
   /** Everyone who isn't hidden, by name. */
   players: PlayerView[];
   hiddenPlayers: PlayerView[];
@@ -398,10 +400,10 @@ export type ListedPlayer = { id: string; name: string };
 /** A listed player whose name was typed, and whether someone else already is them. */
 export type NameMatch = ListedPlayer & { isTaken: boolean };
 
-export type GroupSummary = { id: string; name: string };
+export type GroupSummary = { id: string; name: string; type: GroupType };
 
 /** A group that someone created, and the other members, who could take it over. */
-export type CreatedGroup = GroupSummary & { others: ListedPlayer[] };
+export type CreatedGroup = { id: string; name: string; others: ListedPlayer[] };
 
 /**
  * What becomes of each group that someone created, by its ID: the player ID of its new
@@ -437,6 +439,7 @@ export type SessionState =
   | {
       status: 'invited';
       groupName: string;
+      groupType: GroupType;
       /** Everyone whose name is free, hidden players included, by name. */
       players: ListedPlayer[];
     }
@@ -506,8 +509,15 @@ export type GroupSession = {
    */
   signOut(): Promise<void>;
 
-  /** Creates a group and opens it. Fails without signal, and is not done later. */
-  createGroup(names: { groupName: string; playerName: string }): Promise<void>;
+  /**
+   * Creates a group and opens it. Its type can't change afterwards. Fails without signal,
+   * and is not done later.
+   */
+  createGroup(details: {
+    type: GroupType;
+    groupName: string;
+    playerName: string;
+  }): Promise<void>;
   /** Switches to another group this person belongs to. */
   openGroup(groupId: string): void;
 
@@ -533,9 +543,10 @@ export type GroupSession = {
   /** Stops saying that a change was refused. */
   dismissRefusedChange(): void;
 
-  // These act on the open group. All but deleting a player or the group, and what
-  // concerns invites and access, work without signal: they finish once this phone
-  // shows the change, which is shared when there is signal.
+  // These act on the open group. Teams, casual games, team brackets and starting totals are
+  // refused outside a basic group, and bowls outside a bowl group. All but deleting a
+  // player or the group, and what concerns invites and access, work without signal: they
+  // finish once this phone shows the change, which is shared when there is signal.
   renameGroup(name: string): Promise<void>;
   /** Refused unless the group's `canDelete` is true. */
   deleteGroup(): Promise<void>;
@@ -900,6 +911,15 @@ export function createGroupSession({
     return openGroupData;
   }
 
+  /** The open group. Refuses what groups of any other type than the given one don't have. */
+  function requireGroupOf(type: GroupType): GroupData {
+    const data = requireOpenGroup();
+    if (data.group.type !== type) {
+      throw new Error(`That isn't possible in a ${data.group.type} group`);
+    }
+    return data;
+  }
+
   function requirePlayer(playerId: string): PlayerRecord {
     const player = requireOpenGroup().players.find((p) => p.id === playerId && !p.deleted);
     if (!player) throw new Error(`There is no player ${playerId}`);
@@ -1077,7 +1097,7 @@ export function createGroupSession({
   }
 
   async function makeTeams(playerIds: string[], teamCount: number) {
-    const data = requireOpenGroup();
+    const data = requireGroupOf('basic');
     const groupId = data.group.id;
     const activeIds = new Set(listActivePlayers(data).map(({ id }) => id));
     if (!playerIds.every((id) => activeIds.has(id))) {
@@ -1260,7 +1280,7 @@ export function createGroupSession({
     function listGroups(): GroupSummary[] {
       return [...groupRecords.values()]
         .filter((record) => !record.deleted)
-        .map(({ id, name }) => ({ id, name }))
+        .map(({ id, name, type }) => ({ id, name, type }))
         .sort(byName);
     }
 
@@ -1326,6 +1346,7 @@ export function createGroupSession({
       return {
         status: 'invited',
         groupName: data.group.name,
+        groupType: data.group.type,
         players: listFreePlayers(data, userId),
       };
     }
@@ -1478,14 +1499,14 @@ export function createGroupSession({
 
     signOut: () => storage.signOut(),
 
-    async createGroup({ groupName, playerName }) {
+    async createGroup({ type, groupName, playerName }) {
       const name = cleanName(groupName);
       const creatorName = cleanName(playerName);
       const userId = requireUserId();
       const groupId = createId();
       const playerId = createId();
       await storage.writeNow([
-        { ...newRecord(groupId, userId), kind: 'group', name, creatorId: userId },
+        { ...newRecord(groupId, userId), kind: 'group', name, type, creatorId: userId },
         newPlayer(playerId, userId, groupId, creatorName, userId),
         newMember(userId, groupId, playerId),
       ]);
@@ -1585,6 +1606,7 @@ export function createGroupSession({
     },
 
     async setStartingTotals(playerId, { wins, losses, ties }) {
+      requireGroupOf('basic');
       const startingTotals = { wins, losses, ties };
       if (!areValidStartingTotals(startingTotals)) {
         throw new Error('Starting totals must be whole numbers from 0 up');
@@ -1647,7 +1669,7 @@ export function createGroupSession({
     },
 
     async recordGame({ date, sides, outcome }) {
-      const data = requireOpenGroup();
+      const data = requireGroupOf('basic');
       const groupId = data.group.id;
       const fields = {
         date: checkDate(date),
@@ -1698,14 +1720,15 @@ export function createGroupSession({
     },
 
     async createBracket({ name, teams }) {
+      requireGroupOf('basic');
       return saveBracket(name, teams);
     },
 
     async createBowl({ name, playerIds }) {
+      const { players } = requireGroupOf('bowl');
       if (!canStartBowl(playerIds.length)) {
         throw new Error(`A bowl needs ${MIN_BOWL_PLAYERS} to ${MAX_BOWL_PLAYERS} players`);
       }
-      const { players } = requireOpenGroup();
       const teams = playerIds.map((id) => ({
         name: players.find((player) => player.id === id)?.name ?? id,
         playerIds: [id],
@@ -2618,6 +2641,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
   return {
     id: group.id,
     name: group.name,
+    type: group.type,
     players: listActivePlayers(data).map(view),
     hiddenPlayers: players
       .filter((player) => !player.deleted && player.hidden)

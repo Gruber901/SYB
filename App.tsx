@@ -77,6 +77,7 @@ export default function App() {
         <JoinScreen
           session={session}
           groupName={state.groupName}
+          groupType={state.groupType}
           players={state.players}
         />
       )}

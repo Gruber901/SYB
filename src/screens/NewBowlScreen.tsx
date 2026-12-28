@@ -9,11 +9,10 @@ import {
   MIN_BOWL_PLAYERS,
 } from '../session/groupSession';
 import { AttendanceList } from './AttendanceList';
-import { BracketKind } from './BracketKind';
 import { count } from './count';
 import { MainButton } from './MainButton';
 import { NameField } from './NameField';
-import { Page, type PageLink, PageScroll } from './Page';
+import { type GroupLink, Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
 import { useAttendance } from './useAttendance';
@@ -22,18 +21,15 @@ import { useSaving } from './useSaving';
 type NewBowlScreenProps = {
   session: GroupSession;
   group: GroupView;
-  /** Called on choosing a bracket between teams instead. */
-  onChooseTeams: () => void;
   onCreated: (bracketId: string) => void;
-  back: PageLink;
+  groupLink: GroupLink;
 };
 
 /** Where an organizer names a Steve Young Bowl and taps who showed up. */
 export function NewBowlScreen(props: NewBowlScreenProps) {
-  const { session, group, onChooseTeams, onCreated, back } = props;
+  const { session, group, onCreated, groupLink } = props;
   const [name, setName] = useState('');
-  // Starts from the current teams, since mostly the same people are still there.
-  const attendance = useAttendance(session, group, group.currentTeams?.teams);
+  const attendance = useAttendance(session, group);
   const { present, adding } = attendance;
   const starting = useSaving();
 
@@ -60,7 +56,7 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
 
   return (
     <Page
-      back={back}
+      group={groupLink}
       main={
         <MainButton
           label="Start bowl"
@@ -72,8 +68,11 @@ export function NewBowlScreen(props: NewBowlScreenProps) {
         />
       }
     >
-      <PageScroll title="New bracket" icon="bracket">
-        <BracketKind isBowl disabled={starting.isSaving} onChange={onChooseTeams} />
+      <PageScroll title="New bowl" icon="bowl">
+        <Text style={shared.body}>
+          A bowl is a bracket between quarterbacks, played with drives. Winners move on until
+          one is left.
+        </Text>
         <NameField
           label="Bowl name"
           value={name}

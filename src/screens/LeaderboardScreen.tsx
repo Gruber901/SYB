@@ -4,7 +4,7 @@ import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View } fro
 import type { GroupSession, LeaderboardRow, Period } from '../session/groupSession';
 import { describeDate } from './calendarDate';
 import { Choice } from './Choice';
-import { Page, type PageLink, PageScroll } from './Page';
+import { type GroupLink, Page, PageScroll } from './Page';
 import { colors, shared, targets } from './style';
 
 /** `name` is read aloud in place of the label, and says which period has no games. */
@@ -17,41 +17,53 @@ const PERIODS: { period: Period; label: string; name: string }[] = [
 
 type LeaderboardScreenProps = {
   session: GroupSession;
+  title: string;
+  /** Whether there are ties and starting totals, which a bowl group has neither of. */
+  hasTies: boolean;
   period: Period;
   onChangePeriod: (period: Period) => void;
   onOpenPlayer: (playerId: string) => void;
-  groupLink: PageLink;
+  groupLink: GroupLink;
 };
 
 /** Shows everyone's record from the games that count, for all time or lately. */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
-  const { session, period, onChangePeriod, onOpenPlayer, groupLink } = props;
+  const { session, title, hasTies, period, onChangePeriod, onOpenPlayer, groupLink } = props;
   const { rows, from } = session.leaderboardFor(period);
   const chosen = PERIODS.find((choice) => choice.period === period)!;
 
   return (
     <Page group={groupLink}>
-      <PageScroll title="Leaderboard">
+      <PageScroll title={title}>
         <Text role="status" style={shared.small}>
-          {from === undefined ? 'All games and starting totals' : `${describeDate(from)} to today`}
+          {from !== undefined
+            ? `${describeDate(from)} to today`
+            : hasTies
+              ? 'All games and starting totals'
+              : 'All games'}
         </Text>
         {rows.length === 0 ? (
           <Text role="status" style={shared.body}>
             {period === 'all' ? 'No games yet.' : `No games in the ${chosen.name.toLowerCase()}.`}
           </Text>
         ) : (
-          <View role="table" aria-label="Leaderboard">
+          <View role="table" aria-label={title}>
             <View role="row" style={styles.row}>
               <Heading label="#" spokenLabel="Rank" style={styles.rank} />
               <Heading label="Player" style={styles.name} />
               <Heading label="W" spokenLabel="Wins" style={styles.wins} />
               <Heading label="L" spokenLabel="Losses" style={styles.count} />
-              <Heading label="T" spokenLabel="Ties" style={styles.count} />
+              {hasTies && <Heading label="T" spokenLabel="Ties" style={styles.count} />}
               <Heading label="Win%" spokenLabel="Win percentage" style={styles.percentage} />
               <Heading label="GP" spokenLabel="Games played" style={styles.count} />
             </View>
             {rows.map((row) => (
-              <Row key={row.player.id} row={row} onOpen={() => onOpenPlayer(row.player.id)} />
+              <Row
+                key={row.player.id}
+                row={row}
+                hasTies={hasTies}
+                onOpen={() => onOpenPlayer(row.player.id)}
+              />
             ))}
           </View>
         )}
@@ -87,7 +99,9 @@ function Heading({ label, spokenLabel, style }: HeadingProps) {
   );
 }
 
-function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
+type RowProps = { row: LeaderboardRow; hasTies: boolean; onOpen: () => void };
+
+function Row({ row, hasTies, onOpen }: RowProps) {
   const { player, rank, wins, losses, ties, winPercentage, gamesPlayed } = row;
   return (
     <View role="row" style={[styles.row, player.isYou && styles.you]}>
@@ -105,7 +119,7 @@ function Row({ row, onOpen }: { row: LeaderboardRow; onOpen: () => void }) {
         {wins}
       </Text>
       <Cell style={styles.count}>{losses}</Cell>
-      <Cell style={styles.count}>{ties}</Cell>
+      {hasTies && <Cell style={styles.count}>{ties}</Cell>}
       <Cell style={styles.percentage}>{winPercentage.toFixed(1)}</Cell>
       <Cell style={styles.count}>{gamesPlayed}</Cell>
     </View>

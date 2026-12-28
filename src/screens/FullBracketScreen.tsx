@@ -11,7 +11,7 @@ import {
 import { BracketKindLine } from './BracketKindLine';
 import { Button } from './Button';
 import { nameMatch, nameRound } from './matchNames';
-import { Page, type PageLink, PageScroll, TitleRow } from './Page';
+import { type GroupLink, Page, type PageLink, PageScroll, TitleRow } from './Page';
 import { scrollIntoView } from './scrollIntoView';
 import { colors, shared } from './style';
 
@@ -26,18 +26,21 @@ type FullBracketScreenProps = {
   /** Opens a match in a bowl to pick its sides. */
   onPickSides: (position: MatchPosition) => void;
   onShowRounds: () => void;
-  back: PageLink;
+  /** One of these: `groupLink` where it is the first page of a tab. */
+  back?: PageLink;
+  groupLink?: GroupLink;
 };
 
 /** Shows a whole bracket, with a column for each round and lines from match to match. */
 export function FullBracketScreen(props: FullBracketScreenProps) {
-  const { bracket, start, isGameSaved, onOpenMatch, onPickSides, onShowRounds, back } = props;
+  const { bracket, start, isGameSaved, onOpenMatch, onPickSides } = props;
+  const { onShowRounds, back, groupLink } = props;
   const { name, rounds, playing, nextToPlay, champion } = bracket;
   // Kept, so that the page doesn't move by itself when a result comes in.
   const [first] = useState(() => start ?? nextToPlay);
 
   return (
-    <Page back={back} isWide>
+    <Page back={back} group={groupLink} isWide>
       <PageScroll>
         <TitleRow title={name} above={<BracketKindLine isBowl={bracket.isBowl} />}>
           <Button label="Rounds" look="plain" onPress={onShowRounds} />

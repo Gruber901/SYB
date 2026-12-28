@@ -19,7 +19,7 @@ import { Choice } from './Choice';
 import { count } from './count';
 import { nameMatch, nameRound } from './matchNames';
 import { MatchupSides } from './MatchupSides';
-import { Page, type PageLink, PageScroll, TitleRow } from './Page';
+import { type GroupLink, Page, type PageLink, PageScroll, TitleRow } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { scrollIntoView } from './scrollIntoView';
 import { colors, shared, targets } from './style';
@@ -44,7 +44,11 @@ type BracketScreenProps = {
   onShowFull: () => void;
   /** Called once the bracket is deleted. */
   onDeleted: () => void;
-  back: PageLink;
+  /** Goes on from a finished bowl to start or open another. Missing outside Bowl's tab. */
+  onNext?: () => void;
+  /** One of these: `groupLink` where it is the first page of a tab. */
+  back?: PageLink;
+  groupLink?: GroupLink;
 };
 
 /**
@@ -55,7 +59,7 @@ type BracketScreenProps = {
 export function BracketScreen(props: BracketScreenProps) {
   const { session, bracket, start, isGameSaved, onHideSaved } = props;
   const { onOpenMatch, onPickSides } = props;
-  const { onLeave, onShowFull, onDeleted, back } = props;
+  const { onLeave, onShowFull, onDeleted, onNext, back, groupLink } = props;
   const { isBowl, rounds, playing, nextToPlay, teams, champion, finishedOn, canReorder } = bracket;
   const [round, setRound] = useState(
     () => start?.round ?? nextToPlay?.round ?? rounds.length - 1,
@@ -65,6 +69,7 @@ export function BracketScreen(props: BracketScreenProps) {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const saving = useSaving();
   const deleting = useSaving();
+  const kind = isBowl ? 'bowl' : 'bracket';
   const teamWord = isBowl ? 'quarterback' : 'team';
   const moving = teams.find(({ id }) => id === movingId);
   /** The slot of the matchup being played, if it is in this round. */
@@ -121,9 +126,9 @@ export function BracketScreen(props: BracketScreenProps) {
     const { gameCount } = bracket;
     const effect =
       gameCount === 0
-        ? 'It has no games yet.'
-        : `${count(gameCount, 'game')} will be deleted with it, and stop counting for everyone.`;
-    return `Delete this bracket? ${effect} You can restore it from “Recently deleted” in Brackets.`;
+        ? `It has no ${isBowl ? 'results' : 'games'} yet.`
+        : `${count(gameCount, isBowl ? 'result' : 'game')} will be deleted with it, and stop counting for everyone.`;
+    return `Delete this ${kind}? ${effect} You can restore it from “Recently deleted” in ${isBowl ? 'History' : 'Brackets'}.`;
   }
 
   function describeStep(): string | undefined {
@@ -203,9 +208,12 @@ export function BracketScreen(props: BracketScreenProps) {
   return (
     <Page
       back={back}
+      group={groupLink}
       main={
         isReordering ? (
           <Button label="Done" onPress={stopReordering} />
+        ) : champion && onNext ? (
+          <Button label="Next bowl" onPress={onNext} />
         ) : (
           playing &&
           playingMatchup && (
@@ -324,7 +332,7 @@ export function BracketScreen(props: BracketScreenProps) {
               />
             )}
             <ButtonWithWarning
-              label="Delete bracket"
+              label={`Delete ${kind}`}
               warning={describeDeleting()}
               confirmLabel="Yes, delete"
               disabled={saving.isSaving || deleting.isSaving}
@@ -333,7 +341,7 @@ export function BracketScreen(props: BracketScreenProps) {
           </View>
         )}
       </PageScroll>
-      <SavingProblem saving={deleting} failure="The bracket wasn’t deleted." />
+      <SavingProblem saving={deleting} failure={`The ${kind} wasn’t deleted.`} />
       <SavingProblem
         saving={saving}
         failure={isReordering ? 'The order wasn’t changed.' : 'The result wasn’t saved.'}

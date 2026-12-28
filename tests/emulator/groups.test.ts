@@ -16,6 +16,7 @@ import { afterAll, expect, test, vi } from 'vitest';
 
 import {
   createGroupSession,
+  type GroupType,
   type GroupView,
   type SessionState,
 } from '../../src/session/groupSession';
@@ -32,6 +33,7 @@ import type {
   PlayerRecord,
   RecordUpdate,
   Storage,
+  StoredRecord,
 } from '../../src/storage/storage';
 
 const DOCUMENTS_URL =
@@ -156,10 +158,10 @@ function until<S extends Exclude<SessionState['status'], 'failed'>>(
   });
 }
 
-async function createGroup(storage: Storage) {
+async function createGroup(storage: Storage, type: GroupType = 'basic') {
   const session = openSession(storage);
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type, groupName: 'Sunday Football', playerName: 'Sam' });
   return (await until(session, 'group')).group;
 }
 
@@ -369,6 +371,74 @@ test.concurrent('a member can rename the group but only the creator can delete i
 
   await creator.deleteGroup();
   await until(member, 'no-group');
+});
+
+test.concurrent('a group is created with a known type, which never changes', async () => {
+  const { storage } = await connectPhone();
+  const userId = await userIdOf(storage);
+  const refused = { code: 'permission-denied' };
+  const recordsOf = (groupFields: object) => {
+    const groupId = crypto.randomUUID();
+    const own = newFields(userId);
+    return [
+      { ...own, kind: 'group', id: groupId, name: 'Mine', creatorId: userId, ...groupFields },
+      {
+        ...own,
+        kind: 'player',
+        id: 'p',
+        groupId,
+        name: 'Sam',
+        memberId: userId,
+        hidden: false,
+        startingTotals: { wins: 0, losses: 0, ties: 0 },
+      },
+      { ...own, kind: 'member', id: userId, groupId, playerId: 'p' },
+    ] as StoredRecord[];
+  };
+
+  await expect(storage.write(recordsOf({}))).rejects.toMatchObject(refused);
+  await expect(storage.write(recordsOf({ type: 'chess' }))).rejects.toMatchObject(refused);
+  for (const [type, other] of [
+    ['basic', 'bowl'],
+    ['bowl', 'basic'],
+  ]) {
+    const records = recordsOf({ type });
+    await storage.write(records);
+    const changes = { type: other, updatedAt: 2 } as object;
+    await expect(storage.update(records[0], changes)).rejects.toMatchObject(refused);
+  }
+});
+
+test.concurrent('the access rules refuse what a group’s type doesn’t have', async () => {
+  const { storage } = await connectPhone();
+  const userId = await userIdOf(storage);
+  const { id: bowlGroupId } = await createGroup(storage, 'bowl');
+  const session = openSession(storage);
+  await until(session, 'group');
+  const basicId = await createBasicGroup(session);
+  const teams = ['sam', 'alex', 'pat', 'kim'].map((id) => ({ id, name: id, playerIds: [id] }));
+  const recordsIn = (groupId: string) => {
+    const own = { ...newFields(userId), groupId };
+    const bracket = { ...own, kind: 'bracket', name: 'Christmas Cup', teams } as const;
+    return {
+      teams: { ...own, kind: 'current-teams', id: groupId, teams },
+      game: gameIn(groupId, userId),
+      teamBracket: { ...bracket, id: 'cup' },
+      bowl: { ...bracket, id: 'bowl', bowl: { captains: {} } },
+    } as Record<'teams' | 'game' | 'teamBracket' | 'bowl', StoredRecord>;
+  };
+  const refused = { code: 'permission-denied' };
+
+  const basic = recordsIn(basicId);
+  await expect(storage.write([basic.bowl])).rejects.toMatchObject(refused);
+  for (const record of [basic.teams, basic.game, basic.teamBracket]) {
+    await storage.write([record]);
+  }
+  const bowl = recordsIn(bowlGroupId);
+  for (const record of [bowl.teams, bowl.game, bowl.teamBracket]) {
+    await expect(storage.write([record])).rejects.toMatchObject(refused);
+  }
+  await storage.write([bowl.bowl]);
 });
 
 test.concurrent('a deleted group cannot be changed or brought back', async () => {
@@ -710,7 +780,7 @@ test.concurrent('a removed member can no longer read, change or rejoin the group
     creatorStorage,
     groupId,
   );
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Alex' });
   await untilGroup(session, ({ group }) => group.name === 'Basketball');
   session.openGroup(groupId);
   const data = await readGroup(storage, groupId);
@@ -1003,6 +1073,12 @@ test.concurrent('the access rules refuse brackets that would break the group', a
   await storage.update(bracket, { teams: listTeams(4).reverse() });
 });
 
+/** Creates a basic group beside the bowl group that is open, and returns its ID. */
+async function createBasicGroup(session: ReturnType<typeof openSession>) {
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Sam' });
+  return (await untilGroup(session, ({ group }) => group.name === 'Basketball')).id;
+}
+
 /** Adds players until the group has 4, and starts a bowl with them. */
 async function startBowl(session: ReturnType<typeof openSession>) {
   for (let count = groupIn(session).players.length; count < 4; count++) {
@@ -1014,7 +1090,7 @@ async function startBowl(session: ReturnType<typeof openSession>) {
 
 test.concurrent('sides picked on one phone reach the other, which can change them', async () => {
   const { storage } = await connectPhone();
-  const { id: groupId } = await createGroup(storage);
+  const { id: groupId } = await createGroup(storage, 'bowl');
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
   await untilGroup(member, ({ group }) => group.players.length > 1);
@@ -1073,14 +1149,15 @@ test.concurrent('sides picked on one phone reach the other, which can change the
 
 test.concurrent('the access rules refuse bowls and sides that would break the group', async () => {
   const { storage } = await connectPhone();
-  const { id: groupId } = await createGroup(storage);
+  const { id: groupId } = await createGroup(storage, 'bowl');
   const session = openSession(storage);
   await until(session, 'group');
   const id = await startBowl(session);
   await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
   const data = await readGroup(storage, groupId);
   const [bowl] = data.brackets;
-  const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID() };
+  const basicId = await createBasicGroup(session);
+  const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID(), groupId: basicId };
   delete teamBracket.bowl;
   await storage.write([teamBracket]);
   const refused = { code: 'permission-denied' };
@@ -1110,7 +1187,11 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
   for (const spoiled of [
     { id: `${id}-${one}-${three}` },
     { groupId: 'another-group-id' },
-    { id: `${teamBracket.id}-${one}-${two}`, bracketId: teamBracket.id },
+    {
+      id: `${teamBracket.id}-${one}-${two}`,
+      groupId: basicId,
+      bracketId: teamBracket.id,
+    },
     { id: `no-bowl-${one}-${two}`, bracketId: 'no-bowl' },
     // In the other order, the two could have a second record.
     { id: `${id}-${two}-${one}`, quarterbackIds: [two, one] },
@@ -1231,7 +1312,7 @@ test.concurrent('the access rules refuse bowls and sides that would break the gr
 
 test.concurrent('someone who leaves a bowl is added after those who left before', async () => {
   const { storage } = await connectPhone();
-  const { id: groupId } = await createGroup(storage);
+  const { id: groupId } = await createGroup(storage, 'bowl');
   const creator = openSession(storage);
   const { session: member } = await connectMember(storage, groupId);
   await untilGroup(member, ({ group }) => group.players.length > 1);
@@ -1251,7 +1332,8 @@ test.concurrent('someone who leaves a bowl is added after those who left before'
   const [first, second] = bowl.departures!;
   const third = { playerId: three, date: '2026-12-25' };
   const byCreator = { updatedBy: await userIdOf(storage) };
-  const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID() };
+  const basicId = await createBasicGroup(creator);
+  const teamBracket: BracketRecord = { ...bowl, id: crypto.randomUUID(), groupId: basicId };
   delete teamBracket.bowl;
   delete teamBracket.departures;
   await storage.write([{ ...teamBracket, ...byCreator, updatedAt: teamBracket.createdAt }]);
@@ -1781,7 +1863,7 @@ test.concurrent('an account is created, confirmed elsewhere and signed in to', a
 
   await fetch(links[1]);
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Sunday Football', playerName: 'Sam' });
   const { group } = await until(session, 'group');
 
   const second = openSession(connectNewPhone().storage);
@@ -1995,7 +2077,7 @@ test.concurrent('a creator’s deletion that stopped halfway passes on their gro
     },
   });
   await until(session, 'group');
-  await session.createGroup({ groupName: 'Chess', playerName: 'Sam' });
+  await session.createGroup({ type: 'basic', groupName: 'Chess', playerName: 'Sam' });
   const chess = await untilGroup(session, ({ group }) => group.name === 'Chess');
   await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
 
@@ -2044,7 +2126,7 @@ test.concurrent('changes unshared when signing out are shared after signing in a
   await createConfirmedAccount(otherEmail);
   await session.signIn(otherEmail, PASSWORD);
   await until(session, 'no-group');
-  await session.createGroup({ groupName: 'Basketball', playerName: 'Pat' });
+  await session.createGroup({ type: 'basic', groupName: 'Basketball', playerName: 'Pat' });
   const other = await until(session, 'group');
   expect(other.groups).toMatchObject([{ name: 'Basketball' }]);
   await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
@@ -2082,7 +2164,7 @@ test.concurrent('the access rules refuse anonymous and unconfirmed accounts', as
       () => storage.write([{ ...own, kind: 'guest', groupId, code }]),
       () =>
         storage.write([
-          { ...own, id: ownGroupId, kind: 'group', name: 'Mine', creatorId: userId },
+          { ...own, id: ownGroupId, kind: 'group', type: 'basic', name: 'Mine', creatorId: userId },
           {
             ...own,
             id: 'p',

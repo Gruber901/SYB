@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { BracketView } from '../session/groupSession';
 import { BracketCard } from './BracketCard';
 import { Button } from './Button';
-import { Page, type PageLink, PageScroll } from './Page';
+import { type GroupLink, Page, PageScroll } from './Page';
 import { shared } from './style';
 
 type BracketsScreenProps = {
@@ -16,7 +16,7 @@ type BracketsScreenProps = {
   onOpen: (bracketId: string) => void;
   onOpenDeleted: () => void;
   onCreate: () => void;
-  groupLink: PageLink;
+  groupLink: GroupLink;
 };
 
 /** Lists the group's brackets, those still being played first. */

@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import type { GroupSession } from '../session/groupSession';
+import type { GroupSession, GroupType } from '../session/groupSession';
 import { Button } from './Button';
+import { GroupTypeCard } from './GroupTypeCard';
+import { GROUP_TYPES } from './groupTypes';
 import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
@@ -19,6 +21,7 @@ type CreateGroupScreenProps = {
 };
 
 export function CreateGroupScreen({ session, back, onOpenAccount }: CreateGroupScreenProps) {
+  const [type, setType] = useState<GroupType>();
   const [groupName, setGroupName] = useState('');
   const [playerName, setPlayerName] = useState('');
   const [isCreated, setIsCreated] = useState(false);
@@ -32,14 +35,17 @@ export function CreateGroupScreen({ session, back, onOpenAccount }: CreateGroupS
   const canCreate = !isBusy && missing === undefined;
 
   function describeMissing(): string | undefined {
+    if (!type) return 'Choose what your group plays';
     if (groupName.trim() === '') return 'Name the group to create it';
     if (playerName.trim() === '') return 'Type your name to create the group';
     return undefined;
   }
 
   async function create() {
-    if (!canCreate) return;
-    setIsCreated(await saving.save(() => session.createGroup({ groupName, playerName })));
+    if (!canCreate || !type) return;
+    setIsCreated(
+      await saving.save(() => session.createGroup({ type, groupName, playerName })),
+    );
   }
 
   /** Links open in the browser, so the home screen app needs its own way to follow one. */
@@ -62,7 +68,21 @@ export function CreateGroupScreen({ session, back, onOpenAccount }: CreateGroupS
     >
       <PageScroll title="Create a group" icon="group">
         <Text style={shared.body}>
-          A group is your friends, with the games, brackets and leaderboard you share.
+          A group is your friends, with the results and leaderboard you share.
+        </Text>
+        <View role="group" aria-label="Type of group" style={styles.types}>
+          {(Object.keys(GROUP_TYPES) as GroupType[]).map((each) => (
+            <GroupTypeCard
+              key={each}
+              type={each}
+              isChosen={each === type}
+              disabled={isBusy}
+              onPress={() => setType(each)}
+            />
+          ))}
+        </View>
+        <Text style={shared.body}>
+          You can’t change the type later. For another one, create another group.
         </Text>
         <NameField
           label="Group name"
@@ -107,3 +127,5 @@ export function CreateGroupScreen({ session, back, onOpenAccount }: CreateGroupS
     </Page>
   );
 }
+
+const styles = StyleSheet.create({ types: { gap: 8 } });

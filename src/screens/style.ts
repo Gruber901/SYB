@@ -25,6 +25,9 @@ export const colors = {
   loser: '#c8102e',
   /** Errors and delete buttons. */
   problem: '#9b1c1c',
+  /** The accent of each type of group. */
+  basic: '#0b5cad',
+  bowl: '#7b4a1e',
 };
 
 /** Blue, orange, cyan and gold. Text on them is `colors.text`, since white is too faint. */
