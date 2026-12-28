@@ -16,7 +16,7 @@ export type RecordFields = {
 export type GroupRecord = RecordFields & {
   kind: 'group';
   name: string;
-  /** Sign-in ID of the member who created the group. */
+  /** Sign-in ID of the member who created the group, or whom its creator passed it on to. */
   creatorId: string;
 };
 
@@ -227,8 +227,8 @@ export type AccountProblem =
   | 'wrong-password'
   /** What the session reports if some changes made on this phone aren't shared yet. */
   | 'unshared-changes'
-  /** What the session reports to someone who created a group that is still there. */
-  | 'group-creator'
+  /** What the session reports until each group the person created is passed on or deleted. */
+  | 'unsettled-groups'
   | 'email-in-use'
   | 'invalid-email'
   | 'no-connection'
@@ -339,6 +339,9 @@ export interface Storage {
    * this fails without signal.
    */
   loadMemberships(userId: string): Promise<Membership[]>;
+
+  /** Finds a group's players. Asks the database, so this fails without signal. */
+  loadPlayers(groupId: string): Promise<PlayerRecord[]>;
 
   /** Reports the person's member records now and after every change. */
   watchMemberships(

@@ -4714,23 +4714,150 @@ test('deleting an account needs the password, a connection and all changes share
   expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Jo', 'Sam']);
 });
 
-test('the creator of a group cannot delete their account, and stays in every group', async () => {
-  const database = createInMemoryDatabase();
-  const { creator, session } = await createGroupWithAlex(database);
+/** Alex is in Sam's group, and created Basketball, with Pat and Jo in it, and Chess, alone. */
+async function createGroupsOfAlex(database: Database, phone = database.connect()) {
+  const { creator, session } = await createGroupWithAlex(database, phone);
   await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
   await untilOpen(session, 'Basketball');
+  const link = await inviteLinkFrom(session);
+  const [pat, jo] = [openLink(database, 'pat', link), openLink(database, 'jo', link)];
+  for (const [friend, name] of [[pat, 'Pat'], [jo, 'Jo']] as const) {
+    await until(friend, 'invited');
+    await friend.join(name);
+    await untilOpen(friend, 'Basketball');
+  }
+  await session.addPlayer('Has no account');
+  await session.createGroup({ groupName: 'Chess', playerName: 'Alex' });
+  await untilOpen(session, 'Chess');
+  const [basketball, chess] = await session.loadCreatedGroups();
+  return { creator, session, pat, jo, basketball, chess };
+}
 
-  expect(await session.deleteAccount(ALEX.password)).toBe('group-creator');
+test('someone sees the groups they created, with the members who could take each over', async () => {
+  const database = createInMemoryDatabase();
+  const { session, pat, jo, basketball, chess } = await createGroupsOfAlex(database);
 
-  expect(namesOf(groupStateOf(session).groups)).toEqual(['Basketball', 'Sunday Football']);
-  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Sam']);
+  expect(basketball).toEqual({
+    id: groupIn(pat).id,
+    name: 'Basketball',
+    others: [
+      { id: playerNamed(jo, 'Jo').id, name: 'Jo' },
+      { id: playerNamed(pat, 'Pat').id, name: 'Pat' },
+    ],
+  });
+  expect(chess).toEqual({ id: groupIn(session).id, name: 'Chess', others: [] });
 
   // A group that was deleted doesn't count.
   await session.deleteGroup();
-  await untilOpen(session, 'Sunday Football');
-  expect(await session.deleteAccount(ALEX.password)).toBeUndefined();
-  await until(session, 'signed-out');
+  expect(namesOf(await session.loadCreatedGroups())).toEqual(['Basketball']);
 });
+
+test('a creator deletes their account, and passes on each group or deletes it', async () => {
+  const database = createInMemoryDatabase();
+  const { creator, session, pat, jo, basketball, chess } = await createGroupsOfAlex(database);
+  await session.createGroup({ groupName: 'Tennis', playerName: 'Alex' });
+  await untilOpen(session, 'Tennis');
+  const friend = openLink(database, 'phone-4', await inviteLinkFrom(session));
+  await until(friend, 'invited');
+  await friend.join('Kim');
+  await untilOpen(friend, 'Tennis');
+  const tennis = groupIn(friend);
+
+  const problem = await session.deleteAccount(ALEX.password, {
+    [basketball.id]: playerNamed(pat, 'Pat').id,
+    [chess.id]: null,
+    [tennis.id]: playerNamed(friend, 'Kim').id,
+  });
+
+  expect(problem).toBeUndefined();
+  await until(session, 'signed-out');
+  expect(namesOf(groupIn(creator).hiddenPlayers)).toEqual(['Alex']);
+  expect(playerNamed(friend, 'Kim').isCreator).toBe(true);
+  expect(namesOf(groupIn(pat).hiddenPlayers)).toEqual(['Alex']);
+  expect(playerNamed(jo, 'Pat').isCreator).toBe(true);
+  expect(groupIn(jo).canDelete).toBe(false);
+
+  // The new creator can do what the old one could.
+  await pat.removeAccess(playerNamed(pat, 'Jo').id);
+  await until(jo, 'no-group');
+  await pat.deleteGroup();
+  await until(pat, 'no-group');
+});
+
+test('nothing changes until every group that someone created is settled', async () => {
+  const database = createInMemoryDatabase();
+  const { creator, session, pat, jo, basketball, chess } = await createGroupsOfAlex(database);
+  const [patId, joId] = [playerNamed(pat, 'Pat').id, playerNamed(jo, 'Jo').id];
+  const noAccountId = playerNamed(pat, 'Has no account').id;
+  const alexId = playerNamed(pat, 'Alex').id;
+
+  for (const settled of [
+    {},
+    { [basketball.id]: patId },
+    { [chess.id]: null },
+    // It has other members, who weren't warned of this.
+    { [basketball.id]: null, [chess.id]: null },
+    { [basketball.id]: noAccountId, [chess.id]: null },
+    { [basketball.id]: alexId, [chess.id]: null },
+    { [basketball.id]: patId, [chess.id]: patId },
+  ]) {
+    expect(await session.deleteAccount(ALEX.password, settled)).toBe('unsettled-groups');
+  }
+
+  // Whoever was picked may have left meanwhile.
+  await untilOpen(session, 'Chess');
+  session.openGroup(basketball.id);
+  await untilOpen(session, 'Basketball');
+  await session.removeAccess(joId);
+  expect(
+    await session.deleteAccount(ALEX.password, { [basketball.id]: joId, [chess.id]: null }),
+  ).toBe('unsettled-groups');
+
+  expect(namesOf(groupStateOf(session).groups)).toEqual([
+    'Basketball',
+    'Chess',
+    'Sunday Football',
+  ]);
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Sam']);
+  expect(playerNamed(pat, 'Alex').isCreator).toBe(true);
+});
+
+test.each([1, 2, 3])(
+  'a creator’s deletion that stopped after %i groups is finished by repeating it',
+  async (works) => {
+    const database = createInMemoryDatabase();
+    const phone = database.connect();
+    let calls = 0;
+    let isBroken = false;
+    const failing: InMemoryPhone = {
+      ...phone,
+      async updateNow(updates) {
+        if (isBroken && calls++ === works) throw new Error('The connection was lost');
+        await phone.updateNow(updates);
+      },
+      async deleteAccount() {
+        if (isBroken) throw new Error('The connection was lost');
+        await phone.deleteAccount();
+      },
+    };
+    const { creator, session, pat, basketball, chess } = await createGroupsOfAlex(
+      database,
+      failing,
+    );
+    const settled = { [basketball.id]: playerNamed(pat, 'Pat').id, [chess.id]: null };
+
+    isBroken = true;
+    await expect(session.deleteAccount(ALEX.password, settled)).rejects.toThrow();
+    isBroken = false;
+    expect(await session.deleteAccount(ALEX.password, settled)).toBeUndefined();
+
+    await until(session, 'signed-out');
+    expect(namesOf(groupIn(creator).hiddenPlayers)).toEqual(['Alex']);
+    expect(namesOf(groupIn(pat).hiddenPlayers)).toEqual(['Alex']);
+    expect(playerNamed(pat, 'Pat').isCreator).toBe(true);
+    expect(await session.signIn(ALEX.email, ALEX.password)).toBe('wrong-email-or-password');
+  },
+);
 
 test.each([
   ['between two groups', 'updateNow', 1, 'group'],

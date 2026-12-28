@@ -73,6 +73,7 @@ import {
   isRefusal,
   type MatchupRecord,
   type MemberRecord,
+  type Membership,
   type PlayerRecord,
   type RecordChanges,
   type RecordFields,
@@ -399,6 +400,15 @@ export type NameMatch = ListedPlayer & { isTaken: boolean };
 
 export type GroupSummary = { id: string; name: string };
 
+/** A group that someone created, and the other members, who could take it over. */
+export type CreatedGroup = GroupSummary & { others: ListedPlayer[] };
+
+/**
+ * What becomes of each group that someone created, by its ID: the player ID of its new
+ * creator, or null to delete it, which only a group without other members can be.
+ */
+export type SettledGroups = Record<string, string | null>;
+
 export type SessionState =
   /** Nobody is signed in on this browser. */
   | {
@@ -477,12 +487,18 @@ export type GroupSession = {
    */
   changePassword(current: string, next: string): Promise<AccountProblem | undefined>;
 
+  /** Finds the groups to settle before `deleteAccount`. Fails without signal. */
+  loadCreatedGroups(): Promise<CreatedGroup[]>;
   /**
    * Deletes the account of whoever is signed in, for good. Their player in each group is
    * hidden, and its name is free. If this fails halfway, doing it again finishes it.
-   * Changes nothing while there are unshared changes, or for a group's creator.
+   * Changes nothing while there are unshared changes, or a group they created that isn't
+   * settled as its members are now.
    */
-  deleteAccount(password: string): Promise<AccountProblem | undefined>;
+  deleteAccount(
+    password: string,
+    settled?: SettledGroups,
+  ): Promise<AccountProblem | undefined>;
 
   /**
    * Signs out, with or without signal. Changes that weren't shared yet are kept, and
@@ -774,6 +790,40 @@ export function createGroupSession({
     if (password.length < MIN_PASSWORD_LENGTH) {
       throw new Error(`A password needs ${MIN_PASSWORD_LENGTH} characters`);
     }
+  }
+
+  /** The person's groups. Nobody can change a deleted one, or open it again. */
+  async function loadCurrentMemberships(userId: string): Promise<Membership[]> {
+    const memberships = await storage.loadMemberships(userId);
+    return memberships.filter(({ group }) => !group.deleted);
+  }
+
+  /** The players in a group who are members, other than this person. */
+  async function loadOtherMembers(groupId: string, userId: string): Promise<PlayerRecord[]> {
+    const players = await storage.loadPlayers(groupId);
+    return players.filter(({ memberId }) => memberId !== null && memberId !== userId);
+  }
+
+  /** The changes that take someone out of a group, or nothing if it isn't settled. */
+  async function changesToLeave(
+    { member, group, player }: Membership,
+    settled: SettledGroups,
+  ): Promise<RecordUpdate[] | undefined> {
+    const userId = member.id;
+    const changed = changedBy(userId);
+    const leaving: RecordUpdate[] = [
+      { record: member, changes: { ...changed, deleted: true } },
+      { record: player, changes: { ...changed, memberId: null, hidden: true } },
+    ];
+    if (group.creatorId !== userId) return leaving;
+    const others = await loadOtherMembers(group.id, userId);
+    if (others.length === 0) {
+      if (settled[group.id] !== null) return undefined;
+      return [{ record: group, changes: { ...changed, deleted: true } }];
+    }
+    const creatorId = others.find(({ id }) => id === settled[group.id])?.memberId;
+    if (!creatorId) return undefined;
+    return [{ record: group, changes: { ...changed, creatorId } }, ...leaving];
   }
 
   async function sendConfirmation() {
@@ -1393,23 +1443,33 @@ export function createGroupSession({
       return runWithPassword(() => storage.changePassword(current, next));
     },
 
-    async deleteAccount(password) {
+    async loadCreatedGroups() {
+      const userId = requireUserId();
+      const memberships = await loadCurrentMemberships(userId);
+      const created = memberships.filter(({ group }) => group.creatorId === userId);
+      const groups = await Promise.all(
+        created.map(async ({ group }) => ({
+          id: group.id,
+          name: group.name,
+          others: listPlayers({ players: await loadOtherMembers(group.id, userId) }),
+        })),
+      );
+      return groups.sort(byName);
+    },
+
+    async deleteAccount(password, settled = {}) {
       if (hasUnsharedChanges) return 'unshared-changes';
       const userId = requireUserId();
       const checked = await runWithPassword(() => storage.checkPassword(password));
       if (checked) return checked;
       return runForProblem(async () => {
-        const memberships = await storage.loadMemberships(userId);
-        // Nobody can change a deleted group, or open it again.
-        const current = memberships.filter(({ group }) => !group.deleted);
-        if (current.some(({ group }) => group.creatorId === userId)) return 'group-creator';
-        for (const { member, player } of current) {
-          const changed = changedBy(userId);
-          await storage.updateNow([
-            { record: member, changes: { ...changed, deleted: true } },
-            { record: player, changes: { ...changed, memberId: null, hidden: true } },
-          ]);
-        }
+        const memberships = await loadCurrentMemberships(userId);
+        const leaving = await Promise.all(
+          memberships.map((membership) => changesToLeave(membership, settled)),
+        );
+        // Before any of them is left, since that can't be undone.
+        if (!leaving.every((updates) => updates !== undefined)) return 'unsettled-groups';
+        for (const updates of leaving) await storage.updateNow(updates);
         // Last, since only its owner can do the rest.
         await storage.deleteAccount();
         return undefined;
@@ -1929,14 +1989,13 @@ function isSameName(a: string, b: string): boolean {
  * The players that this person can join as. One they already have is among them, since
  * this phone shows it as theirs before the database accepts that they joined.
  */
-function listFreePlayers({ group, players }: InvitedGroupData, userId: string) {
+function listFreePlayers({ players }: InvitedGroupData, userId: string) {
   return listPlayers({
-    group,
     players: players.filter(({ memberId }) => memberId === null || memberId === userId),
   });
 }
 
-function listPlayers({ players }: InvitedGroupData): ListedPlayer[] {
+function listPlayers({ players }: Pick<GroupData, 'players'>): ListedPlayer[] {
   return players
     .filter((player) => !player.deleted)
     .map(({ id, name }) => ({ id, name }))

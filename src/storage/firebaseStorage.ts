@@ -384,6 +384,13 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       return memberships.flat();
     },
 
+    async loadPlayers(groupId) {
+      const { docs } = await getDocsFromServer(
+        collection(firestore, 'groups', groupId, 'players'),
+      );
+      return docs.map((d) => d.data() as PlayerRecord);
+    },
+
     watchMemberships(userId, onData, onError) {
       return onSnapshot(
         membershipsOf(userId),

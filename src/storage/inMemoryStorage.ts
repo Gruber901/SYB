@@ -299,6 +299,10 @@ export function createInMemoryDatabase() {
           return { member, group, player: players.find(({ id }) => id === member.playerId)! };
         });
       },
+      async loadPlayers(groupId) {
+        checkSignal();
+        return readGroup(records, groupId)!.players;
+      },
       watchMemberships(memberId, onData) {
         return watch(() =>
           onData(

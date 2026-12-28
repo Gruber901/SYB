@@ -14,8 +14,8 @@ const DESCRIPTIONS: Record<AccountProblem, string> = {
   'no-connection': 'This needs a connection. Connect to the internet, then try again.',
   'unshared-changes':
     'Some of your changes haven’t been shared yet. Connect to the internet and wait until they are, then try again.',
-  'group-creator':
-    'You created a group that your friends may still use, so you can’t delete your account yet.',
+  'unsettled-groups':
+    'The groups you created, or who is in them, have changed. Check them above, then try again.',
   'too-many-tries': 'That was tried too many times. Wait a few minutes, then try again.',
 };
 

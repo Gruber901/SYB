@@ -115,10 +115,15 @@ service cloud.firestore {
         && hasValidName()
         && existsAfter(memberPath(groupId, request.auth.uid));
       allow update: if canChangeGroup(groupId)
-        && isChangeTo(['name'])
-        && hasValidName()
-        && (request.resource.data.deleted == false
-          || resource.data.creatorId == request.auth.uid);
+        && ((isChangeTo(['name'])
+            && hasValidName()
+            && (request.resource.data.deleted == false
+              || resource.data.creatorId == request.auth.uid))
+          // The creator passes the group on to someone who is still a member.
+          || (isChangeTo(['creatorId'])
+            && request.resource.data.deleted == false
+            && resource.data.creatorId == request.auth.uid
+            && getAfter(memberPath(groupId, request.resource.data.creatorId)).data.deleted == false));
 
       match /players/{playerId} {
         allow read: if isMember(groupId) || isGuest(groupId);
@@ -263,7 +268,8 @@ service cloud.firestore {
         allow create: if (isCreatingGroup(groupId) || isGuest(groupId))
           && isOwnNewMember();
         // Someone whose access was removed rejoins with a new link, the creator
-        // removes someone else's access, or anyone but the creator leaves.
+        // removes someone else's access, or anyone but the creator leaves. The creator
+        // can leave in the same change that passes the group on.
         allow update: if (resource.data.deleted == true
             && isGuest(groupId)
             && isOwnNewMember())
@@ -272,7 +278,7 @@ service cloud.firestore {
             && request.resource.data.deleted == true
             && getAfter(playerPath(groupId, resource.data.playerId)).data.memberId == null
             && (userId == request.auth.uid
-              ? get(groupPath(groupId)).data.creatorId != userId
+              ? getAfter(groupPath(groupId)).data.creatorId != userId
               : (get(groupPath(groupId)).data.creatorId == request.auth.uid
                 && isResettingInvite(groupId))));
 
