@@ -67,6 +67,7 @@ import {
   type GameRecord,
   type GroupData,
   type GroupRecord,
+  type GuestRecord,
   type InvitedGroupData,
   type InviteRecord,
   isRefusal,
@@ -118,7 +119,7 @@ export type PlayerView = {
   startingTotals: StartingTotals;
   /** Whether the player can be deleted outright, rather than only hidden. */
   canDelete: boolean;
-  /** Whether this person may remove the access of phones linked to the player. */
+  /** Whether this person may remove the access of the member who is this player. */
   canRemoveAccess: boolean;
 };
 
@@ -393,6 +394,9 @@ export type GroupView = {
 
 export type ListedPlayer = { id: string; name: string };
 
+/** A listed player whose name was typed, and whether someone else already is them. */
+export type NameMatch = ListedPlayer & { isTaken: boolean };
+
 export type GroupSummary = { id: string; name: string };
 
 export type SessionState =
@@ -422,7 +426,7 @@ export type SessionState =
   | {
       status: 'invited';
       groupName: string;
-      /** Everyone this person could already be, hidden players included, by name. */
+      /** Everyone whose name is free, hidden players included, by name. */
       players: ListedPlayer[];
     }
   /** The open invite link is incomplete or no longer works. */
@@ -490,11 +494,15 @@ export type GroupSession = {
   openInviteLink(link: string): boolean;
   /**
    * Joins the invited group as a new player, and opens it. If the name is
-   * already listed, returns that player without joining, to ask "Is this you?".
+   * already listed, returns that player without joining, to ask "Is this you?", or
+   * for a different name if it is taken.
    */
-  join(name: string): Promise<ListedPlayer | undefined>;
-  /** Joins the invited group as a player who is already listed, and opens it. */
-  joinAs(playerId: string): Promise<void>;
+  join(name: string): Promise<NameMatch | undefined>;
+  /**
+   * Joins the invited group as a listed player whose name is free, and opens it.
+   * Returns false without joining if the name was just taken.
+   */
+  joinAs(playerId: string): Promise<boolean>;
   /** Leaves the open invite link without joining. */
   dismissInvite(): void;
 
@@ -661,8 +669,8 @@ export type GroupSession = {
   /** Replaces the invite link, so the old one stops working. Members stay in. */
   resetInvite(): Promise<void>;
   /**
-   * Removes the access of every phone linked to the player, except the creator's
-   * own, and resets the invite so they can't rejoin with it. The player stays.
+   * Removes the access of the member who is this player, and resets the invite so
+   * they can't rejoin with it. The player stays, and their name is free again.
    * Refused unless the player's `canRemoveAccess` is true.
    */
   removeAccess(playerId: string): Promise<void>;
@@ -775,12 +783,14 @@ export function createGroupSession({
     userId: string,
     groupId: string,
     name: string,
+    memberId: string | null,
   ): PlayerRecord {
     return {
       ...newRecord(id, userId),
       kind: 'player',
       groupId,
       name,
+      memberId,
       hidden: false,
       startingTotals: NO_STARTING_TOTALS,
     };
@@ -790,13 +800,18 @@ export function createGroupSession({
     return { ...newRecord(userId, userId), kind: 'member', groupId, playerId };
   }
 
-  function requireInvitedGroup(): InvitedGroupData {
-    if (!invitation?.data) throw new Error('No invite is open');
-    return invitation.data;
+  /** Shows an invite's code to the database. Refused unless it is the current one. */
+  function newGuest(userId: string, { groupId, code }: Invitation): GuestRecord {
+    return { ...newRecord(userId, userId), kind: 'guest', groupId, code };
   }
 
-  /** Saves the records that make someone a member. */
-  async function writeJoin(records: StoredRecord[]) {
+  function requireInvitation() {
+    if (!invitation?.data) throw new Error('No invite is open');
+    return { invitation, data: invitation.data };
+  }
+
+  /** Saves records that are refused only if the invite's code isn't the current one. */
+  async function writeAsGuest(records: StoredRecord[]) {
     const used = invitation;
     try {
       await storage.write(records);
@@ -1202,7 +1217,7 @@ export function createGroupSession({
 
     /** Shows the invite's code to the database, then watches what it lets this person see. */
     async function enter(entered: Invitation) {
-      const { groupId, code } = entered;
+      const { groupId } = entered;
       const onError = (error: unknown) => {
         if (invitation !== entered) return;
         if (!isRefusal(error)) return fail(error);
@@ -1211,9 +1226,7 @@ export function createGroupSession({
       };
       entered.stop = () => {};
       try {
-        await storage.write([
-          { ...newRecord(userId, userId), kind: 'guest', groupId, code },
-        ]);
+        await storage.write([newGuest(userId, entered)]);
         if (stopped || invitation !== entered) return;
         entered.stop = storage.watchInvitedGroup(
           groupId,
@@ -1247,7 +1260,7 @@ export function createGroupSession({
       return {
         status: 'invited',
         groupName: data.group.name,
-        players: listPlayers(data),
+        players: listFreePlayers(data, userId),
       };
     }
 
@@ -1376,7 +1389,7 @@ export function createGroupSession({
       const playerId = createId();
       await storage.writeNow([
         { ...newRecord(groupId, userId), kind: 'group', name, creatorId: userId },
-        newPlayer(playerId, userId, groupId, creatorName),
+        newPlayer(playerId, userId, groupId, creatorName, userId),
         newMember(userId, groupId, playerId),
       ]);
       openGroup(groupId);
@@ -1404,27 +1417,41 @@ export function createGroupSession({
     },
 
     async join(name) {
-      const data = requireInvitedGroup();
+      const { data } = requireInvitation();
       const groupId = data.group.id;
       const cleaned = cleanName(name);
-      const listed = listPlayers(data).find((player) => isSameName(player.name, cleaned));
-      if (listed) return listed;
       const userId = requireUserId();
+      const hasName = (player: ListedPlayer) => isSameName(player.name, cleaned);
+      const free = listFreePlayers(data, userId).find(hasName);
+      if (free) return { ...free, isTaken: false };
+      const taken = listPlayers(data).find(hasName);
+      if (taken) return { ...taken, isTaken: true };
       const playerId = createId();
-      await writeJoin([
-        newPlayer(playerId, userId, groupId, cleaned),
+      await writeAsGuest([
+        newPlayer(playerId, userId, groupId, cleaned, userId),
         newMember(userId, groupId, playerId),
       ]);
       return undefined;
     },
 
     async joinAs(playerId) {
-      const data = requireInvitedGroup();
-      if (!listPlayers(data).some(({ id }) => id === playerId)) {
-        throw new Error(`There is no player ${playerId}`);
-      }
+      const { invitation, data } = requireInvitation();
       const userId = requireUserId();
-      await writeJoin([newMember(userId, data.group.id, playerId)]);
+      const isFree = listFreePlayers(data, userId).some(({ id }) => id === playerId);
+      const player = data.players.find(({ id }) => id === playerId);
+      if (!isFree || !player) return false;
+      try {
+        await storage.updateTogether(
+          [{ record: player, changes: { ...changedBy(userId), memberId: userId } }],
+          [newMember(userId, data.group.id, playerId)],
+        );
+        return true;
+      } catch (error) {
+        if (!isRefusal(error)) throw error;
+        // Unless the code changed, which showing it again tells, the name was just taken.
+        await writeAsGuest([newGuest(userId, invitation)]);
+        return false;
+      }
     },
 
     async renameGroup(name) {
@@ -1444,7 +1471,7 @@ export function createGroupSession({
       const cleaned = cleanName(name);
       const userId = requireUserId();
       const playerId = createId();
-      await untilShown(storage.write([newPlayer(playerId, userId, groupId, cleaned)]));
+      await untilShown(storage.write([newPlayer(playerId, userId, groupId, cleaned, null)]));
       return playerId;
     },
 
@@ -1471,7 +1498,7 @@ export function createGroupSession({
     async deletePlayer(playerId) {
       const player = requirePlayer(playerId);
       if (!canDeletePlayer(player, requireOpenGroup())) {
-        throw new Error('A player with a record or a phone linked can only be hidden');
+        throw new Error('A player with a record or an account can only be hidden');
       }
       await deleteNow(player);
     },
@@ -1814,13 +1841,15 @@ export function createGroupSession({
 
     async removeAccess(playerId) {
       const userId = requireUserId();
-      const members = listRemovableMembers(playerId, requireOpenGroup(), userId);
-      if (members.length === 0) {
-        throw new Error('Only the creator can remove access, and only from another phone');
+      const player = requirePlayer(playerId);
+      const member = findRemovableMember(player, requireOpenGroup(), userId);
+      if (!member) {
+        throw new Error('Only the creator can remove access, and only someone else’s');
       }
       const changed = changedBy(userId);
       await storage.updateTogether([
-        ...members.map((record) => ({ record, changes: { ...changed, deleted: true } })),
+        { record: member, changes: { ...changed, deleted: true } },
+        { record: player, changes: { ...changed, memberId: null } },
         { record: requireInvite(), changes: { ...changed, code: createId() } },
       ]);
     },
@@ -1857,6 +1886,17 @@ function readInviteLink(link: string): Invitation | undefined {
 /** Ignores capital letters. Saved names have no surrounding spaces. */
 function isSameName(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * The players that this person can join as. One they already have is among them, since
+ * this phone shows it as theirs before the database accepts that they joined.
+ */
+function listFreePlayers({ group, players }: InvitedGroupData, userId: string) {
+  return listPlayers({
+    group,
+    players: players.filter(({ memberId }) => memberId === null || memberId === userId),
+  });
 }
 
 function listPlayers({ players }: InvitedGroupData): ListedPlayer[] {
@@ -1972,25 +2012,24 @@ function canDeleteGroup(group: GroupRecord, userId: string): boolean {
 
 /** Deleted games and brackets count too, because they can be restored. */
 function canDeletePlayer(
-  { id, startingTotals }: PlayerRecord,
-  { members, games, brackets }: GroupData,
+  { id, memberId, startingTotals }: PlayerRecord,
+  { games, brackets }: GroupData,
 ): boolean {
-  const hasPhone = members.some((m) => m.playerId === id && !m.deleted);
   const hasGames = games.some((g) => bothSides(g.sides).includes(id));
   const isInBracket = brackets.some(({ teams }) =>
     teams.some(({ playerIds }) => playerIds.includes(id)),
   );
-  return !hasPhone && !hasGames && !isInBracket && !hasStartingTotals(startingTotals);
+  return memberId === null && !hasGames && !isInBracket && !hasStartingTotals(startingTotals);
 }
 
-/** The player's phones that this person may remove. */
-function listRemovableMembers(
-  playerId: string,
+/** The member who is this player, if this person may remove their access. */
+function findRemovableMember(
+  { memberId }: PlayerRecord,
   { group, members }: GroupData,
   userId: string,
-): MemberRecord[] {
-  if (group.creatorId !== userId) return [];
-  return members.filter((m) => m.playerId === playerId && !m.deleted && m.id !== userId);
+): MemberRecord | undefined {
+  if (group.creatorId !== userId || memberId === userId) return undefined;
+  return members.find(({ id }) => id === memberId);
 }
 
 function playerIdOf(memberId: string, { members }: GroupData): string | undefined {
@@ -2006,7 +2045,7 @@ function viewPlayer(player: PlayerRecord, data: GroupData, userId: string): Play
     isCreator: id === playerIdOf(data.group.creatorId, data),
     startingTotals,
     canDelete: canDeletePlayer(player, data),
-    canRemoveAccess: listRemovableMembers(id, data, userId).length > 0,
+    canRemoveAccess: findRemovableMember(player, data, userId) !== undefined,
   };
 }
 

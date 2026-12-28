@@ -59,10 +59,10 @@ service cloud.firestore {
       return getAfter(invitePath(groupId)).data.code != get(invitePath(groupId)).data.code;
     }
 
-    // True only while a guest is joining as this player.
-    function isJoiningAs(groupId, playerId) {
-      return isGuest(groupId)
-        && existsAfter(memberPath(groupId, request.auth.uid))
+    // Whether the signed-in person is this player once the change is saved.
+    function isMemberAs(groupId, playerId) {
+      return existsAfter(memberPath(groupId, request.auth.uid))
+        && getAfter(memberPath(groupId, request.auth.uid)).data.deleted == false
         && getAfter(memberPath(groupId, request.auth.uid)).data.playerId == playerId;
     }
 
@@ -122,22 +122,42 @@ service cloud.firestore {
 
       match /players/{playerId} {
         allow read: if isMember(groupId) || isGuest(groupId);
-        allow create: if (isCreatingGroup(groupId)
-            || canChangeGroup(groupId)
-            || isJoiningAs(groupId, playerId))
-          && isNewRecord('player', playerId, ['groupId', 'name', 'hidden', 'startingTotals'])
+        allow create: if (request.resource.data.memberId == null
+            ? canChangeGroup(groupId)
+            : (isCreatingGroup(groupId) || isGuest(groupId)) && isClaimed())
+          && isNewRecord('player', playerId,
+            ['groupId', 'name', 'memberId', 'hidden', 'startingTotals'])
           && request.resource.data.groupId == groupId
           && request.resource.data.hidden == false
           && hasValidStartingTotals()
           && hasValidName();
-        // That a player with games or a phone linked can't be deleted is
-        // checked in the group session, because rules can't search for those.
-        allow update: if canChangeGroup(groupId)
-          && isChangeTo(['name', 'hidden', 'startingTotals'])
-          && request.resource.data.get('hidden', false) is bool
-          && hasValidStartingTotals()
-          && (request.resource.data.deleted == false || startingTotals() == noTotals())
-          && hasValidName();
+        // That a player with games can't be deleted is checked in the group
+        // session, because rules can't search for those.
+        allow update: if (canChangeGroup(groupId)
+            && isChangeTo(['name', 'hidden', 'startingTotals'])
+            && request.resource.data.get('hidden', false) is bool
+            && hasValidStartingTotals()
+            && (request.resource.data.deleted == false
+              || (startingTotals() == noTotals() && resource.data.memberId == null))
+            && hasValidName())
+          || (isChangeTo(['memberId'])
+            && request.resource.data.deleted == false
+            && ((isGuest(groupId) && resource.data.memberId == null && isClaimed())
+              || isFreed()));
+
+        // The person joining becomes this player, and nobody else does.
+        function isClaimed() {
+          return request.resource.data.memberId == request.auth.uid
+            && isMemberAs(groupId, playerId);
+        }
+
+        // Whether that member's access may end is checked with their own record.
+        function isFreed() {
+          return canChangeGroup(groupId)
+            && request.resource.data.memberId == null
+            && resource.data.memberId != null
+            && getAfter(memberPath(groupId, resource.data.memberId)).data.deleted == true;
+        }
 
         function noTotals() {
           return { 'wins': 0, 'losses': 0, 'ties': 0 };
@@ -246,6 +266,7 @@ service cloud.firestore {
             && userId != request.auth.uid
             && isChangeTo([])
             && request.resource.data.deleted == true
+            && getAfter(playerPath(groupId, resource.data.playerId)).data.memberId == null
             && isResettingInvite(groupId));
 
         function isOwnNewMember() {
@@ -254,7 +275,8 @@ service cloud.firestore {
             && userId == request.auth.uid
             && request.resource.data.groupId == groupId
             && existsAfter(playerPath(groupId, playerId))
-            && getAfter(playerPath(groupId, playerId)).data.deleted == false;
+            && getAfter(playerPath(groupId, playerId)).data.deleted == false
+            && getAfter(playerPath(groupId, playerId)).data.memberId == userId;
         }
       }
 

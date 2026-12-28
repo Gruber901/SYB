@@ -51,16 +51,6 @@ export function PlayerScreen(props: PlayerScreenProps) {
     if (await saving.save(() => session.removeAccess(player.id))) setHasRemovedAccess(true);
   }
 
-  const removal = player.isYou
-    ? {
-        label: 'Remove your other phones',
-        question: 'Remove every other phone that joined as you?',
-      }
-    : {
-        label: 'Remove access',
-        question: `Remove ${player.name}’s access? They can no longer see or change the group, but stay on the player list.`,
-      };
-
   return (
     <Page back={back} main={rename.button}>
       <PageScroll title={player.name}>
@@ -117,8 +107,8 @@ export function PlayerScreen(props: PlayerScreenProps) {
         />
         {player.canRemoveAccess && (
           <ButtonWithWarning
-            label={removal.label}
-            warning={`${removal.question} This also resets the invite, so the current link stops working.`}
+            label="Remove access"
+            warning={`Remove ${player.name}’s access? They can no longer see or change the group, but stay on the player list. This also resets the invite, so the current link stops working.`}
             confirmLabel="Yes, remove"
             disabled={saving.isSaving}
             onConfirm={removeAccess}
@@ -140,7 +130,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
           />
         ) : (
           <Text style={shared.body}>
-            Players with a phone linked, starting totals, a bracket or games, even deleted
+            Players who joined with an account, or who have starting totals, a bracket or games, even deleted
             ones, can’t be deleted.
           </Text>
         )}

@@ -112,6 +112,10 @@ export function createInMemoryDatabase() {
       if (saved.deleted && !isDeletingOrRestoring) {
         throw refusal(`${record.kind} ${record.id} was deleted`);
       }
+      const isClaiming = 'memberId' in changes && changes.memberId !== null;
+      if (isClaiming && saved.kind === 'player' && saved.memberId !== null) {
+        throw refusal(`${saved.name} was taken`);
+      }
       return { ...saved, ...changes } as StoredRecord;
     });
     for (const record of changed) records.set(keyOfRecord(record), record);

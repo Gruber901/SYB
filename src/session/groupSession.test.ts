@@ -351,11 +351,15 @@ async function openInvitedApp() {
   return { database, creator, friend };
 }
 
-test('typing a name that is already listed asks before joining', async () => {
+test('typing a free name that is already listed asks before joining', async () => {
   const { creator, friend } = await openInvitedApp();
   const alex = playerNamed(creator, 'Alex');
 
-  expect(await friend.join('  aLEX ')).toEqual({ id: alex.id, name: 'Alex' });
+  expect(await friend.join('  aLEX ')).toEqual({
+    id: alex.id,
+    name: 'Alex',
+    isTaken: false,
+  });
 
   expect(friend.getState().status).toBe('invited');
   expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Sam']);
@@ -386,18 +390,74 @@ test('answering no and typing a different name adds a new player', async () => {
   expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Alex B', 'Sam']);
 });
 
-test('someone with a new phone gets back in by choosing their name', async () => {
-  const { creator, database } = await openInvitedApp();
+test('only names that nobody else has can be chosen', async () => {
+  const { creator, database, friend } = await openInvitedApp();
+  const alex = playerNamed(creator, 'Alex');
   const sam = playerNamed(creator, 'Sam');
-  const newPhone = openLink(database, 'phone-3', await inviteLinkFrom(creator));
-  const { players } = await until(newPhone, 'invited');
-  expect(namesOf(players)).toEqual(['Alex', 'Sam']);
+  const third = openLink(database, 'phone-3', await inviteLinkFrom(creator));
+  expect(namesOf((await until(third, 'invited')).players)).toEqual(['Alex']);
 
-  await newPhone.joinAs(players[1].id);
+  await friend.joinAs(alex.id);
 
-  const { group } = await until(newPhone, 'group');
-  expect(group.players[1]).toMatchObject({ id: sam.id, name: 'Sam', isYou: true });
-  expect(groupIn(creator).players[1]).toEqual({ ...sam, canRemoveAccess: true });
+  await until(third, 'invited', ({ players }) => players.length === 0);
+  expect(await third.joinAs(alex.id)).toBe(false);
+  expect(await third.joinAs(sam.id)).toBe(false);
+  expect(third.getState().status).toBe('invited');
+});
+
+test('typing a name that someone else has asks for a different one', async () => {
+  const { creator, database, friend } = await openInvitedApp();
+  await friend.join('Pat');
+  await until(friend, 'group');
+  const third = openLink(database, 'phone-3', await inviteLinkFrom(creator));
+  await until(third, 'invited');
+
+  expect(await third.join('sam')).toMatchObject({ name: 'Sam', isTaken: true });
+  expect(await third.join('pat')).toMatchObject({ name: 'Pat', isTaken: true });
+
+  expect(third.getState().status).toBe('invited');
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Pat', 'Sam']);
+});
+
+test('of two players with the same name, the free one is asked about', async () => {
+  const { creator, friend } = await openInvitedApp();
+  const freeSam = await creator.addPlayer('Sam');
+
+  expect(await friend.join('Sam')).toMatchObject({ id: freeSam, isTaken: false });
+});
+
+test('of two people who claim a name at once, the second is told it was taken', async () => {
+  const { creator, database, friend } = await openInvitedApp();
+  const alex = playerNamed(creator, 'Alex');
+  const phone = database.connect('phone-3');
+  // Hears nothing of the group after opening the link.
+  const slowPhone: Storage = {
+    ...phone,
+    watchInvitedGroup(groupId, onData, onError) {
+      const stop = phone.watchInvitedGroup(
+        groupId,
+        (data) => {
+          stop();
+          onData(data);
+        },
+        onError,
+      );
+      return stop;
+    },
+  };
+  const second = openLink(
+    { connect: () => slowPhone },
+    'phone-3',
+    await inviteLinkFrom(creator),
+  );
+  await until(second, 'invited');
+  await friend.joinAs(alex.id);
+  await until(friend, 'group');
+
+  expect(await second.joinAs(alex.id)).toBe(false);
+
+  expect(second.getState().status).toBe('invited');
+  expect(playerNamed(friend, 'Alex').isYou).toBe(true);
 });
 
 test('a hidden player can choose their name, but a deleted one is not listed', async () => {
@@ -406,8 +466,8 @@ test('a hidden player can choose their name, but a deleted one is not listed', a
   await creator.hidePlayer(playerNamed(creator, 'Alex').id);
   await creator.deletePlayer(playerNamed(creator, 'Pat').id);
 
-  const { players } = await until(friend, 'invited', ({ players }) => players.length === 2);
-  expect(namesOf(players)).toEqual(['Alex', 'Sam']);
+  const { players } = await until(friend, 'invited', ({ players }) => players.length === 1);
+  expect(namesOf(players)).toEqual(['Alex']);
 
   expect(await friend.join('Pat')).toBeUndefined();
 });
@@ -497,25 +557,25 @@ test('any member can reset the invite, and only the new link then works', async 
   await until(openLink(database, 'phone-4', newLink!), 'invited');
 });
 
-test('the creator removes a player’s access on every phone, and the player stays', async () => {
+test('the creator removes a player’s access, and the player stays with a free name', async () => {
   const { database, creator, friend } = await openInvitedApp();
   const alex = playerNamed(creator, 'Alex');
-  const link = await inviteLinkFrom(creator);
   await friend.joinAs(alex.id);
-  const secondPhone = openLink(database, 'phone-3', link);
-  await until(secondPhone, 'invited');
-  await secondPhone.joinAs(alex.id);
-  await until(secondPhone, 'group');
+  await until(friend, 'group');
   expect(playerNamed(creator, 'Alex').canRemoveAccess).toBe(true);
 
   await creator.removeAccess(alex.id);
 
   await until(friend, 'no-group');
-  await until(secondPhone, 'no-group');
   expect(playerNamed(creator, 'Alex')).toMatchObject({
     id: alex.id,
     canRemoveAccess: false,
   });
+  const someoneElse = openLink(database, 'phone-3', groupIn(creator).inviteLink!);
+  await until(someoneElse, 'invited');
+  await someoneElse.joinAs(alex.id);
+  await until(someoneElse, 'group');
+  expect(playerNamed(someoneElse, 'Alex')).toMatchObject({ id: alex.id, isYou: true });
 });
 
 test('removing someone resets the invite, and a new link lets them back in', async () => {
@@ -553,19 +613,12 @@ test('only the creator can remove access', async () => {
   expect(member.getState().status).toBe('group');
 });
 
-test('the creator can remove other phones that chose their name, but not their own', async () => {
-  const { creator, friend } = await openInvitedApp();
+test('the creator cannot remove their own access', async () => {
+  const creator = await openAppWithGroup();
   const sam = playerNamed(creator, 'Sam');
   expect(sam.canRemoveAccess).toBe(false);
+
   await expect(creator.removeAccess(sam.id)).rejects.toThrow();
-  await friend.joinAs(sam.id);
-  await until(friend, 'group');
-  expect(playerNamed(creator, 'Sam').canRemoveAccess).toBe(true);
-
-  await creator.removeAccess(sam.id);
-
-  await until(friend, 'no-group');
-  expect(playerNamed(creator, 'Sam')).toMatchObject({ isYou: true, isCreator: true });
 });
 
 /** Storage that hears of its person's memberships later than everything else. */

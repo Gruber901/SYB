@@ -170,9 +170,10 @@ function readGroup(storage: Storage, groupId: string) {
 }
 
 /** Saves a document without the access rules, as the emulator's owner. */
-async function saveAsOwner(path: string, data: Record<string, string | number | boolean>) {
+async function saveAsOwner(path: string, data: Record<string, string | number | boolean | null>) {
   const fields = Object.fromEntries(
     Object.entries(data).map(([key, value]) => {
+      if (value === null) return [key, { nullValue: null }];
       if (typeof value === 'string') return [key, { stringValue: value }];
       if (typeof value === 'boolean') return [key, { booleanValue: value }];
       return [key, { integerValue: value }];
@@ -206,6 +207,7 @@ async function connectMember(creator: Storage, groupId: string) {
     id: playerId,
     groupId,
     name: 'Alex',
+    memberId: null,
     createdAt: 1,
     updatedAt: 1,
     updatedBy: userId,
@@ -213,7 +215,7 @@ async function connectMember(creator: Storage, groupId: string) {
   });
   const session = openSession(storage, await inviteLinkFrom(creator));
   await until(session, 'invited');
-  await session.joinAs(playerId);
+  expect(await session.joinAs(playerId)).toBe(true);
   await until(session, 'group');
   return { storage, statusOfReading, userId, session };
 }
@@ -299,6 +301,7 @@ test.concurrent('someone outside the group cannot add themselves or change it', 
         id: 'p',
         groupId,
         name: 'Outsider',
+        memberId: outsiderId,
         hidden: false,
         startingTotals: { wins: 0, losses: 0, ties: 0 },
       },
@@ -451,7 +454,7 @@ test.concurrent('a friend joins with the current code and both phones update liv
   const friend = openSession((await connectPhone()).storage, await inviteLinkFrom(storage));
   expect(await until(friend, 'invited')).toMatchObject({
     groupName: 'Sunday Football',
-    players: [{ name: 'Sam' }],
+    players: [],
   });
 
   await friend.join('Alex');
@@ -498,6 +501,7 @@ test.concurrent('a guest can read only the group and its players, and only add t
     kind: 'player',
     groupId,
     name: 'Alex',
+    memberId: guestId,
     hidden: false,
     startingTotals: { wins: 0, losses: 0, ties: 0 },
   } as const;
@@ -541,19 +545,108 @@ test.concurrent('a guest can read only the group and its players, and only add t
   ).rejects.toMatchObject(refused);
 });
 
+test.concurrent('of two people who claim one name at once, only one gets it', async () => {
+  const { storage } = await connectPhone();
+  await createGroup(storage);
+  const creator = openSession(storage);
+  await until(creator, 'group');
+  const alex = await creator.addPlayer('Alex');
+  const link = await inviteLinkFrom(storage);
+  const guests = [
+    openSession((await connectPhone()).storage, link),
+    openSession((await connectPhone()).storage, link),
+  ];
+  for (const guest of guests) {
+    expect((await until(guest, 'invited')).players).toEqual([{ id: alex, name: 'Alex' }]);
+  }
+
+  const joined = await Promise.all(guests.map((guest) => guest.joinAs(alex)));
+
+  expect([...joined].sort()).toEqual([false, true]);
+  const { group } = await until(guests[joined.indexOf(true)], 'group');
+  expect(group.players.find(({ isYou }) => isYou)?.id).toBe(alex);
+  const second = guests[joined.indexOf(false)];
+  expect(second.getState().status).toBe('invited');
+  expect(await second.join('alex')).toMatchObject({ id: alex, isTaken: true });
+});
+
+test.concurrent('a name can be claimed only while joining, for oneself, and while it is free', async () => {
+  const { storage: creator } = await connectPhone();
+  const { id: groupId } = await createGroup(creator);
+  const session = openSession(creator);
+  await until(session, 'group');
+  const alexId = await session.addPlayer('Alex');
+  const patId = await session.addPlayer('Pat');
+  const code = (await inviteLinkFrom(creator)).split('/').at(-1)!;
+  const { players } = await readGroup(creator, groupId);
+  const creatorId = await userIdOf(creator);
+  const sam = players.find(({ memberId }) => memberId === creatorId)!;
+  const alex = players.find(({ id }) => id === alexId)!;
+  const pat = players.find(({ id }) => id === patId)!;
+  const { storage: guest } = await connectPhone();
+  const guestId = await userIdOf(guest);
+  const pass = { ...newFields(guestId), kind: 'guest', id: guestId, groupId, code } as const;
+  await guest.write([pass]);
+  const refused = { code: 'permission-denied' };
+
+  const claim = (record: PlayerRecord, changes: Partial<PlayerRecord> = {}) =>
+    ({
+      record,
+      changes: { memberId: guestId, updatedAt: 2, updatedBy: guestId, ...changes },
+    }) as const;
+  const member = ({ id: playerId }: PlayerRecord): MemberRecord => ({
+    ...newFields(guestId),
+    kind: 'member',
+    id: guestId,
+    groupId,
+    playerId,
+  });
+  const refusedJoins: [RecordUpdate[], MemberRecord[]][] = [
+    // Sam is taken.
+    [[], [member(sam)]],
+    [[claim(sam)], [member(sam)]],
+    // The two records must be saved together, and agree.
+    [[], [member(alex)]],
+    [[claim(alex)], []],
+    [[claim(alex)], [member(pat)]],
+    [[claim(alex), claim(pat)], [member(alex)]],
+    [[claim(alex, { memberId: creatorId })], [member(alex)]],
+    // Nothing else can change along the way.
+    [[claim(alex, { name: 'Taken over' })], [member(alex)]],
+    [[claim(alex, { deleted: true })], [member(alex)]],
+  ];
+  for (const [updates, created] of refusedJoins) {
+    await expect(guest.updateTogether(updates, created)).rejects.toMatchObject(refused);
+  }
+
+  await guest.updateTogether([claim(alex)], [member(alex)]);
+
+  // A player who is a member can't be deleted.
+  await expect(
+    creator.update(alex, { deleted: true, updatedAt: 3, updatedBy: creatorId }),
+  ).rejects.toMatchObject(refused);
+  // Members can't claim any more names, for themselves or anyone else.
+  await expect(guest.updateTogether([claim(pat)])).rejects.toMatchObject(refused);
+  await expect(guest.updateTogether([claim(sam)])).rejects.toMatchObject(refused);
+  await expect(
+    guest.write([{ ...pat, ...newFields(guestId), id: 'p', memberId: guestId }]),
+  ).rejects.toMatchObject(refused);
+});
+
 test.concurrent('a guest loses access when the code changes', async () => {
   const { storage: creator } = await connectPhone();
-  const { id: groupId, players } = await createGroup(creator);
+  const { id: groupId } = await createGroup(creator);
+  const session = openSession(creator);
+  await until(session, 'group');
+  const alex = await session.addPlayer('Alex');
   const { storage, firestore } = await connectPhone();
   const guest = openSession(storage, await inviteLinkFrom(creator));
   await until(guest, 'invited');
 
-  const session = openSession(creator);
-  await until(session, 'group');
   await session.resetInvite();
 
   const refused = { code: 'permission-denied' };
-  await expect(guest.joinAs(players[0].id)).rejects.toMatchObject(refused);
+  await expect(guest.joinAs(alex)).rejects.toMatchObject(refused);
   expect(guest.getState().status).toBe('invite-refused');
   // Not the query the session is watching, which could be answered on the phone.
   const sams = query(
@@ -620,16 +713,11 @@ test.concurrent('a removed member can no longer read, change or rejoin the group
   session.openGroup(groupId);
   const data = await readGroup(storage, groupId);
   const alex = data.members.find(({ id }) => id === userId)!.playerId;
-  // A second phone, so that removing covers both in one change.
-  const secondPhone = openSession((await connectPhone()).storage, oldLink);
-  await until(secondPhone, 'invited');
-  await secondPhone.joinAs(alex);
-  await until(secondPhone, 'group');
   await untilGroup(creator, ({ group }) =>
     group.players.some((p) => p.id === alex && p.canRemoveAccess),
   );
   await vi.waitFor(async () => {
-    expect((await readGroup(creatorStorage, groupId)).members).toHaveLength(3);
+    expect((await readGroup(creatorStorage, groupId)).members).toHaveLength(2);
   });
   const paths = ['', '/players', '/members', '/games', '/invites'].map(
     (path) => `groups/${groupId}${path}`,
@@ -642,7 +730,6 @@ test.concurrent('a removed member can no longer read, change or rejoin the group
   // Their other group stays, and the player keeps their place in this one.
   const left = await untilGroup(session, ({ groups }) => groups.length === 1);
   expect(left.name).toBe('Basketball');
-  await until(secondPhone, 'no-group');
   await untilGroup(creator, ({ group }) => group.players.some((p) => p.id === alex));
 
   const refused = { code: 'permission-denied' };
@@ -671,7 +758,11 @@ test.concurrent('a removed member can no longer read, change or rejoin the group
   const { inviteLink } = await untilGroup(creator, ({ group }) => group.inviteLink !== oldLink);
   session.openInviteLink(inviteLink!);
   await until(session, 'invited');
-  await session.joinAs(alex);
+  // Their old member record doesn't let them take the name without joining.
+  await expect(
+    storage.update(player, { memberId: userId, ...change }),
+  ).rejects.toMatchObject(refused);
+  expect(await session.joinAs(alex)).toBe(true);
   const back = await untilGroup(session, ({ group }) => group.id === groupId);
   expect(back.players.find(({ isYou }) => isYou)?.id).toBe(alex);
 });
@@ -681,22 +772,35 @@ test.concurrent('only the creator can remove access, and only while resetting th
   const { id: groupId } = await createGroup(creator);
   const creatorId = await userIdOf(creator);
   const { storage: member, userId } = await connectMember(creator, groupId);
-  const { members, invite } = await readGroup(member, groupId);
+  const { members, players, invite } = await readGroup(member, groupId);
   const creatorRecord = members.find(({ id }) => id === creatorId)!;
   const memberRecord = members.find(({ id }) => id === userId)!;
   const refused = { code: 'permission-denied' };
   const removal = (record: MemberRecord, by: string) =>
     ({ record, changes: { deleted: true, updatedAt: 2, updatedBy: by } }) as const;
+  const freeing = ({ playerId }: MemberRecord, by: string) =>
+    ({
+      record: players.find(({ id }) => id === playerId)!,
+      changes: { memberId: null, updatedAt: 2, updatedBy: by },
+    }) as const;
   const reset = (code: string, by: string) =>
     ({ record: invite!, changes: { code, updatedAt: 2, updatedBy: by } }) as const;
+  const removeAndFree = (record: MemberRecord, by: string) => [
+    removal(record, by),
+    freeing(record, by),
+  ];
   const newCode = crypto.randomUUID();
 
   const refusedChanges: [Storage, RecordUpdate[]][] = [
-    [member, [removal(creatorRecord, userId), reset(newCode, userId)]],
-    [member, [removal(memberRecord, userId), reset(newCode, userId)]],
-    [creator, [removal(memberRecord, creatorId)]],
-    [creator, [removal(memberRecord, creatorId), reset(invite!.code, creatorId)]],
-    [creator, [removal(creatorRecord, creatorId), reset(newCode, creatorId)]],
+    [member, [...removeAndFree(creatorRecord, userId), reset(newCode, userId)]],
+    [member, [...removeAndFree(memberRecord, userId), reset(newCode, userId)]],
+    [creator, removeAndFree(memberRecord, creatorId)],
+    [creator, [...removeAndFree(memberRecord, creatorId), reset(invite!.code, creatorId)]],
+    [creator, [...removeAndFree(creatorRecord, creatorId), reset(newCode, creatorId)]],
+    // The name must be freed together with the removal, and not otherwise.
+    [creator, [removal(memberRecord, creatorId), reset(newCode, creatorId)]],
+    [creator, [freeing(memberRecord, creatorId), reset(newCode, creatorId)]],
+    [member, [freeing(memberRecord, userId)]],
     [member, [reset('short', userId)]],
     [
       member,
@@ -708,7 +812,7 @@ test.concurrent('only the creator can remove access, and only while resetting th
   }
 
   await creator.updateTogether([
-    removal(memberRecord, creatorId),
+    ...removeAndFree(memberRecord, creatorId),
     reset(newCode, creatorId),
   ]);
 });
@@ -1805,6 +1909,7 @@ test.concurrent('the access rules refuse anonymous and unconfirmed accounts', as
             kind: 'player',
             groupId: ownGroupId,
             name: 'Sam',
+            memberId: userId,
             hidden: false,
             startingTotals: { wins: 0, losses: 0, ties: 0 },
           },

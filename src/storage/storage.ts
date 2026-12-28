@@ -24,6 +24,11 @@ export type PlayerRecord = RecordFields & {
   kind: 'player';
   groupId: string;
   name: string;
+  /**
+   * Sign-in ID of the member who is this player, or null while the name is free. Saved
+   * together with their member record, which people who are joining can't read.
+   */
+  memberId: string | null;
   /** Whether the player is left out of attendance and active lists. */
   hidden: boolean;
   /** Kept as one field, so that all three change together. */

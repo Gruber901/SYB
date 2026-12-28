@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import type { GroupSession, ListedPlayer } from '../session/groupSession';
+import type { GroupSession, ListedPlayer, NameMatch } from '../session/groupSession';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
 import { MainButton } from './MainButton';
@@ -14,22 +14,29 @@ import { useSaving } from './useSaving';
 type JoinScreenProps = {
   session: GroupSession;
   groupName: string;
+  /** Those whose name is free. */
   players: ListedPlayer[];
 };
 
 type NameStep = 'type-name' | 'choose-name';
 
 type Step =
-  | { name: 'type-name'; refusedName?: string }
+  | { name: 'type-name'; refusedName?: string; takenName?: string }
   | { name: 'choose-name' }
   | { name: 'is-this-you'; player: ListedPlayer; from: NameStep };
 
 /** Shown to someone who opened an invite link. */
 export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
-  const [step, setStep] = useState<Step>({ name: 'type-name' });
+  const [lastStep, setStep] = useState<Step>({ name: 'type-name' });
   const [name, setName] = useState('');
   const [hasJoined, setHasJoined] = useState(false);
   const saving = useSaving();
+
+  // Someone else may take the name meanwhile. Then a different one is asked for.
+  const step: Step =
+    lastStep.name === 'is-this-you' && !players.some(({ id }) => id === lastStep.player.id)
+      ? { name: 'type-name', takenName: lastStep.player.name }
+      : lastStep;
 
   // Once joined, the group is about to open in place of this screen.
   const isBusy = saving.isSaving || hasJoined;
@@ -37,17 +44,29 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
 
   async function join() {
     if (!canJoin) return;
-    let listed: ListedPlayer | undefined;
+    let listed: NameMatch | undefined;
     const isDone = await saving.save(async () => {
       listed = await session.join(name);
     });
     if (!isDone) return;
-    if (listed) setStep({ name: 'is-this-you', player: listed, from: 'type-name' });
-    else setHasJoined(true);
+    if (!listed) setHasJoined(true);
+    else if (listed.isTaken) askForAnother(listed);
+    else setStep({ name: 'is-this-you', player: listed, from: 'type-name' });
   }
 
   async function joinAs(player: ListedPlayer) {
-    setHasJoined(await saving.save(() => session.joinAs(player.id)));
+    let isJoined = false;
+    const isDone = await saving.save(async () => {
+      isJoined = await session.joinAs(player.id);
+    });
+    if (!isDone) return;
+    if (isJoined) setHasJoined(true);
+    else askForAnother(player);
+  }
+
+  function askForAnother(taken: ListedPlayer) {
+    setName('');
+    setStep({ name: 'type-name', takenName: taken.name });
   }
 
   function answerNo(player: ListedPlayer, from: NameStep) {
@@ -64,8 +83,7 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
     />
   );
 
-  // Someone may delete the player meanwhile; then the name is asked for again.
-  if (step.name === 'is-this-you' && players.some(({ id }) => id === step.player.id)) {
+  if (step.name === 'is-this-you') {
     const { player, from } = step;
     return (
       <Page
@@ -143,6 +161,12 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
             last initial.
           </Text>
         )}
+        {step.name === 'type-name' && step.takenName !== undefined && (
+          <Text role="status" style={shared.body}>
+            Someone else already joined as {step.takenName}. Use a different name, such as
+            one with your last initial.
+          </Text>
+        )}
         <NameField
           label="Your name"
           value={name}
@@ -159,12 +183,14 @@ export function JoinScreen({ session, groupName, players }: JoinScreenProps) {
         disabled={isBusy}
         onPress={() => session.dismissInvite()}
       />
-      <Button
-        label="I’m already a player"
-        look="plain"
-        disabled={isBusy}
-        onPress={() => setStep({ name: 'choose-name' })}
-      />
+      {players.length > 0 && (
+        <Button
+          label="I’m already a player"
+          look="plain"
+          disabled={isBusy}
+          onPress={() => setStep({ name: 'choose-name' })}
+        />
+      )}
     </Page>
   );
 }
