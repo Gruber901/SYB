@@ -14,7 +14,7 @@ Separately, the app looks for a new version only when it starts. One left open i
 
 ## Adding it to the home screen
 
-- A page called "Add to home screen", opened from the Group page, shows the steps.
+- A page called "Add to home screen", opened from the Group page, shows the steps. In an iPhone's home screen app, the button and page are called "Your key" instead, and only show the key.
 - Play has a line leading to it. It shows only in a browser, never in the home screen app, and stays away once dismissed.
 - On an iPhone, the page puts a private **key** in its own address, so that the icon keeps it. No other page has the key in its address. This page must load without the manifest, whose fixed starting address could replace the one with the key.
 - On the owner's iPhone the steps are Share, then "View More", then "Add to Home Screen".

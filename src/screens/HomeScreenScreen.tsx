@@ -32,6 +32,7 @@ export function HomeScreenScreen({ session, back }: HomeScreenScreenProps) {
 }
 
 function KeyPage({ session, back }: HomeScreenScreenProps) {
+  const title = isHomeScreenApp ? 'Your key' : 'Add to home screen';
   const [key, setKey] = useState<string>();
   const [copied, setCopied] = useState<'copied' | 'failed'>();
   const [isReset, setIsReset] = useState(wasKeyReset);
@@ -78,7 +79,7 @@ function KeyPage({ session, back }: HomeScreenScreenProps) {
           )
         }
       >
-        <PageScroll title="Add to home screen" />
+        <PageScroll title={title} />
         <SavingProblem saving={making} failure="This page isn’t ready yet." />
       </Page>
     );
@@ -86,7 +87,7 @@ function KeyPage({ session, back }: HomeScreenScreenProps) {
 
   return (
     <Page back={back}>
-      <PageScroll title="Add to home screen">
+      <PageScroll title={title}>
         {isHomeScreenApp ? (
           <Text style={shared.body}>
             You’re using the home screen app. To be yourself in another copy too, copy your
@@ -107,11 +108,11 @@ function KeyPage({ session, back }: HomeScreenScreenProps) {
                 'Open Braket from the new icon. Your groups are there.',
               ]}
             />
+            <Text role="heading" style={shared.heading}>
+              Your key
+            </Text>
           </>
         )}
-        <Text role="heading" style={shared.heading}>
-          Your key
-        </Text>
         <Text style={shared.body}>
           {!isHomeScreenApp &&
             'The icon signs you in with a private key. If it opens without your groups, copy the key and paste it there. '}

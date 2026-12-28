@@ -113,8 +113,8 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
               autoCorrect={false}
             />
             <Text style={shared.body}>
-              Copy it from “Add to home screen” on your group’s page, where you have your
-              groups.
+              Copy it where you have your groups. On your group’s page, open “Add to home
+              screen”, or “Your key” in the home screen app.
             </Text>
             <Button
               label="Use key"
