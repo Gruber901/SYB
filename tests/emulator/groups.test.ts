@@ -443,7 +443,9 @@ test.concurrent('starting totals reach the other phones, and protect the player'
   const { players } = await readGroup(memberStorage, groupId);
   const pat = players.find(({ id }) => id === patId)!;
   await expect(
-    memberStorage.updateNow(pat, { deleted: true, updatedAt: 2, updatedBy: userId }),
+    memberStorage.updateNow([
+      { record: pat, changes: { deleted: true, updatedAt: 2, updatedBy: userId } },
+    ]),
   ).rejects.toMatchObject({ code: 'permission-denied' });
 });
 
@@ -793,7 +795,6 @@ test.concurrent('only the creator can remove access, and only while resetting th
 
   const refusedChanges: [Storage, RecordUpdate[]][] = [
     [member, [...removeAndFree(creatorRecord, userId), reset(newCode, userId)]],
-    [member, [...removeAndFree(memberRecord, userId), reset(newCode, userId)]],
     [creator, removeAndFree(memberRecord, creatorId)],
     [creator, [...removeAndFree(memberRecord, creatorId), reset(invite!.code, creatorId)]],
     [creator, [...removeAndFree(creatorRecord, creatorId), reset(newCode, creatorId)]],
@@ -815,6 +816,46 @@ test.concurrent('only the creator can remove access, and only while resetting th
     ...removeAndFree(memberRecord, creatorId),
     reset(newCode, creatorId),
   ]);
+});
+
+test.concurrent('a member can end only their own membership, and must free their name', async () => {
+  const { storage: creator } = await connectPhone();
+  const { id: groupId } = await createGroup(creator);
+  const creatorId = await userIdOf(creator);
+  const { storage: member, userId, statusOfReading } = await connectMember(creator, groupId);
+  const { userId: otherId } = await connectMember(creator, groupId);
+  const { members, players } = await readGroup(member, groupId);
+  const refused = { code: 'permission-denied' };
+  const leaving = (id: string, by: string, ownChanges = {}): RecordUpdate[] => {
+    const record = members.find((each) => each.id === id)!;
+    const player = players.find((each) => each.id === record.playerId)!;
+    const changes = { updatedAt: 2, updatedBy: by };
+    return [
+      { record, changes: { ...changes, deleted: true } },
+      { record: player, changes: { ...changes, memberId: null, hidden: true, ...ownChanges } },
+    ];
+  };
+
+  const refusedChanges: [Storage, RecordUpdate[]][] = [
+    // The creator's own, and someone else's.
+    [creator, leaving(creatorId, creatorId)],
+    [member, leaving(creatorId, userId)],
+    [member, leaving(otherId, userId)],
+    // One without the other.
+    [member, leaving(userId, userId).slice(0, 1)],
+    [member, leaving(userId, userId).slice(1)],
+    // Nothing else can change along the way.
+    [member, leaving(userId, userId, { name: 'Gone' })],
+    [member, leaving(userId, userId, { deleted: true })],
+    [member, leaving(userId, userId, { hidden: 'yes' })],
+  ];
+  for (const [storage, updates] of refusedChanges) {
+    await expect(storage.updateNow(updates)).rejects.toMatchObject(refused);
+  }
+
+  await member.updateNow(leaving(userId, userId));
+  // They still have the invite link, which shows only the group's name and players.
+  expect(await statusOfReading(`groups/${groupId}/games`)).toBe(403);
 });
 
 test.concurrent('teams made and changed on one phone reach the other', async () => {
@@ -1841,6 +1882,69 @@ test.concurrent('changing the password needs the current one', async () => {
   expect(await session.signIn(email, PASSWORD)).toBe('wrong-email-or-password');
   expect(await session.signIn(email, 'a new password')).toBeUndefined();
   expect((await until(session, 'group')).group.id).toBe(groupId);
+});
+
+test.concurrent('deleting an account that stopped halfway is finished by repeating it', async () => {
+  const { storage: creatorStorage } = await connectPhone();
+  const { id: groupId } = await createGroup(creatorStorage);
+  const { storage: otherStorage } = await connectPhone();
+  const basketball = await createGroup(otherStorage);
+  const creator = openSession(creatorStorage);
+  const other = openSession(otherStorage);
+  const link = await inviteLinkFrom(otherStorage);
+
+  const { storage, auth, firestore } = await connectPhone();
+  const email = auth.currentUser!.email!;
+  let isBroken = true;
+  const session = openSession(
+    {
+      ...storage,
+      async deleteAccount() {
+        if (isBroken) throw new Error('The connection was lost');
+        await storage.deleteAccount();
+      },
+    },
+    await inviteLinkFrom(creatorStorage),
+  );
+  await until(session, 'invited');
+  await session.join('Alex');
+  await untilGroup(session, ({ group }) => group.id === groupId);
+  session.openInviteLink(link);
+  await until(session, 'invited');
+  await session.join('Alex');
+  await untilGroup(session, ({ group }) => group.id === basketball.id);
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
+
+  expect(await session.deleteAccount('not the password')).toBe('wrong-password');
+  await disableNetwork(firestore);
+  expect(await session.deleteAccount(PASSWORD)).toBe('no-connection');
+  await enableNetwork(firestore);
+  expect(groupIn(session).id).toBe(basketball.id);
+
+  await expect(session.deleteAccount(PASSWORD)).rejects.toThrow();
+  await until(session, 'no-group');
+  isBroken = false;
+  expect(await session.deleteAccount(PASSWORD)).toBeUndefined();
+
+  await until(session, 'signed-out');
+  for (const each of [creator, other]) {
+    const { players } = await untilGroup(each, ({ group }) => group.hiddenPlayers.length === 1);
+    expect(players).toMatchObject([{ name: 'Sam' }]);
+  }
+  expect(await session.signIn(email, PASSWORD)).toBe('wrong-email-or-password');
+  expect(await session.createAccount(email, 'a new password')).toBeUndefined();
+});
+
+test.concurrent('the creator of a group cannot delete their account', async () => {
+  const { storage } = await connectPhone();
+  await createGroup(storage);
+  const session = openSession(storage);
+  await until(session, 'group');
+
+  expect(await session.deleteAccount(PASSWORD)).toBe('group-creator');
+
+  await session.renameGroup('Saturday Football');
+  await untilGroup(session, ({ hasUnsharedChanges }) => !hasUnsharedChanges);
 });
 
 test.concurrent('changes unshared when signing out are shared after signing in again', async () => {

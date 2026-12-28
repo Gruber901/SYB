@@ -19,6 +19,8 @@ import {
   type DocumentData,
   type Firestore,
   getDocFromCache,
+  getDocFromServer,
+  getDocsFromServer,
   onSnapshot,
   query,
   type QuerySnapshot,
@@ -41,8 +43,10 @@ import {
   type GroupRecord,
   type InvitedGroupData,
   type InviteRecord,
+  isRefusal,
   type MatchupRecord,
   type MemberRecord,
+  type Membership,
   type PlayerRecord,
   type Storage,
   type StoredRecord,
@@ -198,6 +202,18 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     return auth.currentUser;
   }
 
+  /** Firebase changes a password or deletes an account only just after this. */
+  async function checkPassword(password: string) {
+    const user = requireUser();
+    await reauthenticateWithCredential(
+      user,
+      EmailAuthProvider.credential(user.email!, password),
+    );
+  }
+
+  const membershipsOf = (userId: string) =>
+    query(collectionGroup(firestore, 'members'), where('id', '==', userId));
+
   return {
     watchAccount(onData) {
       let latest = 0;
@@ -259,14 +275,13 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     },
 
     async changePassword(current, next) {
-      const user = requireUser();
-      // This checks the current password, and Firebase changes one only just after it.
-      await reauthenticateWithCredential(
-        user,
-        EmailAuthProvider.credential(user.email!, current),
-      );
-      await updatePassword(user, next);
+      await checkPassword(current);
+      await updatePassword(requireUser(), next);
     },
+
+    checkPassword,
+
+    deleteAccount: () => deleteUser(requireUser()),
 
     signOut: () => signOut(auth),
 
@@ -302,9 +317,11 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       });
     },
 
-    async updateNow(record, changes) {
+    async updateNow(updates) {
       await saveNow((transaction) => {
-        transaction.update(doc(firestore, pathOf(record)), changes as DocumentData);
+        for (const { record, changes } of updates) {
+          transaction.update(doc(firestore, pathOf(record)), changes as DocumentData);
+        }
       });
     },
 
@@ -335,9 +352,41 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       };
     },
 
+    async loadMemberships(userId) {
+      const { docs } = await getDocsFromServer(membershipsOf(userId));
+      const listed = docs
+        .map((d) => d.data() as MemberRecord)
+        .filter(({ deleted }) => !deleted);
+      const memberships = await Promise.all(
+        listed.map(async (member): Promise<Membership[]> => {
+          // The list comes by way of the watch for it, so it can lack a change this phone
+          // just made. Someone who is no longer a member is refused the record itself.
+          try {
+            await getDocFromServer(doc(firestore, pathOf(member)));
+          } catch (error) {
+            if (isRefusal(error)) return [];
+            throw error;
+          }
+          const groupDoc = doc(firestore, 'groups', member.groupId);
+          const [group, player] = await Promise.all([
+            getDocFromServer(groupDoc),
+            getDocFromServer(doc(groupDoc, 'players', member.playerId)),
+          ]);
+          return [
+            {
+              member,
+              group: group.data() as GroupRecord,
+              player: player.data() as PlayerRecord,
+            },
+          ];
+        }),
+      );
+      return memberships.flat();
+    },
+
     watchMemberships(userId, onData, onError) {
       return onSnapshot(
-        query(collectionGroup(firestore, 'members'), where('id', '==', userId)),
+        membershipsOf(userId),
         { includeMetadataChanges: true },
         (snapshot) => {
           // Until the database accepts a new membership, the access rules

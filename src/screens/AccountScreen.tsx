@@ -13,12 +13,13 @@ type AccountScreenProps = {
   email: string;
   hasUnsharedChanges: boolean;
   onChangePassword: () => void;
+  onDelete: () => void;
   back: PageLink;
 };
 
-/** Shows whose account this is, and signs out. */
+/** Shows whose account this is, signs out, and leads to what else can be done with it. */
 export function AccountScreen(props: AccountScreenProps) {
-  const { session, email, hasUnsharedChanges, onChangePassword, back } = props;
+  const { session, email, hasUnsharedChanges, onChangePassword, onDelete, back } = props;
   const saving = useSaving();
   const signOut = () => saving.save(session.signOut);
 
@@ -51,6 +52,12 @@ export function AccountScreen(props: AccountScreenProps) {
             onPress={signOut}
           />
         )}
+        <Button
+          label="Delete account"
+          look="plain"
+          disabled={saving.isSaving}
+          onPress={onDelete}
+        />
       </PageScroll>
       <SavingProblem saving={saving} failure="You’re still signed in." />
     </Page>

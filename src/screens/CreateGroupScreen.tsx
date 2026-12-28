@@ -14,9 +14,11 @@ type CreateGroupScreenProps = {
   session: GroupSession;
   /** Given when there is a group to go back to. */
   back?: PageLink;
+  /** Given when there is no group, since the account is otherwise opened from Groups. */
+  onOpenAccount?: () => void;
 };
 
-export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
+export function CreateGroupScreen({ session, back, onOpenAccount }: CreateGroupScreenProps) {
   const [groupName, setGroupName] = useState('');
   const [playerName, setPlayerName] = useState('');
   const [isCreated, setIsCreated] = useState(false);
@@ -97,6 +99,9 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
           disabled={isBusy || inviteLink.trim() === ''}
           onPress={openInvite}
         />
+        {onOpenAccount && (
+          <Button label="Account" look="plain" disabled={isBusy} onPress={onOpenAccount} />
+        )}
       </PageScroll>
       <SavingProblem saving={saving} failure="The group wasn’t created." />
     </Page>

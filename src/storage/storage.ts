@@ -193,6 +193,9 @@ export type GroupData = {
   invite?: InviteRecord;
 };
 
+/** What there is of a person in a group they belong to. */
+export type Membership = { member: MemberRecord; group: GroupRecord; player: PlayerRecord };
+
 /** What a guest can see of a group. */
 export type InvitedGroupData = Pick<GroupData, 'group' | 'players'>;
 
@@ -222,6 +225,10 @@ export type AccountProblem =
   | 'wrong-email-or-password'
   /** What the session reports instead of the one before, to someone who is signed in. */
   | 'wrong-password'
+  /** What the session reports if some changes made on this phone aren't shared yet. */
+  | 'unshared-changes'
+  /** What the session reports to someone who created a group that is still there. */
+  | 'group-creator'
   | 'email-in-use'
   | 'invalid-email'
   | 'no-connection'
@@ -234,10 +241,12 @@ const ACCOUNT_PROBLEMS: Record<string, AccountProblem> = {
   'auth/email-already-in-use': 'email-in-use',
   'auth/invalid-email': 'invalid-email',
   'auth/network-request-failed': 'no-connection',
+  // The database says this one, rather than the sign-in service.
+  unavailable: 'no-connection',
   'auth/too-many-requests': 'too-many-tries',
 };
 
-/** The problem behind an error from the account functions, unless it is another kind. */
+/** The problem behind an error from something about an account, unless it is another kind. */
 export function accountProblemOf(error: unknown): AccountProblem | undefined {
   return ACCOUNT_PROBLEMS[String(codeOf(error))];
 }
@@ -273,6 +282,10 @@ export interface Storage {
   discardAccount(): Promise<void>;
   /** Replaces the signed-in person's password. Fails if `current` isn't the one they have. */
   changePassword(current: string, next: string): Promise<void>;
+  /** Fails if this isn't the signed-in person's password. */
+  checkPassword(password: string): Promise<void>;
+  /** Deletes the signed-in person's account for good, just after `checkPassword`. */
+  deleteAccount(): Promise<void>;
 
   /**
    * Signs out, with or without signal. Changes still waiting to reach the database are
@@ -306,10 +319,10 @@ export interface Storage {
   writeNow(records: StoredRecord[]): Promise<void>;
 
   /**
-   * Like `update`, but only if the database can be reached: otherwise it fails and
-   * the change is not kept. This phone shows it only once it is accepted.
+   * Like `updateTogether`, but only if the database can be reached: otherwise it fails
+   * and the changes are not kept. This phone shows them only once they are accepted.
    */
-  updateNow<T extends StoredRecord>(record: T, changes: RecordChanges<T>): Promise<void>;
+  updateNow(updates: RecordUpdate[]): Promise<void>;
 
   /** Resolves once the watches have reported every change this phone made so far. */
   changesShown(): Promise<void>;
@@ -320,6 +333,12 @@ export interface Storage {
    * only while someone is signed in.
    */
   watchUnshared(onData: (hasUnshared: boolean) => void): Unsubscribe;
+
+  /**
+   * Finds every group the person belongs to, deleted ones included. Asks the database, so
+   * this fails without signal.
+   */
+  loadMemberships(userId: string): Promise<Membership[]>;
 
   /** Reports the person's member records now and after every change. */
   watchMemberships(

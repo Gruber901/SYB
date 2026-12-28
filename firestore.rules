@@ -142,8 +142,14 @@ service cloud.firestore {
             && hasValidName())
           || (isChangeTo(['memberId'])
             && request.resource.data.deleted == false
-            && ((isGuest(groupId) && resource.data.memberId == null && isClaimed())
-              || isFreed()));
+            && isGuest(groupId)
+            && resource.data.memberId == null
+            && isClaimed())
+          // Someone who leaves hides their player in the same change.
+          || (isChangeTo(['memberId', 'hidden'])
+            && request.resource.data.deleted == false
+            && request.resource.data.get('hidden', false) is bool
+            && isFreed());
 
         // The person joining becomes this player, and nobody else does.
         function isClaimed() {
@@ -256,18 +262,19 @@ service cloud.firestore {
         allow read: if isMember(groupId);
         allow create: if (isCreatingGroup(groupId) || isGuest(groupId))
           && isOwnNewMember();
-        // Someone whose access was removed rejoins with a new link, or the
-        // creator removes someone else's access.
+        // Someone whose access was removed rejoins with a new link, the creator
+        // removes someone else's access, or anyone but the creator leaves.
         allow update: if (resource.data.deleted == true
             && isGuest(groupId)
             && isOwnNewMember())
           || (canChangeGroup(groupId)
-            && get(groupPath(groupId)).data.creatorId == request.auth.uid
-            && userId != request.auth.uid
             && isChangeTo([])
             && request.resource.data.deleted == true
             && getAfter(playerPath(groupId, resource.data.playerId)).data.memberId == null
-            && isResettingInvite(groupId));
+            && (userId == request.auth.uid
+              ? get(groupPath(groupId)).data.creatorId != userId
+              : (get(groupPath(groupId)).data.creatorId == request.auth.uid
+                && isResettingInvite(groupId))));
 
         function isOwnNewMember() {
           let playerId = request.resource.data.playerId;

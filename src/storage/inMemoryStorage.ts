@@ -254,6 +254,16 @@ export function createInMemoryDatabase() {
         if (account.password !== current) throw accountError('invalid-credential');
         accounts.set(account.email, { ...account, password: next });
       },
+      async checkPassword(password) {
+        checkSignal();
+        if (signedIn()!.password !== password) throw accountError('invalid-credential');
+      },
+      async deleteAccount() {
+        checkSignal();
+        accounts.delete(signedIn()!.email);
+        signedInEmail = undefined;
+        reportToAll();
+      },
       async signOut() {
         signedInEmail = undefined;
         reportToAll();
@@ -272,14 +282,22 @@ export function createInMemoryDatabase() {
           for (const record of created) records.set(keyOfRecord(record), record);
         });
       },
-      async updateNow(record, changes) {
+      async updateNow(updates) {
         if (copy) throw new Error('There is no signal');
-        await save((records) => changeAll(records, [{ record, changes }]));
+        await save((records) => changeAll(records, updates));
       },
       // Changes are reported as they are made.
       async changesShown() {},
       watchUnshared(onData) {
         return watch(() => onData(unsent.some(isOwn)));
+      },
+      async loadMemberships(userId) {
+        checkSignal();
+        return [...records.values()].flatMap((member) => {
+          if (member.kind !== 'member' || member.id !== userId || member.deleted) return [];
+          const { group, players } = readGroup(records, member.groupId)!;
+          return { member, group, player: players.find(({ id }) => id === member.playerId)! };
+        });
       },
       watchMemberships(memberId, onData) {
         return watch(() =>

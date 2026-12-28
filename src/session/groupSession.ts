@@ -421,7 +421,8 @@ export type SessionState =
       otherGroups: GroupSummary[];
     }
   | { status: 'failed' }
-  | { status: 'no-group' }
+  /** `email` and `hasUnsharedChanges` are as with a group. */
+  | { status: 'no-group'; email: string; hasUnsharedChanges: boolean }
   /** An invite link is open, and this person can join its group. */
   | {
       status: 'invited';
@@ -475,6 +476,13 @@ export type GroupSession = {
    * `MIN_PASSWORD_LENGTH`.
    */
   changePassword(current: string, next: string): Promise<AccountProblem | undefined>;
+
+  /**
+   * Deletes the account of whoever is signed in, for good. Their player in each group is
+   * hidden, and its name is free. If this fails halfway, doing it again finishes it.
+   * Changes nothing while there are unshared changes, or for a group's creator.
+   */
+  deleteAccount(password: string): Promise<AccountProblem | undefined>;
 
   /**
    * Signs out, with or without signal. Changes that weren't shared yet are kept, and
@@ -744,15 +752,22 @@ export function createGroupSession({
   }
 
   /** Runs an action, and returns what went wrong if the person can do something about it. */
-  async function runForProblem(action: () => Promise<void>) {
+  async function runForProblem(
+    action: () => Promise<AccountProblem | undefined | void>,
+  ): Promise<AccountProblem | undefined> {
     try {
-      await action();
-      return undefined;
+      return (await action()) ?? undefined;
     } catch (error) {
       const problem = accountProblemOf(error);
       if (!problem) throw error;
       return problem;
     }
+  }
+
+  /** Like `runForProblem`, for someone who is signed in, so they typed only a password. */
+  async function runWithPassword(action: () => Promise<void>) {
+    const problem = await runForProblem(action);
+    return problem === 'wrong-email-or-password' ? 'wrong-password' : problem;
   }
 
   function requireLongEnough(password: string) {
@@ -1058,7 +1073,8 @@ export function createGroupSession({
    */
   async function deleteNow(record: GroupRecord | PlayerRecord) {
     const userId = requireUserId();
-    await storage.updateNow(record, { deleted: true, ...changedBy(userId) });
+    const changes = { deleted: true, ...changedBy(userId) };
+    await storage.updateNow([{ record, changes } as RecordUpdate]);
   }
 
   /** Finishes once this phone shows the change, with or without signal. */
@@ -1276,7 +1292,7 @@ export function createGroupSession({
       const picked = pickGroup();
       watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
       if (picked === undefined) {
-        setState({ status: 'no-group' });
+        setState({ status: 'no-group', email, hasUnsharedChanges });
       } else if (picked === 'loading' || !openGroupData) {
         const loadingId = picked === 'loading' ? lastGroup.read() : picked.id;
         setState({
@@ -1374,9 +1390,30 @@ export function createGroupSession({
 
     async changePassword(current, next) {
       requireLongEnough(next);
-      const problem = await runForProblem(() => storage.changePassword(current, next));
-      // Nobody typed an email here.
-      return problem === 'wrong-email-or-password' ? 'wrong-password' : problem;
+      return runWithPassword(() => storage.changePassword(current, next));
+    },
+
+    async deleteAccount(password) {
+      if (hasUnsharedChanges) return 'unshared-changes';
+      const userId = requireUserId();
+      const checked = await runWithPassword(() => storage.checkPassword(password));
+      if (checked) return checked;
+      return runForProblem(async () => {
+        const memberships = await storage.loadMemberships(userId);
+        // Nobody can change a deleted group, or open it again.
+        const current = memberships.filter(({ group }) => !group.deleted);
+        if (current.some(({ group }) => group.creatorId === userId)) return 'group-creator';
+        for (const { member, player } of current) {
+          const changed = changedBy(userId);
+          await storage.updateNow([
+            { record: member, changes: { ...changed, deleted: true } },
+            { record: player, changes: { ...changed, memberId: null, hidden: true } },
+          ]);
+        }
+        // Last, since only its owner can do the rest.
+        await storage.deleteAccount();
+        return undefined;
+      });
     },
 
     signOut: () => storage.signOut(),

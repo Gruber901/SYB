@@ -182,7 +182,7 @@ test.each([
 
   await expect(session.createGroup(names)).rejects.toThrow();
 
-  expect(session.getState()).toEqual({ status: 'no-group' });
+  expect(session.getState()).toMatchObject({ status: 'no-group' });
 });
 
 test('a player can be added by name without a phone', async () => {
@@ -4312,6 +4312,7 @@ test('touchdowns don’t count once another phone’s drive puts someone else in
 });
 
 const SAM = { email: 'sam@example.com', password: 'long enough' };
+const ALEX = { email: 'alex@example.com', password: 'also long enough' };
 
 /** Opens the app in a browser where nobody has signed in. */
 function openNewBrowser(
@@ -4649,4 +4650,123 @@ test('changing the password needs the current one, and keeps the person signed i
   expect(await session.signIn(SAM.email, SAM.password)).toBe('wrong-email-or-password');
   expect(await session.signIn(SAM.email, 'a new password')).toBeUndefined();
   await untilOpen(session, 'Sunday Football');
+});
+
+/** Sam's group, which Alex, who has an account, joined on `phone`. */
+async function createGroupWithAlex(database: Database, phone = database.connect()) {
+  const creator = await openAppWithGroup(database);
+  const session = openNewBrowser(database, phone, await inviteLinkFrom(creator));
+  await until(session, 'signed-out');
+  await session.createAccount(ALEX.email, ALEX.password);
+  database.confirmEmail(ALEX.email);
+  await until(session, 'invited');
+  await session.join('Alex');
+  await untilOpen(session, 'Sunday Football');
+  return { creator, session };
+}
+
+test('a member deletes their account, and their friends keep every game', async () => {
+  const database = createInMemoryDatabase();
+  const { creator, session } = await createGroupWithAlex(database);
+  const [alex, sam] = ['Alex', 'Sam'].map((name) => playerNamed(creator, name));
+  await creator.recordGame({
+    date: '2026-12-25',
+    sides: { a: [alex.id], b: [sam.id] },
+    outcome: 'a',
+  });
+  expect(await session.deleteAccount(ALEX.password)).toBeUndefined();
+
+  await until(session, 'signed-out');
+  const after = groupIn(creator);
+  expect(namesOf(after.players)).toEqual(['Sam']);
+  expect(namesOf(after.hiddenPlayers)).toEqual(['Alex']);
+  expect(after.games).toMatchObject([
+    { sides: { a: [{ name: 'Alex' }], b: [{ name: 'Sam' }] }, result: 'a' },
+  ]);
+  expect(after.leaderboard).toMatchObject([
+    { player: { name: 'Alex' }, wins: 1, losses: 0 },
+    { player: { name: 'Sam' }, wins: 0, losses: 1 },
+  ]);
+
+  // The email can be used again, and the name claimed.
+  session.openInviteLink(after.inviteLink!);
+  expect(await session.createAccount(ALEX.email, 'another password')).toBeUndefined();
+  database.confirmEmail(ALEX.email);
+  const { players } = await until(session, 'invited');
+  expect(players).toEqual([{ id: alex.id, name: 'Alex' }]);
+  expect(await session.joinAs(alex.id)).toBe(true);
+  await untilOpen(session, 'Sunday Football');
+});
+
+test('deleting an account needs the password, a connection and all changes shared', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect();
+  const { creator, session } = await createGroupWithAlex(database, phone);
+
+  expect(await session.deleteAccount('not the password')).toBe('wrong-password');
+  phone.loseSignal();
+  expect(await session.deleteAccount(ALEX.password)).toBe('no-connection');
+  await session.addPlayer('Jo');
+  expect(await session.deleteAccount(ALEX.password)).toBe('unshared-changes');
+  phone.regainSignal();
+
+  expect(groupStateOf(session).email).toBe(ALEX.email);
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Jo', 'Sam']);
+});
+
+test('the creator of a group cannot delete their account, and stays in every group', async () => {
+  const database = createInMemoryDatabase();
+  const { creator, session } = await createGroupWithAlex(database);
+  await session.createGroup({ groupName: 'Basketball', playerName: 'Alex' });
+  await untilOpen(session, 'Basketball');
+
+  expect(await session.deleteAccount(ALEX.password)).toBe('group-creator');
+
+  expect(namesOf(groupStateOf(session).groups)).toEqual(['Basketball', 'Sunday Football']);
+  expect(namesOf(groupIn(creator).players)).toEqual(['Alex', 'Sam']);
+
+  // A group that was deleted doesn't count.
+  await session.deleteGroup();
+  await untilOpen(session, 'Sunday Football');
+  expect(await session.deleteAccount(ALEX.password)).toBeUndefined();
+  await until(session, 'signed-out');
+});
+
+test.each([
+  ['between two groups', 'updateNow', 1, 'group'],
+  ['before the account itself', 'deleteAccount', 0, 'no-group'],
+] as const)('a deletion that stopped %s is finished by repeating it', async (_, step, works, left) => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect();
+  let calls = 0;
+  let isBroken = true;
+  /** Loses the connection at one step, after it worked a number of times. */
+  const failing = {
+    ...phone,
+    [step]: async (updates: never) => {
+      if (isBroken && calls++ === works) throw new Error('The connection was lost');
+      await phone[step](updates);
+    },
+  };
+  const { creator, session } = await createGroupWithAlex(database, failing);
+  const other = openApp(database, 'phone-3');
+  await until(other, 'no-group');
+  await other.createGroup({ groupName: 'Basketball', playerName: 'Pat' });
+  await untilOpen(other, 'Basketball');
+  session.openInviteLink(await inviteLinkFrom(other));
+  await until(session, 'invited');
+  await session.join('Alex');
+  await untilOpen(session, 'Basketball');
+
+  await expect(session.deleteAccount(ALEX.password)).rejects.toThrow();
+  // The account pages stay open meanwhile, so they need to know whose account it is.
+  expect(await until(session, left)).toMatchObject({ email: ALEX.email });
+
+  isBroken = false;
+  expect(await session.deleteAccount(ALEX.password)).toBeUndefined();
+  await until(session, 'signed-out');
+  for (const each of [creator, other]) {
+    expect(namesOf(groupIn(each).hiddenPlayers)).toEqual(['Alex']);
+  }
+  expect(await session.signIn(ALEX.email, ALEX.password)).toBe('wrong-email-or-password');
 });
