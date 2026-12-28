@@ -29,7 +29,10 @@ export default function App() {
   const [chosenGroupId, setChosenGroupId] = useState<string>();
 
   // Reloading during an invite returns to it, but not once it is finished with.
-  const isInviteDone = state.status === 'group' || state.status === 'no-group';
+  const isInviteDone =
+    state.status === 'group' ||
+    state.status === 'no-group' ||
+    (state.status === 'signed-out' && !state.isOpeningInvite);
   useEffect(() => {
     if (isInviteDone) window.history.replaceState(null, '', '/');
   }, [isInviteDone]);
@@ -38,7 +41,9 @@ export default function App() {
     <View style={shared.app}>
       <StatusBar style="dark" />
       {state.status === 'loading' && <LoadingScreen session={session} state={state} />}
-      {state.status === 'signed-out' && <SignInScreen session={session} />}
+      {state.status === 'signed-out' && (
+        <SignInScreen session={session} isOpeningInvite={state.isOpeningInvite} />
+      )}
       {state.status === 'unconfirmed' && (
         <CheckEmailScreen
           session={session}

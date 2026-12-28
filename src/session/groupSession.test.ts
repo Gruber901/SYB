@@ -4260,8 +4260,12 @@ test('touchdowns don’t count once another phone’s drive puts someone else in
 const SAM = { email: 'sam@example.com', password: 'long enough' };
 
 /** Opens the app in a browser where nobody has signed in. */
-function openNewBrowser(database: Database, phone = database.connect()) {
-  return openApp({ connect: () => phone });
+function openNewBrowser(
+  database: Database,
+  phone = database.connect(),
+  inviteLink?: string,
+) {
+  return openApp({ connect: () => phone }, undefined, undefined, inviteLink);
 }
 
 /** Opens the app in a new browser and creates an account, without confirming its email. */
@@ -4374,7 +4378,7 @@ test('what went wrong with an account is told apart', async () => {
   expect(await session.signIn(SAM.email, SAM.password)).toBe('no-connection');
   expect(await session.createAccount('alex@example.com', SAM.password)).toBe('no-connection');
 
-  expect(session.getState()).toEqual({ status: 'signed-out' });
+  expect(session.getState().status).toBe('signed-out');
 });
 
 test('an account needs a password of at least 8 characters', async () => {
@@ -4382,7 +4386,7 @@ test('an account needs a password of at least 8 characters', async () => {
   await until(session, 'signed-out');
 
   await expect(session.createAccount(SAM.email, '1234567')).rejects.toThrow();
-  expect(session.getState()).toEqual({ status: 'signed-out' });
+  expect(session.getState().status).toBe('signed-out');
 
   expect(await session.createAccount(SAM.email, '12345678')).toBeUndefined();
 });
@@ -4404,4 +4408,92 @@ test('once signed in, the app opens and records without signal', async () => {
   await reopened.addPlayer('Alex');
 
   expect(namesOf(groupIn(reopened).players)).toEqual(['Alex', 'Sam']);
+});
+
+test('an invite stays open while a newcomer creates an account, also after a reload', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const phone = database.connect();
+  const session = openNewBrowser(database, phone, link);
+  expect(await until(session, 'signed-out')).toMatchObject({ isOpeningInvite: true });
+  await session.createAccount(SAM.email, SAM.password);
+  await until(session, 'unconfirmed');
+
+  const reloaded = openNewBrowser(database, phone, link);
+  await until(reloaded, 'unconfirmed');
+  database.confirmEmail(SAM.email);
+
+  for (const each of [session, reloaded]) {
+    expect(await until(each, 'invited')).toMatchObject({ groupName: 'Sunday Football' });
+  }
+  await reloaded.join('Alex');
+  const { group } = await untilOpen(reloaded, 'Sunday Football');
+  expect(namesOf(group.players)).toEqual(['Alex', 'Sam']);
+});
+
+test('an invite stays open while using a different email', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  const session = openNewBrowser(database, undefined, link);
+  await until(session, 'signed-out');
+  await session.createAccount('typo@example.com', SAM.password);
+  await until(session, 'unconfirmed');
+
+  await session.discardAccount();
+
+  expect(await until(session, 'signed-out')).toMatchObject({ isOpeningInvite: true });
+});
+
+test('a member who signs in from an invite goes straight to its group', async () => {
+  const database = createInMemoryDatabase();
+  const first = await createSamsAccount(database);
+  database.confirmEmail(SAM.email);
+  await until(first, 'no-group');
+  await first.createGroup({ groupName: 'Sunday Football', playerName: 'Sam' });
+  await untilOpen(first, 'Sunday Football');
+  const link = await inviteLinkFrom(first);
+  await first.createGroup({ groupName: 'Basketball', playerName: 'Sam' });
+  await untilOpen(first, 'Basketball');
+
+  const second = openNewBrowser(database, undefined, link);
+  await until(second, 'signed-out');
+  const shown: string[] = [];
+  second.subscribe(() => shown.push(second.getState().status));
+  await second.signIn(SAM.email, SAM.password);
+
+  const { group } = await untilOpen(second, 'Sunday Football');
+  expect(namesOf(group.players)).toEqual(['Sam']);
+  expect(shown).not.toContain('invited');
+});
+
+test('an invite that no longer works says so after signing in', async () => {
+  const database = createInMemoryDatabase();
+  const creator = await openAppWithGroup(database);
+  const link = await inviteLinkFrom(creator);
+  await creator.resetInvite();
+  await createSamsAccount(database);
+  database.confirmEmail(SAM.email);
+
+  const session = openNewBrowser(database, undefined, link);
+  await until(session, 'signed-out');
+  await session.signIn(SAM.email, SAM.password);
+
+  await until(session, 'invite-refused');
+  session.dismissInvite();
+  await until(session, 'no-group');
+});
+
+test('an invite can be left before signing in', async () => {
+  const database = createInMemoryDatabase();
+  const link = await inviteLinkFrom(await openAppWithGroup(database));
+  await createSamsAccount(database);
+  database.confirmEmail(SAM.email);
+  const session = openNewBrowser(database, undefined, link);
+  await until(session, 'signed-out');
+
+  session.dismissInvite();
+
+  expect(session.getState()).toEqual({ status: 'signed-out', isOpeningInvite: false });
+  await session.signIn(SAM.email, SAM.password);
+  await until(session, 'no-group');
 });

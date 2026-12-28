@@ -396,7 +396,11 @@ export type GroupSummary = { id: string; name: string };
 
 export type SessionState =
   /** Nobody is signed in on this browser. */
-  | { status: 'signed-out' }
+  | {
+      status: 'signed-out';
+      /** Whether an invite link is open, which continues after signing in. */
+      isOpeningInvite: boolean;
+    }
   /** Someone is signed in, but hasn't confirmed their email yet. */
   | {
       status: 'unconfirmed';
@@ -1279,23 +1283,27 @@ export function createGroupSession({
 
   return {
     start() {
-      let stopGroups: Unsubscribe = () => {};
+      let stopFollowing: Unsubscribe = () => {};
       setState({ status: 'loading', isOpeningInvite: !!invitation, otherGroups: [] });
       const stopAccount = storage.watchAccount((account) => {
-        stopGroups();
-        stopGroups = () => {};
+        stopFollowing();
+        stopFollowing = () => {};
         if (!account) {
           isEmailUnsent = false;
-          setState({ status: 'signed-out' });
+          refresh = () => setState({ status: 'signed-out', isOpeningInvite: !!invitation });
+          refresh();
+          stopFollowing = () => {
+            refresh = undefined;
+          };
         } else if (!account.isConfirmed) {
           setState({ status: 'unconfirmed', email: account.email, isEmailUnsent });
         } else {
-          stopGroups = followGroups(account.id);
+          stopFollowing = followGroups(account.id);
         }
       });
       return () => {
         stopAccount();
-        stopGroups();
+        stopFollowing();
       };
     },
 

@@ -10,8 +10,14 @@ import { Page, PageScroll } from './Page';
 import { shared } from './style';
 import { useAccountAction } from './useAccountAction';
 
+type SignInScreenProps = {
+  session: GroupSession;
+  /** Whether signing in is on the way to joining a group from an invite link. */
+  isOpeningInvite: boolean;
+};
+
 /** Shown until someone signs in or creates an account. */
-export function SignInScreen({ session }: { session: GroupSession }) {
+export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
   const [isNew, setIsNew] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +27,7 @@ export function SignInScreen({ session }: { session: GroupSession }) {
   // Once signed in, the next page is about to open in place of this one.
   const isBusy = action.saving.isSaving || isSignedIn;
   const missing = describeMissing();
+  const signInTitle = isOpeningInvite ? 'Sign in to join' : 'Sign in to Braket';
 
   function describeMissing(): string | undefined {
     if (email.trim() === '') return 'Type your email';
@@ -58,7 +65,12 @@ export function SignInScreen({ session }: { session: GroupSession }) {
         />
       }
     >
-      <PageScroll title={isNew ? 'Create an account' : 'Sign in to Braket'}>
+      <PageScroll title={isNew ? 'Create an account' : signInTitle}>
+        {isOpeningInvite && (
+          <Text style={shared.body}>
+            You’ve been invited to a group. The invite opens once you’re signed in.
+          </Text>
+        )}
         <Text style={shared.body}>
           {isNew
             ? 'Your account keeps your groups, on any phone or computer. Only you see your email.'
@@ -104,6 +116,14 @@ export function SignInScreen({ session }: { session: GroupSession }) {
         disabled={isBusy}
         onPress={switchPage}
       />
+      {isOpeningInvite && (
+        <Button
+          label="Not now"
+          look="plain"
+          disabled={isBusy}
+          onPress={() => session.dismissInvite()}
+        />
+      )}
     </Page>
   );
 }
