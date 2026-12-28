@@ -8,6 +8,7 @@ import { ForgotPasswordScreen } from './ForgotPasswordScreen';
 import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, PageScroll } from './Page';
+import { PasswordField } from './PasswordField';
 import { shared } from './style';
 import { useAccountAction } from './useAccountAction';
 
@@ -23,6 +24,8 @@ export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
   const [isPasswordForgotten, setIsPasswordForgotten] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  /** The new password typed again, to catch a mistake. */
+  const [repeated, setRepeated] = useState('');
   const [isSignedIn, setIsSignedIn] = useState(false);
   const action = useAccountAction();
 
@@ -37,6 +40,8 @@ export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
     if (isNew && password.length < MIN_PASSWORD_LENGTH) {
       return `The password needs at least ${MIN_PASSWORD_LENGTH} characters`;
     }
+    if (isNew && repeated === '') return 'Type the password again';
+    if (isNew && repeated !== password) return 'The passwords don’t match';
     return undefined;
   }
 
@@ -52,6 +57,7 @@ export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
   function switchPage() {
     setIsNew(!isNew);
     setPassword('');
+    setRepeated('');
     action.clearProblem();
   }
 
@@ -110,19 +116,28 @@ export function SignInScreen({ session, isOpeningInvite }: SignInScreenProps) {
             autoComplete="username"
             onSubmitEditing={submit}
           />
-          <NameField
+          <PasswordField
             // Another field for each page, so that phones don't mix up what they fill.
             key={isNew ? 'new' : 'current'}
             label="Password"
             id={isNew ? 'new-password' : 'current-password'}
             value={password}
             onChangeText={setPassword}
-            maxLength={undefined}
             editable={!isBusy}
-            secureTextEntry
             autoComplete={isNew ? 'new-password' : 'current-password'}
             onSubmitEditing={submit}
           />
+          {isNew && (
+            <PasswordField
+              label="Confirm password"
+              id="confirm-password"
+              value={repeated}
+              onChangeText={setRepeated}
+              editable={!isBusy}
+              autoComplete="new-password"
+              onSubmitEditing={submit}
+            />
+          )}
         </View>
       </PageScroll>
       <AccountProblemText

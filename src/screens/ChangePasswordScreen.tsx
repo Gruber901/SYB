@@ -6,6 +6,7 @@ import { AccountProblemText } from './AccountProblemText';
 import { MainButton } from './MainButton';
 import { NameField } from './NameField';
 import { Page, type PageLink, PageScroll } from './Page';
+import { PasswordField } from './PasswordField';
 import { shared } from './style';
 import { useAccountAction } from './useAccountAction';
 
@@ -75,25 +76,21 @@ export function ChangePasswordScreen({ session, email, back }: ChangePasswordScr
             editable={false}
             autoComplete="username"
           />
-          <NameField
+          <PasswordField
             label="Current password"
             id="current-password"
             value={current}
             onChangeText={setCurrent}
-            maxLength={undefined}
             editable={!isSaving}
-            secureTextEntry
             autoComplete="current-password"
             onSubmitEditing={submit}
           />
-          <NameField
+          <PasswordField
             label="New password"
             id="new-password"
             value={next}
             onChangeText={setNext}
-            maxLength={undefined}
             editable={!isSaving}
-            secureTextEntry
             autoComplete="new-password"
             onSubmitEditing={submit}
           />
