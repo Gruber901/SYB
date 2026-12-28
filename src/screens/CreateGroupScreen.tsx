@@ -22,6 +22,7 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
   const [isCreated, setIsCreated] = useState(false);
   const [inviteLink, setInviteLink] = useState('');
   const [isLinkWrong, setIsLinkWrong] = useState(false);
+  const [key, setKey] = useState('');
   const saving = useSaving();
 
   // Once created, the new group is about to open in place of this screen.
@@ -97,6 +98,32 @@ export function CreateGroupScreen({ session, back }: CreateGroupScreenProps) {
           disabled={isBusy || inviteLink.trim() === ''}
           onPress={openInvite}
         />
+        {!back && (
+          <>
+            <Text role="heading" style={shared.heading}>
+              Or be yourself from another copy
+            </Text>
+            <NameField
+              label="Paste your key"
+              value={key}
+              onChangeText={setKey}
+              maxLength={undefined}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Text style={shared.body}>
+              Copy it from “Add to home screen” on your group’s page, where you have your
+              groups.
+            </Text>
+            <Button
+              label="Use key"
+              look="plain"
+              disabled={isBusy || key.trim() === ''}
+              onPress={() => session.openKey(key)}
+            />
+          </>
+        )}
       </PageScroll>
       <SavingProblem saving={saving} failure="The group wasn’t created." />
     </Page>

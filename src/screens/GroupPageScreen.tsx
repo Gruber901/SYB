@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 
+import { isHomeScreenApp, phone } from '../homeScreen';
 import type { GroupView, PlayerView } from '../session/groupSession';
 import { Button } from './Button';
 import { ListRow } from './ListRow';
@@ -12,13 +13,16 @@ type GroupPageScreenProps = {
   onAddPlayer: () => void;
   onInvite: () => void;
   onOpenSettings: () => void;
+  onAddToHomeScreen: () => void;
   back: PageLink;
 };
 
 /** The group's players, and the way to its invite and settings. */
 export function GroupPageScreen(props: GroupPageScreenProps) {
   const { group, onOpenPlayer, onAddPlayer, onInvite } = props;
-  const { onOpenSettings, back } = props;
+  const { onOpenSettings, onAddToHomeScreen, back } = props;
+  // An iPhone's home screen app shows the key there.
+  const canAdd = phone === 'iphone' || (phone === 'android' && !isHomeScreenApp);
   const row = (player: PlayerView) => (
     <ListRow
       key={player.id}
@@ -41,6 +45,9 @@ export function GroupPageScreen(props: GroupPageScreenProps) {
           </View>
         )}
         {/* At the end, away from what is used every day. */}
+        {canAdd && (
+          <Button label="Add to home screen" look="plain" onPress={onAddToHomeScreen} />
+        )}
         <Button label="Group settings" look="plain" onPress={onOpenSettings} />
       </PageScroll>
       <Button label="Add player" look="plain" onPress={onAddPlayer} />

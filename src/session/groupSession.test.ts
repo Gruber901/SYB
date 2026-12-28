@@ -29,12 +29,25 @@ function openApp(
   userId = 'phone-1',
   lastGroup = createDevice(),
   inviteLink?: string,
+  options: { random?: () => number; now?: () => Date } = {},
+) {
+  const session = createSession(database, userId, lastGroup, options);
+  if (inviteLink !== undefined) session.openInviteLink(inviteLink);
+  session.start();
+  return session;
+}
+
+/** A session that hasn't started yet. */
+function createSession(
+  database: Connects,
+  userId: string,
+  lastGroup = createDevice(),
   {
     random = () => 0,
     now = () => new Date('2026-12-25T12:00:00Z'),
   }: { random?: () => number; now?: () => Date } = {},
 ) {
-  const session = createGroupSession({
+  return createGroupSession({
     storage: database.connect(userId),
     lastGroup,
     now,
@@ -42,9 +55,6 @@ function openApp(
     random,
     siteUrl: 'https://braket.example',
   });
-  if (inviteLink !== undefined) session.openInviteLink(inviteLink);
-  session.start();
-  return session;
 }
 
 type StateOf<S extends SessionState['status']> = Extract<SessionState, { status: S }>;
@@ -4292,4 +4302,58 @@ test('touchdowns don’t count once another phone’s drive puts someone else in
     expect(matchupIn(each, id, FINAL).drives).toEqual([]);
     expect(each.touchdownTotals(finalist)).toEqual({ asQuarterback: 1, caught: 0 });
   }
+});
+
+test('a key opens a new copy as the same person', async () => {
+  const database = createInMemoryDatabase();
+  const key = await (await openAppWithGroup(database)).createKey();
+  const copy = createSession(database, 'phone-2');
+  copy.openKey(key);
+  copy.start();
+
+  const { group } = await until(copy, 'group');
+
+  expect(group.players).toMatchObject([{ name: 'Sam', isYou: true, isCreator: true }]);
+});
+
+test('a key can be pasted by someone without a group', async () => {
+  const database = createInMemoryDatabase();
+  const key = await (await openAppWithGroup(database)).createKey();
+  const copy = openApp(database, 'phone-2');
+  await until(copy, 'no-group');
+
+  copy.openKey(` ${key} `);
+
+  await untilOpen(copy, 'Sunday Football');
+});
+
+test('a key is ignored by someone who has a group', async () => {
+  const database = createInMemoryDatabase();
+  const key = await (await openAppWithGroup(database)).createKey();
+  const other = openApp(database, 'phone-2');
+  await until(other, 'no-group');
+  await other.createGroup({ groupName: 'Monday Football', playerName: 'Alex' });
+  await untilOpen(other, 'Monday Football');
+
+  other.openKey(key);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(groupIn(other).name).toBe('Monday Football');
+});
+
+test('a key that was reset is refused, and the app can go on without it', async () => {
+  const database = createInMemoryDatabase();
+  const session = await openAppWithGroup(database);
+  const oldKey = await session.createKey();
+  const newKey = await session.resetKey();
+  const copy = openApp(database, 'phone-2');
+  await until(copy, 'no-group');
+
+  copy.openKey(oldKey);
+  await until(copy, 'key-refused');
+  copy.dismissKey();
+  await until(copy, 'no-group');
+
+  copy.openKey(newKey);
+  await untilOpen(copy, 'Sunday Football');
 });

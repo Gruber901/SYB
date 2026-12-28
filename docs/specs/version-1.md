@@ -301,7 +301,7 @@ One-handed use, sunlight readability, adding to the home screen, opening without
 
 - **Bowl length:** a bowl takes one fewer matchup than its number of players. Ten players means 9 matchups and up to 36 drives before overtime, with 6 players skipping round one. If that proves too long, choosing who competes as quarterback is the first change to consider.
 - **Open invites:** anyone holding the current link can join, edit, and claim an existing name. Resetting the link is the protection.
-- **iPhone storage:** Safari can clear a site's saved data after about a week of use without a visit. Home screen apps are exempt but keep separate storage, so the app asks for the person's name again there.
+- **iPhone storage:** Safari can clear a site's saved data after about a week of use without a visit. Home screen apps are exempt but keep separate storage, so an icon added from "Add to home screen" carries a private key that signs the same person in. `.scratch/home-screen/spec.md` has the details.
 - **Unsent changes:** changes made without signal exist only on that phone until it reconnects.
 - **Free plan:** if a daily limit is reached, sharing stops until it resets.
 - **Owner setup:** the owner creates the Firebase project and signs in on the development PC. Commits use the "Gruber901" GitHub account and its no-reply address, for this project only, because the repository is public.

@@ -16,7 +16,8 @@ Separately, the app looks for a new version only when it starts. One left open i
 
 - A page called "Add to home screen", opened from the Group page, shows the steps.
 - Play has a line leading to it. It shows only in a browser, never in the home screen app, and stays away once dismissed.
-- On an iPhone, the page puts a private **key** in its own address, so that the icon keeps it. No other page has the key in its address.
+- On an iPhone, the page puts a private **key** in its own address, so that the icon keeps it. No other page has the key in its address. This page must load without the manifest, whose fixed starting address could replace the one with the key.
+- On the owner's iPhone the steps are Share, then "View More", then "Add to Home Screen".
 - The page warns that someone who already has an icon should delete it first, and that creator rights to a group created in that old copy are lost with it. They need that group's invite link to get back in.
 - On Android, the page shows only the steps, without a key, because the installed app shares the browser's data.
 
@@ -48,5 +49,4 @@ Behind the scenes, the key is an email and password credential linked to the ano
 
 ## To confirm
 
-- That an iPhone keeps the key in the icon's address. Ticket 01 tests this. If it doesn't, Copy and Paste becomes the main route.
 - That resetting the key signs out the other copies.

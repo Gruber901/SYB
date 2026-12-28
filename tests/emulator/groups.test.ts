@@ -33,6 +33,7 @@ import type {
   RecordUpdate,
   Storage,
 } from '../../src/storage/storage';
+import { isKeyRefusal } from '../../src/storage/storage';
 
 const DOCUMENTS_URL =
   'http://127.0.0.1:8080/v1/projects/sybowl-650fe/databases/(default)/documents';
@@ -46,6 +47,7 @@ afterAll(async () => {
 });
 
 function connectPhone() {
+  let keys: string[] = [];
   const app = initializeApp(
     { projectId: 'sybowl-650fe', apiKey: 'emulator' },
     crypto.randomUUID(),
@@ -55,7 +57,13 @@ function connectPhone() {
   const firestore = getFirestore(app);
   connectToEmulators(auth, firestore);
   return {
-    storage: createFirebaseStorage(auth, firestore),
+    auth,
+    storage: createFirebaseStorage(auth, firestore, {
+      read: () => keys,
+      save: (next) => {
+        keys = next;
+      },
+    }),
     firestore,
     /**
      * Asks the database for a document or collection as this phone's person, and
@@ -1573,3 +1581,70 @@ function gameIn(groupId: string, userId: string): GameRecord {
 function newFields(userId: string) {
   return { createdAt: 1, updatedAt: 1, updatedBy: userId, deleted: false };
 }
+
+test.concurrent('a key signs in as the same person, with the creator’s rights', async () => {
+  const { storage } = connectPhone();
+  const created = await createGroup(storage);
+  const userId = await storage.signIn();
+
+  const key = await storage.createKey();
+
+  expect(await storage.signIn()).toBe(userId);
+  expect(await storage.createKey()).toBe(key);
+  const copy = connectPhone().storage;
+  expect(await copy.signInWithKey(key)).toBe(userId);
+  const session = openSession(copy);
+  expect((await until(session, 'group')).group).toEqual(created);
+  await session.deleteGroup();
+  await until(session, 'no-group');
+});
+
+test.concurrent('a key is pasted into a copy that was used without a group', async () => {
+  const { storage } = connectPhone();
+  const created = await createGroup(storage);
+  const key = await storage.createKey();
+  const copy = openSession(connectPhone().storage);
+  await until(copy, 'no-group');
+
+  copy.openKey(key);
+
+  expect((await until(copy, 'group')).group).toEqual(created);
+});
+
+test.concurrent('a key is made again when the first answer was lost', async () => {
+  const { storage, auth } = connectPhone();
+  const userId = await storage.signIn();
+  const before = auth.currentUser!;
+  const key = await storage.createKey();
+  // As if this phone hadn't heard that the key was made.
+  Object.assign(before, { providerData: [] });
+
+  expect(await storage.createKey()).toBe(key);
+  expect(await storage.signIn()).toBe(userId);
+});
+
+test.concurrent('a wrong key is refused', async () => {
+  const { storage } = connectPhone();
+  await storage.signIn();
+  const key = await storage.createKey();
+  const copy = connectPhone().storage;
+
+  for (const wrong of [`${key}0`, 'unknown-key', 'not a key', '']) {
+    await expect(copy.signInWithKey(wrong)).rejects.toSatisfy(isKeyRefusal);
+  }
+});
+
+test.concurrent('only the new key works after a reset', async () => {
+  const { storage } = connectPhone();
+  const userId = await storage.signIn();
+  const oldKey = await storage.createKey();
+
+  const newKey = await storage.resetKey();
+
+  // Firebase also signs out the other copies, which the emulator doesn't do.
+  const copy = connectPhone().storage;
+  await expect(copy.signInWithKey(oldKey)).rejects.toSatisfy(isKeyRefusal);
+  expect(await copy.signInWithKey(newKey)).toBe(userId);
+  expect(await storage.signIn()).toBe(userId);
+  expect(await storage.createKey()).toBe(newKey);
+});
