@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { clearAddress, isMakingIcon, readKey } from './src/homeScreen';
 import { openGroupSession } from './src/openGroupSession';
 import { registerServiceWorker } from './src/registerServiceWorker';
+import { restartAfterBreak } from './src/restartAfterBreak';
 import { CreateGroupScreen } from './src/screens/CreateGroupScreen';
 import { GroupScreen } from './src/screens/GroupScreen';
 import { InviteRefusedScreen } from './src/screens/InviteRefusedScreen';
@@ -20,6 +21,7 @@ session.openInviteLink(window.location.href);
 const key = readKey();
 if (key !== undefined) session.openKey(key);
 registerServiceWorker();
+restartAfterBreak();
 
 export default function App() {
   useEffect(() => session.start(), []);

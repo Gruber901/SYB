@@ -38,6 +38,13 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+/** The app asks for the latest version after a long break, in `src/restartAfterBreak.ts`. */
+self.addEventListener('message', (event) => {
+  const answering = saveLatest().then((files) => event.ports[0].postMessage(files));
+  // Without signal there is no answer, and the app stays as it is.
+  event.waitUntil(answering.catch(() => {}));
+});
+
 /** Not signing in for the first time, which may take as long as it needs. */
 function isSignInCheck(url) {
   return url.includes('/accounts:lookup') || url.includes('securetoken.googleapis.com/');
@@ -57,7 +64,7 @@ async function findSaved(request) {
 
 /**
  * Saves the latest page, once every file it needs is saved, so that the saved
- * copy always works as a whole.
+ * copy always works as a whole. Gives the files of the latest page.
  */
 async function saveLatest() {
   const cache = await caches.open(CACHE);
@@ -77,6 +84,7 @@ async function saveLatest() {
   for (const request of await cache.keys()) {
     if (!needed.has(new URL(request.url).pathname)) await cache.delete(request);
   }
+  return files;
 }
 
 /** The site's own files that a page refers to, such as "/_expo/static/js/web/index.js". */
