@@ -1,4 +1,13 @@
-import { type Auth, signInAnonymously } from 'firebase/auth';
+import {
+  type Auth,
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithCredential,
+  signInAnonymously,
+  signInWithCredential,
+  updatePassword,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   collectionGroup,
@@ -18,6 +27,7 @@ import {
 } from 'firebase/firestore';
 
 import { NO_STARTING_TOTALS } from '../rules/leaderboard';
+import type { SavedKeys } from './savedKeys';
 import type {
   BracketRecord,
   CurrentTeamsRecord,
@@ -34,12 +44,17 @@ import type {
   StoredRecord,
   Unsubscribe,
 } from './storage';
+import { isKeyRefusal } from './storage';
 
 /**
  * Keeps groups at `groups/{id}`, with everything that belongs to them in
  * collections beneath, so that the access rules can protect a group as a whole.
  */
-export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage {
+export function createFirebaseStorage(
+  auth: Auth,
+  firestore: Firestore,
+  savedKeys: SavedKeys,
+): Storage {
   /** Invite codes this phone saved and the database accepted. */
   const acceptedCodes = new Set<string>();
   const onCodeAccepted = new Set<() => void>();
@@ -176,11 +191,75 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
     };
   }
 
+  function requireUser(): User {
+    if (!auth.currentUser) throw new Error('Nobody is signed in');
+    return auth.currentUser;
+  }
+
+  function savedKeysOf(user: User): string[] {
+    return savedKeys.read().filter((key) => key.startsWith(`${user.uid}-`));
+  }
+
+  /** Signs the same person in afresh with the saved key that works, and returns it. */
+  async function signInAgain(user: User): Promise<string> {
+    for (const key of savedKeysOf(user)) {
+      try {
+        await reauthenticateWithCredential(user, credentialOf(key));
+        savedKeys.save([key]);
+        return key;
+      } catch (error) {
+        if (!isKeyRefusal(error)) throw error;
+      }
+    }
+    throw new Error('No saved key works');
+  }
+
   return {
     async signIn() {
       await auth.authStateReady();
       const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
       return user.uid;
+    },
+
+    async isSignedIn() {
+      await auth.authStateReady();
+      return auth.currentUser !== null;
+    },
+
+    async signInWithKey(key) {
+      const { user } = await signInWithCredential(auth, credentialOf(key));
+      savedKeys.save([key]);
+      return user.uid;
+    },
+
+    async createKey() {
+      const user = requireUser();
+      const saved = savedKeysOf(user);
+      if (user.providerData.some(({ providerId }) => providerId === 'password')) {
+        return saved.length === 1 ? saved[0] : signInAgain(user);
+      }
+      const key = saved[0] ?? newKey(user);
+      // Saved first, in case the answer is lost and this has to be tried again.
+      savedKeys.save([key]);
+      try {
+        await linkWithCredential(user, credentialOf(key));
+      } catch (error) {
+        // An earlier try did reach Firebase.
+        if ((error as { code?: string }).code !== 'auth/provider-already-linked') throw error;
+        await signInAgain(user);
+      }
+      return key;
+    },
+
+    async resetKey() {
+      const user = requireUser();
+      // Firebase refuses to change the password of someone who signed in long ago.
+      const current = await signInAgain(user);
+      const next = newKey(user);
+      savedKeys.save([next, current]);
+      await updatePassword(user, secretOf(next));
+      savedKeys.save([next]);
+      return next;
     },
 
     async write(records) {
@@ -345,6 +424,24 @@ export function createFirebaseStorage(auth: Auth, firestore: Firestore): Storage
       return () => stops.forEach((stop) => stop());
     },
   };
+}
+
+/** A key is the sign-in ID, which never changes, and a secret, which a reset replaces. */
+function newKey(user: User): string {
+  return `${user.uid}-${crypto.randomUUID().replaceAll('-', '')}`;
+}
+
+function secretOf(key: string): string {
+  return key.slice(key.lastIndexOf('-') + 1);
+}
+
+/** Firebase knows a key as an email address and password. No such address exists. */
+function credentialOf(key: string) {
+  if (!/^[a-z0-9]+-[a-z0-9]+$/i.test(key)) {
+    throw Object.assign(new Error('Not a key'), { code: 'auth/invalid-credential' });
+  }
+  const [userId] = key.split('-');
+  return EmailAuthProvider.credential(`${userId}@braket.invalid`, secretOf(key));
 }
 
 function pathOf(record: StoredRecord): string {
