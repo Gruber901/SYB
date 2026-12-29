@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { GroupSession, GroupView, PlayerView, TeamView } from '../session/groupSession';
+import type { GroupSession, GroupView, PlayerView } from '../session/groupSession';
 import type { Saving } from './useSaving';
 import { useAddPlayer } from './useAddPlayer';
 
@@ -17,14 +17,14 @@ export type Attendance = {
   addNew(): Promise<void>;
 };
 
-/** Tracks who showed up, starting from everyone on the teams given. */
+/** Tracks who showed up, starting from the players given. */
 export function useAttendance(
   session: GroupSession,
   group: GroupView,
-  teams: TeamView[] = [],
+  players: PlayerView[] = [],
 ): Attendance {
   const [chosenIds, setChosenIds] = useState<ReadonlySet<string>>(
-    () => new Set(teams.flatMap(({ players }) => players.map(({ id }) => id))),
+    () => new Set(players.map(({ id }) => id)),
   );
   const { name, setName, saving, canAdd, add } = useAddPlayer(session);
   return {

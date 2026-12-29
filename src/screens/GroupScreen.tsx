@@ -30,6 +30,8 @@ import { GROUP_TYPES, type Tab, TABS } from './groupTypes';
 import { HomeScreenLine } from './HomeScreenLine';
 import { HomeScreenScreen } from './HomeScreenScreen';
 import { InviteScreen } from './InviteScreen';
+import { KartGameScreen } from './KartGameScreen';
+import { KartPlayScreen } from './KartPlayScreen';
 import { LeaderboardScreen } from './LeaderboardScreen';
 import { LeaveBowlScreen } from './LeaveBowlScreen';
 import { MatchScreen } from './MatchScreen';
@@ -98,6 +100,7 @@ export function GroupScreen(props: GroupScreenProps) {
   const { session, group, groups } = props;
   const { startsOnGroupPage, onOpenGroup, onOpenAccount } = props;
   const { tabs } = GROUP_TYPES[group.type];
+  const isKart = group.type === 'kart';
   /** The latest one made first. */
   const openBowls = group.brackets.filter(({ isBowl, champion }) => isBowl && !champion);
   const onlyOpenBowl = openBowls.length === 1 ? openBowls[0] : undefined;
@@ -157,6 +160,7 @@ export function GroupScreen(props: GroupScreenProps) {
       case 'games':
       case 'history':
       case 'leaders':
+      case 'rings':
       case 'groups':
         return TABS[opened.name].label;
       case 'group':
@@ -242,10 +246,31 @@ export function GroupScreen(props: GroupScreenProps) {
     );
   }
 
+  /** Games, or History in a Mario Kart group. */
+  function renderGames() {
+    return (
+      <GamesScreen
+        session={session}
+        isKart={isKart}
+        games={group.games}
+        isGameSaved={isGameSaved}
+        onHideSaved={hideSaved}
+        hasDeleted={group.deletedGames.length > 0}
+        onOpen={openGame}
+        onOpenDeleted={() => open({ name: 'deleted-games' })}
+        onRecord={() => open({ name: 'new-game' })}
+        groupLink={groupLink}
+      />
+    );
+  }
+
   /** The open page, or nothing when what it shows is gone and an earlier one opens. */
   function renderPage() {
     switch (place.name) {
       case 'play':
+        if (isKart) {
+          return <KartPlayScreen session={session} group={group} groupLink={groupLink} />;
+        }
         if (!group.currentTeams || isChoosing) {
           return (
             <AttendanceScreen
@@ -315,6 +340,18 @@ export function GroupScreen(props: GroupScreenProps) {
         // It was deleted, perhaps on another phone. Leaving it here keeps it from
         // opening again by itself if someone restores it.
         if (!game) break;
+        if (isKart) {
+          return (
+            <KartGameScreen
+              session={session}
+              group={group}
+              game={game}
+              onSaved={goBackSaved}
+              onDeleted={goBack}
+              back={back}
+            />
+          );
+        }
         return (
           <GameScreen
             session={session}
@@ -328,9 +365,11 @@ export function GroupScreen(props: GroupScreenProps) {
       }
 
       case 'leaderboard':
+      case 'rings':
         return (
           <LeaderboardScreen
             session={session}
+            isKart={isKart}
             period={period}
             onChangePeriod={setPeriod}
             onOpenPlayer={(playerId) => open({ name: 'player', playerId })}
@@ -403,6 +442,7 @@ export function GroupScreen(props: GroupScreenProps) {
       }
 
       case 'history':
+        if (isKart) return renderGames();
         return (
           <BowlHistoryScreen
             finishedBowls={group.finishedBrackets}
@@ -481,19 +521,7 @@ export function GroupScreen(props: GroupScreenProps) {
       }
 
       case 'games':
-        return (
-          <GamesScreen
-            session={session}
-            games={group.games}
-            isGameSaved={isGameSaved}
-            onHideSaved={hideSaved}
-            hasDeleted={group.deletedGames.length > 0}
-            onOpen={openGame}
-            onOpenDeleted={() => open({ name: 'deleted-games' })}
-            onRecord={() => open({ name: 'new-game' })}
-            groupLink={groupLink}
-          />
-        );
+        return renderGames();
 
       case 'deleted-games':
       case 'deleted-brackets':
@@ -503,7 +531,7 @@ export function GroupScreen(props: GroupScreenProps) {
             session={session}
             games={place.name === 'deleted-brackets' ? [] : group.deletedGames}
             brackets={place.name === 'deleted-games' ? [] : group.deletedBrackets}
-            isBowl={place.name === 'deleted-bowls'}
+            groupType={group.type}
             back={back}
           />
         );

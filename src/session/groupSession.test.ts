@@ -2776,6 +2776,125 @@ test('teams, casual games, team brackets and starting totals are refused in a bo
   expect(groupIn(session).currentTeams).toBeUndefined();
 });
 
+/** Opens a Mario Kart group with Sam and Players 2 to 5, and returns their IDs too. */
+async function openAppWithRacers() {
+  const session = await openAppWithPlayers(5, undefined, 'kart');
+  const [sam, two, three, four, five] = ['Sam', 'Player 2', 'Player 3', 'Player 4', 'Player 5'].map(
+    (name) => playerNamed(session, name).id,
+  );
+  /** Records a game that the first racer wins. */
+  const race = (racers: string[], date = '2026-12-25') =>
+    session.recordGame({
+      date,
+      sides: { a: [racers[0]], b: racers.slice(1) },
+      outcome: 'a',
+    });
+  return { session, race, sam, two, three, four, five };
+}
+
+test.each([
+  [2, ['Sam']],
+  [3, ['Player 3', 'Sam']],
+  [4, ['Player 3', 'Player 4', 'Sam']],
+])('a Mario Kart game has %i racers, one of whom wins', async (count, others) => {
+  const { session, race, sam, two, three, four } = await openAppWithRacers();
+
+  await race([two, sam, three, four].slice(0, count));
+
+  expect(gamesIn(session)).toEqual([{ a: ['Player 2'], b: others, result: 'a' }]);
+});
+
+test.each<[string, (ids: Record<'sam' | 'two' | 'three' | 'four' | 'five', string>) => object]>([
+  ['one racer', ({ sam }) => ({ sides: { a: [sam], b: [] } })],
+  [
+    'five racers',
+    ({ sam, two, three, four, five }) => ({ sides: { a: [sam], b: [two, three, four, five] } }),
+  ],
+  ['two winners', ({ sam, two, three }) => ({ sides: { a: [sam, two], b: [three] } })],
+  ['a winner on side B', () => ({ outcome: 'b' })],
+  ['a tie', () => ({ outcome: 'tie' })],
+  ['a score', () => ({ outcome: { a: 3, b: 1 } })],
+])('a Mario Kart game with %s is neither recorded nor saved by editing', async (_, wrongPart) => {
+  const { session, race, ...ids } = await openAppWithRacers();
+  await race([ids.sam, ids.two]);
+  const { games } = groupIn(session);
+  const wrong = {
+    date: '2026-12-25',
+    sides: { a: [ids.sam], b: [ids.two] },
+    outcome: 'a' as const,
+    ...wrongPart(ids),
+  };
+
+  await expect(session.recordGame(wrong)).rejects.toThrow();
+  await expect(session.editGame(games[0].id, wrong)).rejects.toThrow();
+
+  expect(groupIn(session).games).toEqual(games);
+});
+
+test('a Mario Kart game’s racers, winner and date can be changed, and it can be restored', async () => {
+  const { session, race, sam, two, three } = await openAppWithRacers();
+  await race([sam, two]);
+  const { id } = groupIn(session).games[0];
+
+  await session.editGame(id, { date: '2026-12-24' });
+  await session.editGame(id, { sides: { a: [three], b: [sam, two] }, outcome: 'a' });
+
+  const edited = [{ a: ['Player 3'], b: ['Player 2', 'Sam'], result: 'a' }];
+  expect(gamesIn(session)).toEqual(edited);
+  expect(datesOf(groupIn(session).games)).toEqual(['2026-12-24']);
+
+  await session.deleteGame(id);
+  expect(gamesIn(session)).toEqual([]);
+  await session.restoreGame(id);
+  expect(gamesIn(session)).toEqual(edited);
+});
+
+test('rings are ranked by how many, then by share of games won, in each period', async () => {
+  const { session, race, sam, two, three, four } = await openAppWithRacers();
+  // Sam has 2 rings from 4 games, Player 2 has 2 from 3, and the others have none.
+  await race([sam, two, three, four], '2026-12-01');
+  await race([sam, three, four]);
+  await race([two, sam]);
+  await race([two, sam]);
+  const ringsFor = (period: 'all' | 'week') =>
+    withNames(session.leaderboardFor(period).rows).map(({ name, rank, wins, gamesPlayed }) => [
+      rank,
+      name,
+      wins,
+      gamesPlayed,
+    ]);
+
+  expect(ringsFor('all')).toEqual([
+    [1, 'Player 2', 2, 3],
+    [2, 'Sam', 2, 4],
+    [3, 'Player 3', 0, 2],
+    [3, 'Player 4', 0, 2],
+  ]);
+  expect(ringsFor('week')).toEqual([
+    [1, 'Player 2', 2, 2],
+    [2, 'Sam', 1, 3],
+    [3, 'Player 3', 0, 1],
+    [3, 'Player 4', 0, 1],
+  ]);
+});
+
+test('teams, brackets, bowls and starting totals are refused in a Mario Kart group', async () => {
+  const session = await openAppWithPlayers(4, undefined, 'kart');
+  const playerIds = idsOf(groupIn(session).players);
+
+  for (const attempt of [
+    () => session.makeTeams(playerIds, 2),
+    () => session.createBracket({ name: 'Christmas Cup', teams: onePlayerTeams(session) }),
+    () => session.createBowl({ name: 'Christmas Bowl', playerIds }),
+    () => session.setStartingTotals(playerIds[0], { wins: 1, losses: 0, ties: 0 }),
+  ]) {
+    await expect(attempt()).rejects.toThrow(/kart group/);
+  }
+
+  expect(groupIn(session)).toMatchObject({ brackets: [], leaderboard: [] });
+  expect(groupIn(session).currentTeams).toBeUndefined();
+});
+
 test('a team bracket is not a bowl', async () => {
   const { session, id } = await openAppWithBracket(4);
 

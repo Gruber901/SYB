@@ -32,7 +32,11 @@ export function AttendanceScreen(props: AttendanceScreenProps) {
   const { session, group, onMade, back, play } = props;
   const lastTeams = group.currentTeams?.teams;
   // Starts from the last teams, since mostly the same people are still there.
-  const attendance = useAttendance(session, group, lastTeams);
+  const attendance = useAttendance(
+    session,
+    group,
+    lastTeams?.flatMap(({ players }) => players),
+  );
   const { present, newName, adding } = attendance;
   const [teamCount, setTeamCount] = useState(lastTeams?.length ?? MIN_TEAMS);
   const making = useSaving();

@@ -28,6 +28,7 @@ export const colors = {
   /** The accent of each type of group. */
   basic: '#0b5cad',
   bowl: '#7b4a1e',
+  kart: '#6a2c9c',
 };
 
 /** Blue, orange, cyan and gold. Text on them is `colors.text`, since white is too faint. */

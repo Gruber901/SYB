@@ -401,6 +401,7 @@ test.concurrent('a group is created with a known type, which never changes', asy
   for (const [type, other] of [
     ['basic', 'bowl'],
     ['bowl', 'basic'],
+    ['kart', 'basic'],
   ]) {
     const records = recordsOf({ type });
     await storage.write(records);
@@ -439,6 +440,47 @@ test.concurrent('the access rules refuse what a group’s type doesn’t have', 
     await expect(storage.write([record])).rejects.toMatchObject(refused);
   }
   await storage.write([bowl.bowl]);
+});
+
+test.concurrent('the access rules hold a Mario Kart group to games with one winner', async () => {
+  const { storage } = await connectPhone();
+  const userId = await userIdOf(storage);
+  const { id: groupId } = await createGroup(storage, 'kart');
+  const refused = { code: 'permission-denied' };
+  const own = { ...newFields(userId), groupId };
+  const teams = ['sam', 'alex', 'pat', 'kim'].map((id) => ({ id, name: id, playerIds: [id] }));
+  const bracket = { ...own, kind: 'bracket', name: 'Christmas Cup', teams };
+  for (const record of [
+    { ...own, kind: 'current-teams', id: groupId, teams },
+    { ...bracket, id: 'cup' },
+    { ...bracket, id: 'bowl', bowl: { captains: {} } },
+  ] as StoredRecord[]) {
+    await expect(storage.write([record])).rejects.toMatchObject(refused);
+  }
+
+  const game = gameIn(groupId, userId);
+  const four = { ...game, id: 'four', sides: { a: ['sam'], b: ['alex', 'pat', 'kim'] } };
+  await storage.write([game]);
+  await storage.write([four]);
+  const change = { updatedAt: 2, updatedBy: userId };
+  for (const wrong of [
+    { sides: { a: ['sam'], b: [] } },
+    { sides: { a: ['sam'], b: ['alex', 'pat', 'kim', 'jo'] } },
+    { sides: { a: ['sam', 'pat'], b: ['alex'] } },
+    { result: 'b' },
+    { result: 'tie' },
+    { score: { a: 3, b: 1 } },
+  ] as Partial<GameRecord>[]) {
+    await expect(
+      storage.write([{ ...game, id: 'wrong', ...wrong }]),
+    ).rejects.toMatchObject(refused);
+    await expect(storage.update(game, { ...wrong, ...change })).rejects.toMatchObject(refused);
+  }
+  await storage.update(game, {
+    date: '2026-12-24',
+    sides: { a: ['alex'], b: ['sam', 'pat'] },
+    ...change,
+  });
 });
 
 test.concurrent('a deleted group cannot be changed or brought back', async () => {

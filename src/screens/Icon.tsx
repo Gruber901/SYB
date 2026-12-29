@@ -9,6 +9,8 @@ const PATHS = {
   bracket: 'M3 3h6v6H3M3 15h6v6H3M9 6h5v12H9M14 12h7',
   /** A Steve Young Bowl, beside the bracket: a football. */
   bowl: 'M4 20C1.5 11 11 1.5 20 4c2.5 9-7 18.5-16 16zM9 15l6-6M10 11l3 3M12 9l3 3',
+  /** Mario Kart, and a win in it: a ring with a stone. */
+  ring: 'M12 7.5a7 7 0 1 1 0 14 7 7 0 1 1 0-14zM10 1.5h4L15.5 4 12 7.5 8.5 4z',
   /** A clock. */
   history: 'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18zM12 7v5l3.5 2',
   leaderboard: 'M3 20v-6h6M9 20V5h6v15M15 10h6v10M2 20h20',

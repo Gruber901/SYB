@@ -4,6 +4,7 @@ import type { GameView, GroupSession } from '../session/groupSession';
 import { Button } from './Button';
 import { describeDate } from './calendarDate';
 import { GameSummary } from './GameSummary';
+import { KartGameSummary } from './KartGameSummary';
 import { type GroupLink, Page, PageScroll } from './Page';
 import { SavingProblem } from './SavingProblem';
 import { shared } from './style';
@@ -12,6 +13,8 @@ import { useSaving } from './useSaving';
 
 type GamesScreenProps = {
   session: GroupSession;
+  /** Whether they are Mario Kart games, which are recorded on Play instead. */
+  isKart: boolean;
   /** Newest first. */
   games: GameView[];
   /** Whether to say that a game was just recorded, so that it isn’t recorded twice. */
@@ -31,7 +34,7 @@ type GamesScreenProps = {
  * for editing, and swiping it offers to delete it.
  */
 export function GamesScreen(props: GamesScreenProps) {
-  const { session, games, isGameSaved, hasDeleted } = props;
+  const { session, isKart, games, isGameSaved, hasDeleted } = props;
   const { onHideSaved, onOpen, onOpenDeleted, onRecord, groupLink } = props;
   const saving = useSaving();
 
@@ -41,8 +44,11 @@ export function GamesScreen(props: GamesScreenProps) {
   }
 
   return (
-    <Page group={groupLink} main={<Button label="Record game" onPress={onRecord} />}>
-      <PageScroll title="Games" icon="game">
+    <Page
+      group={groupLink}
+      main={!isKart && <Button label="Record game" onPress={onRecord} />}
+    >
+      <PageScroll title={isKart ? 'History' : 'Games'} icon={isKart ? 'history' : 'game'}>
         {isGameSaved && (
           <Text role="status" style={shared.body}>
             ✓ Game saved
@@ -50,8 +56,9 @@ export function GamesScreen(props: GamesScreenProps) {
         )}
         {games.length === 0 && (
           <Text style={shared.body}>
-            No games yet. A game is one contest between two sides. It counts on the
-            leaderboard.
+            {isKart
+              ? 'No games yet. Record one on Play.'
+              : 'No games yet. A game is one contest between two sides. It counts on the leaderboard.'}
           </Text>
         )}
         {groupByDay(games).map((day) => (
@@ -74,7 +81,7 @@ export function GamesScreen(props: GamesScreenProps) {
                     : () => deleteGame(game)
                 }
               >
-                <GameSummary game={game} />
+                {isKart ? <KartGameSummary game={game} /> : <GameSummary game={game} />}
               </SwipeToDelete>
             ))}
           </View>

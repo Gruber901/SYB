@@ -11,6 +11,7 @@ export const TABS = {
   bowl: { label: 'Bowl', icon: 'bowl' },
   history: { label: 'History', icon: 'history' },
   leaders: { label: 'Leaders', icon: 'leaderboard' },
+  rings: { label: 'Rings', icon: 'ring' },
   groups: { label: 'Groups', icon: 'group' },
 } as const satisfies Record<string, { label: string; icon: IconName }>;
 
@@ -41,5 +42,12 @@ export const GROUP_TYPES: Record<GroupType, GroupTypeEntry> = {
     icon: 'bowl',
     accent: colors.bowl,
     tabs: ['bowl', 'history', 'leaders', 'groups'],
+  },
+  kart: {
+    name: 'Mario Kart',
+    description: 'Games of 2 to 4 players. The winner gets a ring.',
+    icon: 'ring',
+    accent: colors.kart,
+    tabs: ['play', 'history', 'rings', 'groups'],
   },
 };

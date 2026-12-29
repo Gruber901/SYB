@@ -12,16 +12,18 @@ type AttendanceListProps = {
   /** Everyone who can be chosen. */
   players: PlayerView[];
   attendance: Attendance;
+  /** What those chosen are, after their number. */
+  chosen?: string;
 };
 
 /** The players to tap as present, and a field to add someone new. */
-export function AttendanceList({ players, attendance }: AttendanceListProps) {
+export function AttendanceList({ players, attendance, chosen = 'here' }: AttendanceListProps) {
   const { present, toggle, clear, newName, setNewName, adding, canAdd, addNew } = attendance;
   return (
     <>
       <View style={shared.titleRow}>
         <Text role="status" style={[shared.heading, shared.besideButton]}>
-          {present.length} here
+          {present.length} {chosen}
         </Text>
         <Button
           label="Clear all"

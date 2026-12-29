@@ -46,6 +46,7 @@ import {
   startOfPeriod,
   toCalendarDate,
 } from '../rules/games';
+import { canRace, isKartGame, MAX_RACERS, MIN_RACERS } from '../rules/kart';
 import {
   areValidStartingTotals,
   type Counted,
@@ -89,12 +90,15 @@ import {
 
 export {
   canMakeBracket,
+  canRace,
   canStartBowl,
   type MatchPosition,
   MAX_BOWL_PLAYERS,
   MAX_BRACKET_TEAMS,
+  MAX_RACERS,
   MIN_BOWL_PLAYERS,
   MIN_BRACKET_TEAMS,
+  MIN_RACERS,
   MIN_TEAMS,
   otherSide,
   previousPosition,
@@ -559,10 +563,11 @@ export type GroupSession = {
   /** Stops saying that a change was refused. */
   dismissRefusedChange(): void;
 
-  // These act on the open group. Teams, casual games, team brackets and starting totals are
-  // refused outside a basic group, and bowls outside a bowl group. All but deleting a
-  // player or the group, and what concerns invites and access, work without signal: they
-  // finish once this phone shows the change, which is shared when there is signal.
+  // These act on the open group. Teams, team brackets and starting totals are refused
+  // outside a basic group, bowls outside a bowl group, and casual games in a bowl group.
+  // All but deleting a player or the group, and what concerns invites and access, work
+  // without signal: they finish once this phone shows the change, which is shared when
+  // there is signal.
   renameGroup(name: string): Promise<void>;
   /** Refused unless the group's `canDelete` is true. */
   deleteGroup(): Promise<void>;
@@ -605,7 +610,8 @@ export type GroupSession = {
   /**
    * Saves a finished game. Hidden players can be in it, but not deleted ones.
    * Refused for a date or score that isn't one, and unless each side has a player
-   * and nobody is on both.
+   * and nobody is on both. In a Mario Kart group, the winner is alone on side A, the
+   * others are on side B, `MIN_RACERS` to `MAX_RACERS` in all, and there is no score.
    */
   recordGame(details: GameDetails): Promise<void>;
   /**
@@ -929,10 +935,10 @@ export function createGroupSession({
     return openGroupData;
   }
 
-  /** The open group. Refuses what groups of any other type than the given one don't have. */
-  function requireGroupOf(type: GroupType): GroupData {
+  /** The open group. Refuses what groups of any other type than the given ones don't have. */
+  function requireGroupOf(...types: GroupType[]): GroupData {
     const data = requireOpenGroup();
-    if (data.group.type !== type) {
+    if (!types.includes(data.group.type)) {
       throw new Error(`That isn't possible in a ${data.group.type} group`);
     }
     return data;
@@ -1713,12 +1719,11 @@ export function createGroupSession({
     },
 
     async recordGame({ date, sides, outcome }) {
-      const data = requireGroupOf('basic');
+      const data = requireGroupOf('basic', 'kart');
       const groupId = data.group.id;
       const fields = {
         date: checkDate(date),
-        sides: checkSides(sides, listPlayerIds(data)),
-        ...readOutcome(outcome),
+        ...readPlayed({ sides, outcome }, listPlayerIds(data), data.group.type),
       };
       const userId = requireUserId();
       await untilShown(
@@ -1733,10 +1738,11 @@ export function createGroupSession({
       if (game.bracketMatch && sides) {
         throw new Error('A bracket match is corrected in its bracket');
       }
-      const allowedIds = [...listPlayerIds(requireOpenGroup()), ...bothSides(game.sides)];
+      const data = requireOpenGroup();
+      const allowedIds = [...listPlayerIds(data), ...bothSides(game.sides)];
       await change(game, {
         ...(date !== undefined && { date: checkDate(date) }),
-        ...(sides && { sides: checkSides(sides, allowedIds), ...readOutcome(outcome) }),
+        ...(sides && readPlayed({ sides, outcome }, allowedIds, data.group.type)),
       });
     },
 
@@ -2136,6 +2142,19 @@ function readMatchResult({
 function checkDate(date: string): string {
   if (!isCalendarDate(date)) throw new Error(`"${date}" is not a date`);
   return date;
+}
+
+/** The fields to store for who played and won, if a group of this type can have such a game. */
+function readPlayed(
+  { sides, outcome }: Pick<GameDetails, 'sides' | 'outcome'>,
+  allowedIds: string[],
+  type: GroupType,
+): Pick<GameRecord, 'sides' | 'result' | 'score'> {
+  const played = { sides: checkSides(sides, allowedIds), ...readOutcome(outcome) };
+  if (type === 'kart' && !isKartGame(played)) {
+    throw new Error(`A Mario Kart game needs one winner and ${MIN_RACERS} to ${MAX_RACERS} racers`);
+  }
+  return played;
 }
 
 function checkSides(sides: Sides<string[]>, allowedIds: string[]): Sides<string[]> {

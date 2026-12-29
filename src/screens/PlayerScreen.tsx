@@ -30,11 +30,19 @@ type PlayerScreenProps = {
   back: PageLink;
 };
 
+/** What keeps a player from being deleted, besides an account. */
+const UNDELETABLE: Record<GroupType, string> = {
+  basic: 'starting totals, a bracket or games, even deleted ones',
+  bowl: 'been in a bowl, even a deleted one',
+  kart: 'played games, even deleted ones',
+};
+
 /** Shows a player's record, and changes what the group keeps about them. */
 export function PlayerScreen(props: PlayerScreenProps) {
   const { session, groupType, player, isHidden, record } = props;
   const { onEditStartingTotals, onDone, back } = props;
   const isBowl = groupType === 'bowl';
+  const isKart = groupType === 'kart';
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
   const touchdowns = session.touchdownTotals(player.id);
@@ -69,7 +77,16 @@ export function PlayerScreen(props: PlayerScreenProps) {
           <Text role="heading" style={shared.heading}>
             {isBowl ? 'Matchup record' : 'All-time record'}
           </Text>
-          {record ? (
+          {record && isKart && (
+            <>
+              <View style={styles.numbers}>
+                <LabeledNumber label="Rings" value={record.wins} />
+                <LabeledNumber label="Games played" value={record.gamesPlayed} />
+              </View>
+              <Text style={shared.body}>Rank {record.rank} by rings</Text>
+            </>
+          )}
+          {record && !isKart && (
             <>
               <View style={styles.numbers}>
                 <LabeledNumber label="Wins" value={record.wins} />
@@ -84,7 +101,8 @@ export function PlayerScreen(props: PlayerScreenProps) {
                 Rank {record.rank} {isBowl ? 'by wins' : 'on the leaderboard'}
               </Text>
             </>
-          ) : (
+          )}
+          {!record && (
             <Text style={shared.body}>No {isBowl ? 'matchups' : 'games'} yet.</Text>
           )}
           {hasTotals && (
@@ -93,7 +111,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
             </Text>
           )}
         </View>
-        {isBowl ? (
+        {isBowl && (
           <View>
             <Text role="heading" style={shared.heading}>Touchdowns</Text>
             <View style={styles.numbers}>
@@ -101,7 +119,8 @@ export function PlayerScreen(props: PlayerScreenProps) {
               <LabeledNumber label="Caught" value={touchdowns.caught} />
             </View>
           </View>
-        ) : (
+        )}
+        {groupType === 'basic' && (
           <Button
             label={hasTotals ? 'Change starting totals' : 'Add starting totals'}
             look="plain"
@@ -150,8 +169,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
         ) : (
           <Text style={shared.body}>
             Players who joined with an account, or who have{' '}
-            {isBowl ? 'been in a bowl, even a deleted one' : 'starting totals, a bracket or games, even deleted ones'}
-            , can’t be deleted.
+            {UNDELETABLE[groupType]}, can’t be deleted.
           </Text>
         )}
       </PageScroll>

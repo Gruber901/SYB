@@ -13,8 +13,8 @@ export type RecordFields = {
   deleted: boolean;
 };
 
-/** What a group plays: team games and brackets, or Steve Young Bowls. */
-export type GroupType = 'basic' | 'bowl';
+/** What a group plays: team games and brackets, Steve Young Bowls, or Mario Kart. */
+export type GroupType = 'basic' | 'bowl' | 'kart';
 
 export type GroupRecord = RecordFields & {
   kind: 'group';

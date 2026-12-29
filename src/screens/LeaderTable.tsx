@@ -28,6 +28,12 @@ const TIES: LeaderColumn<LeaderboardRow> = {
   width: COUNT_WIDTH,
   valueOf: (row) => row.ties,
 };
+const GAMES_PLAYED: LeaderColumn<LeaderboardRow> = {
+  label: 'GP',
+  spokenLabel: 'Games played',
+  width: COUNT_WIDTH,
+  valueOf: (row) => row.gamesPlayed,
+};
 const SHARE_AND_GAMES: LeaderColumn<LeaderboardRow>[] = [
   {
     label: 'Win%',
@@ -35,12 +41,17 @@ const SHARE_AND_GAMES: LeaderColumn<LeaderboardRow>[] = [
     width: 46,
     valueOf: (row) => row.winPercentage.toFixed(1),
   },
-  { label: 'GP', spokenLabel: 'Games played', width: COUNT_WIDTH, valueOf: (row) => row.gamesPlayed },
+  GAMES_PLAYED,
 ];
 
 /** The columns of a player's record. A bowl group has no ties. */
 export const RECORD_COLUMNS = [...WINS_AND_LOSSES, TIES, ...SHARE_AND_GAMES];
 export const RECORD_COLUMNS_WITHOUT_TIES = [...WINS_AND_LOSSES, ...SHARE_AND_GAMES];
+/** In a Mario Kart group, where a win is a ring. */
+export const RING_COLUMNS: LeaderColumn<LeaderboardRow>[] = [
+  { label: 'Rings', width: MAIN_WIDTH, isMain: true, valueOf: (row) => row.wins },
+  { ...GAMES_PLAYED, label: 'Games', width: 60 },
+];
 
 type LeaderTableProps<Row> = {
   /** Read aloud. */
