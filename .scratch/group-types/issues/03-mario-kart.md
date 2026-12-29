@@ -26,4 +26,4 @@
 - 2026-12-28: Built, but not published: ticket 04 does that. Tried in a browser at phone size against the emulators: creating the group, adding players from Play, games of 3 and 4, changing the winner, deleting and restoring, Rings for all time and a week, and a player's page.
 - With 5 or more players tapped, the page asks for 2 to 4 and doesn't show who can get the ring.
 - As in a bowl group, the session refuses starting totals but the access rules don't.
-- The emulator test “a creator’s deletion that stopped halfway…” still fails most of the time, also without this change.
+- The emulator test “a creator’s deletion that stopped halfway…” failed most of the time, also without this change. Fixed afterwards, in a commit of its own.

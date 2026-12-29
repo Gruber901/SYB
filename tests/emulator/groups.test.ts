@@ -2113,6 +2113,9 @@ test.concurrent('a creator’s deletion that stopped halfway passes on their gro
   let works = 1;
   const session = openSession({
     ...storage,
+    // Checking it reopens this phone's watches. The emulator then fails to report changes
+    // to the closed ones, and so doesn't report them to other phones either.
+    async checkPassword() {},
     async updateNow(updates) {
       if (works-- === 0) throw new Error('The connection was lost');
       await storage.updateNow(updates);

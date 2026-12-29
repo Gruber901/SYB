@@ -5114,6 +5114,64 @@ test('nothing changes until every group that someone created is settled', async 
   expect(playerNamed(pat, 'Alex').isCreator).toBe(true);
 });
 
+/** A phone that never hears that its first change was accepted, so it is sent again. */
+function withLostAnswers(phone: InMemoryPhone): InMemoryPhone {
+  return {
+    ...phone,
+    async updateNow(updates) {
+      await phone.updateNow(updates);
+      // The second time, the person isn't in the group any more.
+      throw Object.assign(new Error('Refused'), { code: 'permission-denied' });
+    },
+  };
+}
+
+test('leaving groups to delete an account goes on when the answer to it was lost', async () => {
+  const database = createInMemoryDatabase();
+  const { creator, session, pat, basketball, chess } = await createGroupsOfAlex(
+    database,
+    withLostAnswers(database.connect()),
+  );
+  const settled = { [basketball.id]: playerNamed(pat, 'Pat').id, [chess.id]: null };
+
+  expect(await session.deleteAccount(ALEX.password, settled)).toBeUndefined();
+
+  await until(session, 'signed-out');
+  expect(namesOf(groupIn(creator).hiddenPlayers)).toEqual(['Alex']);
+  expect(playerNamed(pat, 'Pat').isCreator).toBe(true);
+  expect(await session.signIn(ALEX.email, ALEX.password)).toBe('wrong-email-or-password');
+});
+
+test('a group whose deletion was accepted is deleted, even if the answer was lost', async () => {
+  const database = createInMemoryDatabase();
+  const session = await openAppWithGroup({
+    ...database,
+    connect: (userId?: string) => withLostAnswers(database.connect(userId!)),
+  } as Database);
+
+  await session.deleteGroup();
+
+  await until(session, 'no-group');
+});
+
+test('an account stays when leaving a group is refused', async () => {
+  const database = createInMemoryDatabase();
+  const phone = database.connect();
+  const { session, pat, basketball, chess } = await createGroupsOfAlex(database, {
+    ...phone,
+    async updateNow() {
+      throw Object.assign(new Error('Refused'), { code: 'permission-denied' });
+    },
+  });
+  const settled = { [basketball.id]: playerNamed(pat, 'Pat').id, [chess.id]: null };
+
+  await expect(session.deleteAccount(ALEX.password, settled)).rejects.toThrow('Refused');
+
+  expect(namesOf(groupIn(pat).players)).toContain('Alex');
+  await session.signOut();
+  expect(await session.signIn(ALEX.email, ALEX.password)).toBeUndefined();
+});
+
 test.each([1, 2, 3])(
   'a creator’s deletion that stopped after %i groups is finished by repeating it',
   async (works) => {

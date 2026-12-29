@@ -861,6 +861,21 @@ export function createGroupSession({
     return [{ record: group, changes: { ...changed, creatorId } }, ...leaving];
   }
 
+  /**
+   * Saves changes after which this person isn't in the group any more, or it is deleted.
+   * When the answer to them is lost, they are sent again and then refused, because the
+   * first time worked. So a refusal counts only while the person still has the group.
+   */
+  async function leaveNow(groupId: string, updates: RecordUpdate[]) {
+    try {
+      await storage.updateNow(updates);
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+      const memberships = await loadCurrentMemberships(requireUserId());
+      if (memberships.some(({ group }) => group.id === groupId)) throw error;
+    }
+  }
+
   async function sendConfirmation() {
     try {
       await storage.sendConfirmation();
@@ -1172,10 +1187,9 @@ export function createGroupSession({
    * Needs signal. A delete that arrived later could take away a player someone had
    * joined as meanwhile, leaving them no way to choose another.
    */
-  async function deleteNow(record: GroupRecord | PlayerRecord) {
-    const userId = requireUserId();
-    const changes = { deleted: true, ...changedBy(userId) };
-    await storage.updateNow([{ record, changes } as RecordUpdate]);
+  async function deleteNow(record: PlayerRecord) {
+    const changes = { deleted: true, ...changedBy(requireUserId()) };
+    await storage.updateNow([{ record, changes }]);
   }
 
   /** Finishes once this phone shows the change, with or without signal. */
@@ -1521,7 +1535,9 @@ export function createGroupSession({
         );
         // Before any of them is left, since that can't be undone.
         if (!leaving.every((updates) => updates !== undefined)) return 'unsettled-groups';
-        for (const updates of leaving) await storage.updateNow(updates);
+        for (const [index, updates] of leaving.entries()) {
+          await leaveNow(memberships[index].group.id, updates);
+        }
         // Last, since only its owner can do the rest.
         await storage.deleteAccount();
         return undefined;
@@ -1612,7 +1628,9 @@ export function createGroupSession({
       if (!canDeleteGroup(group, requireUserId())) {
         throw new Error('Only the creator can delete a group');
       }
-      await deleteNow(group);
+      await leaveNow(group.id, [
+        { record: group, changes: { deleted: true, ...changedBy(requireUserId()) } },
+      ]);
     },
 
     async addPlayer(name) {
