@@ -16,6 +16,7 @@ import type {
 import { AddPlayerScreen } from './AddPlayerScreen';
 import { AttendanceScreen } from './AttendanceScreen';
 import { BowlHistoryScreen } from './BowlHistoryScreen';
+import { BowlLeadersScreen, type LeadersView } from './BowlLeadersScreen';
 import { BracketScreen } from './BracketScreen';
 import { BracketsScreen } from './BracketsScreen';
 import { CreateGroupScreen } from './CreateGroupScreen';
@@ -57,7 +58,9 @@ type GroupScreenProps = {
 };
 
 type Place =
-  | { name: Exclude<Tab, 'bowl'> }
+  | { name: Exclude<Tab, 'bowl' | 'leaders'> }
+  /** Without a view, it shows the first. */
+  | { name: 'leaders'; view?: LeadersView }
   | {
       name:
         | 'group'
@@ -325,12 +328,22 @@ export function GroupScreen(props: GroupScreenProps) {
       }
 
       case 'leaderboard':
-      case 'leaders':
         return (
           <LeaderboardScreen
             session={session}
-            title={TABS[place.name].label}
-            hasTies={place.name === 'leaderboard'}
+            period={period}
+            onChangePeriod={setPeriod}
+            onOpenPlayer={(playerId) => open({ name: 'player', playerId })}
+            groupLink={groupLink}
+          />
+        );
+
+      case 'leaders':
+        return (
+          <BowlLeadersScreen
+            session={session}
+            view={place.view ?? 'bowls-won'}
+            onChangeView={(view) => replace({ name: 'leaders', view })}
             period={period}
             onChangePeriod={setPeriod}
             onOpenPlayer={(playerId) => open({ name: 'player', playerId })}

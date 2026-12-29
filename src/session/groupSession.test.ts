@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { createInMemoryDatabase, type InMemoryPhone } from '../storage/inMemoryStorage';
 import type { Storage } from '../storage/storage';
 import {
+  type CountRow,
   createGroupSession,
   type GameDetails,
   type GroupType,
@@ -4363,6 +4364,124 @@ test('touchdowns don’t count once another phone’s drive puts someone else in
     expect(matchupIn(each, id, FINAL).drives).toEqual([]);
     expect(each.touchdownTotals(finalist)).toEqual({ asQuarterback: 1, caught: 0 });
   }
+});
+
+/** Starts a bowl with everyone, which one of them wins because all the others leave. */
+async function winBowl(session: ReturnType<typeof openApp>, winner: string) {
+  const { players } = groupIn(session);
+  const id = await session.createBowl({ name: `${winner}’s Bowl`, playerIds: idsOf(players) });
+  for (const { id: playerId, name } of players) {
+    if (name !== winner) await session.leaveBowl(id, playerId);
+  }
+  return id;
+}
+
+/** Each leader's rank, name and count. */
+const listLeaders = (leaders: CountRow[]) =>
+  leaders.map(({ rank, player, count }) => [rank, player.name, count]);
+
+test('bowls won count forfeited finals, equal ones share a rank, and nobody without one is listed', async () => {
+  const { session } = await openAppWithBowlOverTime();
+  for (const winner of ['Pat', 'Kim', 'Alex', 'Kim', 'Alex']) await winBowl(session, winner);
+
+  // The bowl that is still open has no champion, and Sam never won one.
+  expect(listLeaders(session.bowlLeadersFor('all').bowlsWon)).toEqual([
+    [1, 'Alex', 2],
+    [1, 'Kim', 2],
+    [3, 'Pat', 1],
+  ]);
+});
+
+test('touchdowns are listed as thrown and as caught, and equal players share a rank', async () => {
+  const { session, id, receiver, captain, other } = await openAppWithMatchup();
+  await recordDrives(session, id, FIRST, [true, true, false, false]);
+  const quarterbacks = [captain, other].map(
+    (side) => quarterbackAt(session, id, FIRST, side).name,
+  );
+
+  const { thrown, caught } = session.bowlLeadersFor('all');
+
+  expect(listLeaders(thrown)).toEqual(quarterbacks.sort().map((name) => [1, name, 1]));
+  expect(listLeaders(caught)).toEqual([[1, receiver.name, 2]]);
+});
+
+test('in a period, a bowl counts by when it finished and a touchdown by when it was recorded', async () => {
+  const { session, id, skipDay } = await openAppWithBowlOverTime();
+  const skipDays = (count: number) => {
+    for (let day = 0; day < count; day++) skipDay();
+  };
+  // On December 25, 26 and 27.
+  for (const position of [FIRST, SECOND, FINAL]) {
+    await playMatchup(session, id, position, 'a');
+    skipDay();
+  }
+  const champion = bracketIn(session, id).champion!.name;
+  const weekly = () => {
+    const { bowlsWon, thrown, caught } = session.bowlLeadersFor('week');
+    const add = (rows: CountRow[]) => rows.reduce((sum, { count }) => sum + count, 0);
+    return { bowlsWon: listLeaders(bowlsWon), thrown: add(thrown), caught: add(caught) };
+  };
+
+  // From December 27, so only the final counts, and with it the whole bowl.
+  skipDays(6);
+  expect(session.today()).toBe('2027-01-03');
+  expect(weekly()).toEqual({ bowlsWon: [[1, champion, 1]], thrown: 1, caught: 1 });
+
+  // Correcting an old touchdown doesn't make it a new one.
+  const { drives } = matchupIn(session, id, FIRST);
+  const order = drives.findIndex(({ isTouchdown }) => isTouchdown);
+  await session.changeDrive(id, FIRST, order, touchdownIn(session, id, FIRST));
+  expect(weekly()).toMatchObject({ thrown: 1, caught: 1 });
+
+  skipDay();
+  expect(weekly()).toEqual({ bowlsWon: [], thrown: 0, caught: 0 });
+  expect(listLeaders(session.bowlLeadersFor('month').bowlsWon)).toEqual([[1, champion, 1]]);
+});
+
+test('ending a matchup on a later day doesn’t change when its touchdowns were recorded', async () => {
+  const { session, id, skipDay } = await openAppWithBowlOverTime();
+  await pickSides(session, id, FIRST);
+  await recordDrives(session, id, FIRST, [true, false, true]);
+  for (let day = 0; day < 8; day++) skipDay();
+
+  await session.endMatchup(id, FIRST);
+
+  expect(session.bowlLeadersFor('week')).toEqual({ bowlsWon: [], thrown: [], caught: [] });
+  expect(session.bowlLeadersFor('all').thrown).toMatchObject([{ count: 2 }]);
+});
+
+test('deleting, restoring or correcting a bowl changes every view of its leaders', async () => {
+  const { session, id } = await openAppWithBowlOverTime();
+  for (const position of [FIRST, SECOND, FINAL]) await playMatchup(session, id, position, 'a');
+  const views = () => {
+    const { bowlsWon, thrown, caught } = session.bowlLeadersFor('all');
+    return { wins: leaderboardIn(session), bowlsWon, thrown, caught };
+  };
+  const before = views();
+  const [champion, runnerUp] = [
+    quarterbackAt(session, id, FINAL, 'a').name,
+    quarterbackAt(session, id, FINAL, 'b').name,
+  ];
+  expect(listLeaders(before.bowlsWon)).toEqual([[1, champion, 1]]);
+
+  await session.deleteBracket(id);
+  expect(views()).toEqual({ wins: [], bowlsWon: [], thrown: [], caught: [] });
+  await session.restoreBracket(id);
+  expect(views()).toEqual(before);
+
+  // The final's touchdown was the other quarterback's, so that one is the champion.
+  const { drives } = matchupIn(session, id, FINAL);
+  const scored = drives.findIndex(({ isTouchdown }) => isTouchdown);
+  const missed = drives.findIndex(({ side }) => side === 'b');
+  await session.changeDrive(id, FINAL, missed, touchdownIn(session, id, FINAL), {
+    removedTries: 0,
+    matchesToClear: [],
+  });
+  await session.changeDrive(id, FINAL, scored, NO_TOUCHDOWN);
+  const after = views();
+  expect(listLeaders(after.bowlsWon)).toEqual([[1, runnerUp, 1]]);
+  expect(listLeaders(after.thrown)).toEqual([[1, runnerUp, 2], [2, champion, 1]]);
+  expect(after.wins[0]).toMatchObject({ name: runnerUp, wins: 2 });
 });
 
 const SAM = { email: 'sam@example.com', password: 'long enough' };

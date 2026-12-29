@@ -38,6 +38,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
   const [hasRemovedAccess, setHasRemovedAccess] = useState(false);
   const saving = useSaving();
   const touchdowns = session.touchdownTotals(player.id);
+  const bowlWins = session.bowlLeadersFor('all').bowlsWon.find((row) => row.player.id === player.id);
   const hasTotals = hasStartingTotals(player.startingTotals);
   const rename = useRename({
     current: player.name,
@@ -58,8 +59,16 @@ export function PlayerScreen(props: PlayerScreenProps) {
   return (
     <Page back={back} main={rename.button}>
       <PageScroll title={player.name}>
+        {isBowl && (
+          <View>
+            <Text role="heading" style={shared.heading}>Bowls won</Text>
+            <Text style={shared.number}>{bowlWins?.count ?? 0}</Text>
+          </View>
+        )}
         <View>
-          <Text role="heading" style={shared.heading}>All-time record</Text>
+          <Text role="heading" style={shared.heading}>
+            {isBowl ? 'Matchup record' : 'All-time record'}
+          </Text>
           {record ? (
             <>
               <View style={styles.numbers}>
@@ -68,12 +77,15 @@ export function PlayerScreen(props: PlayerScreenProps) {
                 {!isBowl && <LabeledNumber label="Ties" value={record.ties} />}
               </View>
               <Text style={shared.body}>
-                {record.winPercentage.toFixed(1)}% wins in {count(record.gamesPlayed, 'game')}
+                {record.winPercentage.toFixed(1)}% wins in{' '}
+                {count(record.gamesPlayed, isBowl ? 'matchup' : 'game')}
               </Text>
-              <Text style={shared.body}>Rank {record.rank} on the leaderboard</Text>
+              <Text style={shared.body}>
+                Rank {record.rank} {isBowl ? 'by wins' : 'on the leaderboard'}
+              </Text>
             </>
           ) : (
-            <Text style={shared.body}>No games yet.</Text>
+            <Text style={shared.body}>No {isBowl ? 'matchups' : 'games'} yet.</Text>
           )}
           {hasTotals && (
             <Text style={shared.body}>
@@ -85,7 +97,7 @@ export function PlayerScreen(props: PlayerScreenProps) {
           <View>
             <Text role="heading" style={shared.heading}>Touchdowns</Text>
             <View style={styles.numbers}>
-              <LabeledNumber label="As quarterback" value={touchdowns.asQuarterback} />
+              <LabeledNumber label="Thrown" value={touchdowns.asQuarterback} />
               <LabeledNumber label="Caught" value={touchdowns.caught} />
             </View>
           </View>

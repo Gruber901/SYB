@@ -52,10 +52,47 @@ export function rankPlayers<Player extends { id: string; startingTotals: Startin
     }))
     .filter(({ gamesPlayed }) => gamesPlayed > 0)
     .sort(byBest);
+  return addRanks(ordered, byBest);
+}
+
+/** Something that counts for a player on a calendar date, such as a bowl they won. */
+export type Counted = { playerId: string; date: string };
+
+/** How many a player has, and where that puts them among the others. */
+export type CountStanding<Player> = {
+  player: Player;
+  /** Counts from 1. */
+  rank: number;
+  count: number;
+};
+
+/**
+ * Ranks the players who have any by how many they have. Equal players share a rank, and
+ * stay in the order given. With a range, only what is dated in it counts.
+ */
+export function rankByCount<Player extends { id: string }>(
+  players: Player[],
+  all: Counted[],
+  range?: DateRange,
+): CountStanding<Player>[] {
+  const counted = range ? all.filter(({ date }) => isWithin(date, range)) : all;
+  const byMost = (a: { count: number }, b: { count: number }) => b.count - a.count;
+  const ordered = players
+    .map((player) => ({
+      player,
+      count: counted.filter(({ playerId }) => playerId === player.id).length,
+    }))
+    .filter(({ count }) => count > 0)
+    .sort(byMost);
+  return addRanks(ordered, byMost);
+}
+
+/** Gives players in order their ranks. Those that `compare` finds equal share one. */
+function addRanks<T>(ordered: T[], compare: (a: T, b: T) => number): (T & { rank: number })[] {
   return ordered.map((standing) => ({
     ...standing,
     // The place of the first player who is equal, so the ranks after them are skipped.
-    rank: ordered.findIndex((other) => byBest(standing, other) === 0) + 1,
+    rank: ordered.findIndex((other) => compare(standing, other) === 0) + 1,
   }));
 }
 

@@ -48,8 +48,11 @@ import {
 } from '../rules/games';
 import {
   areValidStartingTotals,
+  type Counted,
+  type CountStanding,
   hasStartingTotals,
   NO_STARTING_TOTALS,
+  rankByCount,
   rankPlayers,
   type Standing,
   type StartingTotals,
@@ -346,6 +349,19 @@ export type PeriodLeaderboard = {
   from?: string;
 };
 
+/** How many of something a player has, such as bowls won. */
+export type CountRow = CountStanding<PlayerView>;
+
+/** Who has the most in a period, without those who have none. */
+export type BowlLeaders = {
+  /** By the date a bowl finished. */
+  bowlsWon: CountRow[];
+  /** Touchdowns as quarterback, by the date they were recorded. */
+  thrown: CountRow[];
+  /** The same touchdowns, for whoever caught them. */
+  caught: CountRow[];
+};
+
 /** A player's touchdowns in every bowl. */
 export type TouchdownTotals = { asQuarterback: number; caught: number };
 
@@ -582,6 +598,8 @@ export type GroupSession = {
    * changes.
    */
   leaderboardFor(period: Period): PeriodLeaderboard;
+  /** For the same period as `leaderboardFor`, and worked out when called too. */
+  bowlLeadersFor(period: Period): BowlLeaders;
   /** Worked out when called, so call it again when the state changes. */
   touchdownTotals(playerId: string): TouchdownTotals;
   /**
@@ -1088,6 +1106,13 @@ export function createGroupSession({
       score: countTouchdowns(drives),
       ...(date !== undefined && { date }),
     });
+  }
+
+  /** The dates a period covers. Missing for all time. */
+  function rangeOf(period: Period): DateRange | undefined {
+    if (period === 'all') return undefined;
+    const today = toCalendarDate(now());
+    return { from: startOfPeriod(period, today), to: today };
   }
 
   function requireCurrentTeams(): CurrentTeamsRecord {
@@ -1650,18 +1675,37 @@ export function createGroupSession({
     today: () => toCalendarDate(now()),
 
     leaderboardFor(period) {
+      const range = rangeOf(period);
+      return {
+        rows: viewLeaderboard(requireOpenGroup(), requireUserId(), range),
+        from: range?.from,
+      };
+    },
+
+    bowlLeadersFor(period) {
       const data = requireOpenGroup();
-      const userId = requireUserId();
-      if (period === 'all') return { rows: viewLeaderboard(data, userId) };
-      const today = toCalendarDate(now());
-      const from = startOfPeriod(period, today);
-      return { rows: viewLeaderboard(data, userId, { from, to: today }), from };
+      const everyone = viewEveryone(data, requireUserId());
+      const range = rangeOf(period);
+      const touchdowns = listTouchdowns(data);
+      const dateOf = ({ createdAt }: DriveRecord) => toCalendarDate(new Date(createdAt));
+      const thrown = touchdowns.map((touchdown) => ({
+        playerId: touchdown.quarterbackId,
+        date: dateOf(touchdown),
+      }));
+      const caught = touchdowns.flatMap((touchdown) =>
+        touchdown.caughtBy === null
+          ? []
+          : [{ playerId: touchdown.caughtBy, date: dateOf(touchdown) }],
+      );
+      return {
+        bowlsWon: rankByCount(everyone, listBowlWins(data), range),
+        thrown: rankByCount(everyone, thrown, range),
+        caught: rankByCount(everyone, caught, range),
+      };
     },
 
     touchdownTotals(playerId) {
-      const touchdowns = listCountedDrives(requireOpenGroup()).filter(
-        ({ isTouchdown }) => isTouchdown,
-      );
+      const touchdowns = listTouchdowns(requireOpenGroup());
       return {
         asQuarterback: touchdowns.filter((d) => d.quarterbackId === playerId).length,
         caught: touchdowns.filter(({ caughtBy }) => caughtBy === playerId).length,
@@ -1878,11 +1922,17 @@ export function createGroupSession({
       if (!record || !winnerIfEnded) throw new Error('The matchup can’t end yet, or is over');
       const userId = requireUserId();
       const result = newMatchupGame(userId, { bracketId, ...position }, quarterbacks, drives);
-      const { order, quarterbackId, isTouchdown, caughtBy } = drives[drives.length - 1];
-      // With the last drive, so that the database refuses this if the drives were deleted
-      // meanwhile.
-      const last = newDrive(userId, record, { order, quarterbackId, isTouchdown, caughtBy });
-      await untilShown(storage.write([last, result]));
+      // With a drive, so that the database refuses this if the drives were deleted meanwhile.
+      // Writing it again changes its date, which matters only for touchdowns. A matchup can
+      // only end early at two touchdowns to none, so the other quarterback has missed.
+      const { order, quarterbackId } = drives.find(({ isTouchdown }) => !isTouchdown)!;
+      const missed = newDrive(userId, record, {
+        order,
+        quarterbackId,
+        isTouchdown: false,
+        caughtBy: null,
+      });
+      await untilShown(storage.write([missed, result]));
     },
 
     async leaveBowl(bracketId, playerId) {
@@ -2366,6 +2416,31 @@ function findForfeitWinner(
   return forfeitWinnerOf({ a: a[0], b: b[0] }, listLeftIds(bracket));
 }
 
+/**
+ * Who won a bracket and the date of its final. If that was forfeited, it is the last date
+ * that someone played or left. Missing until there is a champion.
+ */
+function findFinish(
+  bracket: BracketRecord,
+  rounds: BracketMatch<BracketTeam, GameRecord>[][],
+  games: GameRecord[],
+): { champion: BracketTeam; date: string } | undefined {
+  const [final] = rounds[rounds.length - 1];
+  const champion = advancingFrom(final);
+  const date = final.game?.date ?? findLastDate(bracket, games);
+  return champion && date !== undefined ? { champion, date } : undefined;
+}
+
+/** Whoever won each bowl that isn't deleted, and when. */
+function listBowlWins({ brackets, games }: GroupData): Counted[] {
+  return brackets
+    .filter(({ bowl, deleted }) => bowl && !deleted)
+    .flatMap((bracket) => {
+      const finish = findFinish(bracket, arrangeBracket(bracket, games), games);
+      return finish ? [{ playerId: finish.champion.playerIds[0], date: finish.date }] : [];
+    });
+}
+
 /** The latest calendar date on which someone played in a bowl or left it. */
 function findLastDate(bracket: BracketRecord, games: GameRecord[]): string | undefined {
   return [...listBracketGames(bracket, games), ...(bracket.departures ?? [])]
@@ -2422,17 +2497,18 @@ function listDrives(
 }
 
 /**
- * The drives of every bowl that isn't deleted, even in matchups underway or forfeited.
+ * The touchdowns of every bowl that isn't deleted, even in matchups underway or forfeited.
  * Leaves out matchups that aren't in the bowl since an earlier result changed.
  */
-function listCountedDrives(data: GroupData): DriveRecord[] {
+function listTouchdowns(data: GroupData): DriveRecord[] {
   return data.brackets
     .filter((bracket) => !bracket.deleted)
     .flatMap((bracket) =>
       arrangeBracket(bracket, data.games)
         .flat()
         .flatMap((match) => readMatchup(bracket, match, data)?.drives ?? []),
-    );
+    )
+    .filter(({ isTouchdown }) => isTouchdown);
 }
 
 function findNext(
@@ -2623,8 +2699,7 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
         };
       }),
     );
-    const [final] = rounds[rounds.length - 1];
-    const champion = advancingFrom(final);
+    const finish = findFinish(bracket, matchesByRound, games);
     return {
       id: bracket.id,
       name: bracket.name,
@@ -2632,8 +2707,8 @@ function viewGroup(data: GroupData, userId: string, siteUrl: string): GroupView 
       teams: bracket.teams.map((team) => viewTeam(team, bracket)),
       rounds,
       ...findNext(rounds),
-      champion,
-      finishedOn: champion && (final.game?.date ?? findLastDate(bracket, games)),
+      champion: finish && viewTeam(finish.champion, bracket),
+      finishedOn: finish?.date,
       canReorder: canReorder(bracket, data),
       gameCount: listBracketGames(bracket, games).length,
     };
