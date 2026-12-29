@@ -6,6 +6,8 @@ Status: draft, waiting for approval. Intended label once a tracker exists: `read
 
 Items marked **(default)** were chosen by Claude rather than by the project owner, and are open to change.
 
+**Replaced in part:** a group now has one type, chosen when it is created and never changed: Basic, Steve Young Bowl or Mario Kart. `.scratch/group-types/spec.md` says what each one shows and does, and wins where the two disagree.
+
 ## Terms
 
 | Term | Meaning |
@@ -290,7 +292,7 @@ One-handed use, sunlight readability, adding to the home screen, opening without
 - App Store, TestFlight and Google Play versions.
 - Watch-only members or other permission levels beyond the creator's.
 - Games with three or more sides.
-- Game types or separate leaderboards within one group.
+- Several game types or separate leaderboards within one group. A group has one type.
 - Skill-balanced teams, or seeding by record.
 - Double elimination, round robin and third-place matches.
 - Choosing only some people as quarterbacks in a bowl.

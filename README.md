@@ -2,6 +2,8 @@
 
 A phone-first website for tracking casual games between friends. What it does and why is in [docs/specs/version-1.md](docs/specs/version-1.md).
 
+Each group has one type, chosen when it is created: Basic for team games and brackets, Steve Young Bowl, or Mario Kart. They are described in [.scratch/group-types/spec.md](.scratch/group-types/spec.md).
+
 Live site: https://sybowl-650fe.web.app
 
 ## Set up
