@@ -4,6 +4,8 @@
 
 **Builds on:** `docs/specs/version-1.md`. Its terms are used here. Where they disagree, this spec wins.
 
+**Replaced in part:** the key was replaced by accounts and is gone from the app. `.scratch/accounts/spec.md` says how a home screen app now knows the person: they sign in once from the new icon. Everything about the key below is kept only as history: “The key”, the last item under “To confirm”, and in “Adding it to the home screen” the “Your key” page, the key in the address, leaving out the manifest, the warning about an older icon and the difference on Android. The rest still applies.
+
 Items marked **(default)** were chosen by Claude rather than by the owner, and are open to change.
 
 ## Problem
@@ -21,7 +23,7 @@ Separately, the app looks for a new version only when it starts. One left open i
 - The page warns that someone who already has an icon should delete it first, and that creator rights to a group created in that old copy are lost with it. They need that group's invite link to get back in.
 - On Android, the page shows only the steps, without a key, because the installed app shares the browser's data.
 
-## The key
+## The key (replaced by accounts)
 
 - Opening the app with a key signs it in as the same person, with all their groups and the creator's rights.
 - The key is made when the page is first opened, which needs a connection.

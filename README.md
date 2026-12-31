@@ -29,9 +29,15 @@ In another, start the app, then open http://localhost:8081:
 npm run web
 ```
 
-Accounts are local too. No emails are sent: the links that confirm an address or reset a password are printed in the first terminal.
+Accounts are local too, so create one first:
 
-This uses only the local emulators, so nothing reaches the live site. Local data is lost when the emulators stop.
+1. Tap "Create an account". Any made-up email works, such as `sam@example.com`, with a password of at least 8 characters.
+2. No email is sent. The first terminal prints "To verify the email address sam@example.com, follow this link:" and a link. Open it on the same computer.
+3. "Check your email" moves on by itself within a few seconds.
+
+For a second person, do the same in a private window or another browser. "Forgot password" also prints its link in the first terminal. Replace `NEW_PASSWORD_HERE` at the end of that link with the new password before opening it.
+
+This uses only the local emulators, so nothing reaches the live site. Local data, accounts included, is lost when the emulators stop.
 
 ## Test
 

@@ -13,9 +13,10 @@ Items marked **(default)** were chosen by Claude rather than by the project owne
 | Term | Meaning |
 |---|---|
 | **Group** | A set of friends who share players, games, brackets and one leaderboard. |
-| **Player** | A named person in a group who can be put on teams. A player may or may not have a phone linked. |
-| **Member** | A phone that has joined a group, linked to one player. |
-| **Creator** | The member who created the group. |
+| **Player** | A named person in a group who can be put on teams. A player may or may not belong to a member. |
+| **Account** | An email and password that a person signs in with. Other people never see the email. |
+| **Member** | An account that has joined a group, linked to one player. |
+| **Creator** | The member who created the group, or whom its creator passed it on to when deleting their account. |
 | **Current teams** | The group's live, shared result of the team maker. |
 | **Game** | One contest between exactly two sides. |
 | **Team bracket** | A single elimination bracket between teams of players. |
@@ -33,7 +34,7 @@ My friends and I play casual games such as pickup football, and we track who won
 
 ## Solution
 
-A phone-first web app that opens from a link, with nothing to install and no login. A friend opens an invite, types their name and is in the group. From then on, everyone in the group sees teams, scores, drives, brackets and the leaderboard update live, and anyone can record results.
+A phone-first web app that opens from a link, with nothing to install. Everyone has an account with an email and password, and stays signed in on that browser. A friend opens an invite, signs in or creates an account, types their name and is in the group. From then on, everyone in the group sees teams, scores, drives, brackets and the leaderboard update live, and anyone can record results.
 
 The app splits whoever showed up into random teams, records a game in a few taps, runs single elimination brackets and Steve Young Bowls, and calculates a long-term leaderboard from the recorded games. It works one-handed in sunlight and keeps recording through weak signal.
 
@@ -55,10 +56,10 @@ The app splits whoever showed up into random teams, records a game in a few taps
 ### Inviting and live updates
 12. As a group member, I want to share an invite link, so that I can add friends through any chat app.
 13. As a group member, I want to show a QR code, so that people beside me can join by pointing their camera at it.
-14. As an invited friend, I want to join by typing only my name, so that I don't need an account or an install.
-15. As an invited friend whose name is already listed, I want to be asked "Is this you?", so that I keep my existing record.
+14. As an invited friend, I want the invite to stay open while I sign in or create an account, and then to type only my name, so that joining is quick and needs no install.
+15. As an invited friend whose name is already listed, I want to be asked "Is this you?", so that I keep my existing record. A name that someone else has joined as can't be taken.
 16. As an invited friend who shares a name with someone else, I want to say "no" and be asked for a different name, so that our records don't mix.
-17. As a member with a new phone, I want to open the invite again and choose my name, so that I get back in.
+17. As a member with a new phone, I want to sign in with my account, so that all my groups are there.
 18. As a group member, I want to reset the invite link, so that an old link stops working if it spreads too far.
 19. As an existing member, I want to stay in the group after the link is reset, so that a reset doesn't lock me out.
 20. As the creator, I want to remove a member's access, so that an unwanted person can no longer see or change the group.
@@ -162,7 +163,7 @@ The app splits whoever showed up into random teams, records a game in a few taps
 ### Platform
 - Expo SDK 58, React Native and TypeScript, delivered as a website for iPhone and Android browsers. Using Expo keeps an installed version possible later.
 - The site can be added to the home screen, and a cached copy can open without signal after a first visit.
-- Firebase provides the shared database (Firestore), anonymous sign-in and website hosting, all on the no-payment-card plan. Paid features such as server functions are not used.
+- Firebase provides the shared database (Firestore), email and password sign-in and website hosting, all on the no-payment-card plan. Paid features such as server functions are not used.
 - Free-plan limits confirmed in search: 50,000 reads and 20,000 writes a day. Hosting limits were not confirmed and must be checked during setup.
 - This replaces the earlier on-device SQLite plan.
 
@@ -170,13 +171,13 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - **Rules:** pure logic with no screens, storage, clock or randomness of its own. Covers team splitting, leaderboard math, bracket structure and progress, and matchup progress.
 - **Group session:** the single entry point screens use. It accepts actions (such as "record game" or "change drive") and provides live views (such as leaderboard, bracket and current teams). Randomness, the current date and ID creation are passed in.
 - **Storage:** a small interface used by the group session, with a Firebase version for the real app and an in-memory version for tests. No screen talks to Firebase directly.
-- **Access rules:** Firestore security rules that decide who can read and write.
-- **Screens:** Groups, Players, Play, Teams, Record/edit game, Leaderboard, Player page, Brackets, Bracket, Leave a bowl, Pick sides, Matchup, Games, Recently deleted, Invite, Join. The tabs are Play, Games, Brackets, Leaderboard and Groups.
+- **Access rules:** Firestore security rules that decide who can read and write. Only an account with a confirmed email counts as signed in.
+- **Screens:** Sign in, Create an account, Check your email, Forgot password, Account, Change password, Delete account, Groups, Players, Play, Teams, Record/edit game, Leaderboard, Player page, Brackets, Bracket, Leave a bowl, Pick sides, Matchup, Games, Recently deleted, Invite, Join. The tabs are Play, Games, Brackets, Leaderboard and Groups.
 
 ### Data
 - **Group:** name, creator.
-- **Player:** group, name, hidden or not, starting wins, losses and ties.
-- **Member:** group, anonymous sign-in ID, linked player.
+- **Player:** group, name, the member it belongs to or none while the name is free, hidden or not, starting wins, losses and ties.
+- **Member:** group, account ID, linked player.
 - **Invite:** group, current secret code. Resetting replaces the code.
 - **Current teams:** one per group, holding who showed up and the team assignments.
 - **Game:** group, calendar date, state (in progress or finished), result (side A, side B or tie), optional scores, players on each side, and bracket, round and slot when it belongs to a bracket.
@@ -234,13 +235,14 @@ The app splits whoever showed up into random teams, records a game in a few taps
 - A bowl whose final was forfeited finished on the last date someone played in it or left it. **(default)**
 
 ### Sharing and conflicts
-- The first join needs a connection. After that, recording works without signal and syncs on reconnect.
+- Signing in and joining need a connection. After that, recording works without signal and syncs on reconnect.
 - Creating a group, and deleting a player or a group, need a connection and are never sent later. A late delete could remove a player someone had since joined as.
 - When two people change the same thing, the last change to reach the database wins. The exception is who left a bowl: a phone without signal that didn't know of someone who left before is refused, and says so, and its change has to be made again. **(default)**
 - A bracket match and each drive have predictable IDs, so two phones recording the same one update a single record.
 - Changes that belong together are written as one batch, because Firestore batches work offline and its transactions do not.
 - Any member can edit anything in the group and reset the invite. Only the creator can remove a member's access or delete the group.
-- Joining requires the current invite code, checked by the access rules.
+- Joining requires a signed-in account and the current invite code, checked by the access rules. Only a free name can be claimed, and removing a member's access frees theirs.
+- `.scratch/accounts/spec.md` has the details of accounts, including what deleting one does.
 - Name matching on joining ignores capital letters and surrounding spaces. **(default)**
 
 ### Screen style
@@ -275,7 +277,10 @@ Nearly all tests run here, using in-memory storage and fixed randomness, dates a
 
 ### Seam 2: storage and access rules against the Firebase emulator
 A small set of tests that in-memory storage can't stand in for:
+- Creating an account, confirming its email and signing in. Unconfirmed and anonymous accounts being refused.
 - Joining with a current, wrong and reset invite code.
+- Two people claiming one name, and a claimed name being refused.
+- Passing a group on, and deleting an account.
 - Non-members and removed members being refused.
 - Creator-only actions being refused to other members.
 - A change on one connection appearing on another.
@@ -288,7 +293,8 @@ One-handed use, sunlight readability, adding to the home screen, opening without
 
 ## Out of Scope
 
-- Logins, chat, payments, ads and notifications.
+- Signing in with Google, Apple, a phone number or an emailed link.
+- Chat, payments, ads and notifications.
 - App Store, TestFlight and Google Play versions.
 - Watch-only members or other permission levels beyond the creator's.
 - Games with three or more sides.
@@ -302,8 +308,8 @@ One-handed use, sunlight readability, adding to the home screen, opening without
 ## Further Notes
 
 - **Bowl length:** a bowl takes one fewer matchup than its number of players. Ten players means 9 matchups and up to 36 drives before overtime, with 6 players skipping round one. If that proves too long, choosing who competes as quarterback is the first change to consider.
-- **Open invites:** anyone holding the current link can join, edit, and claim an existing name. Resetting the link is the protection.
-- **iPhone storage:** Safari can clear a site's saved data after about a week of use without a visit. Home screen apps are exempt but keep separate storage, so a new icon doesn't know who the person is. Accounts will settle this, as `.scratch/accounts/spec.md` describes.
+- **Open invites:** anyone with an account who holds the current link can join, edit, and claim a name nobody has joined as. Resetting the link is the protection.
+- **iPhone storage:** Safari can clear a site's saved data after about a week of use without a visit. Home screen apps are exempt but keep separate storage, so a new icon asks the person to sign in once.
 - **Unsent changes:** changes made without signal exist only on that phone until it reconnects.
 - **Free plan:** if a daily limit is reached, sharing stops until it resets.
 - **Owner setup:** the owner creates the Firebase project and signs in on the development PC. Commits use the "Gruber901" GitHub account and its no-reply address, for this project only, because the repository is public.
