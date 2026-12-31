@@ -5247,3 +5247,15 @@ test.each([
   }
   expect(await session.signIn(ALEX.email, ALEX.password)).toBe('wrong-email-or-password');
 });
+
+test('a group is loaded at once, without waiting for its own record first', async () => {
+  const database = createInMemoryDatabase();
+  await createSamsGroup(database);
+  const phone = database.connect();
+  const session = openNewBrowser(database, { ...phone, watchGroupRecord: () => () => {} });
+  await until(session, 'signed-out');
+
+  await session.signIn(SAM.email, SAM.password);
+
+  await untilOpen(session, 'Sunday Football');
+});

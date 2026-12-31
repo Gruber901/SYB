@@ -1322,6 +1322,17 @@ export function createGroupSession({
         .find((record) => record && !record.deleted);
     }
 
+    /**
+     * The group that `pickGroup` most likely gives once all the records are loaded. It is
+     * loaded meanwhile, since each wait for the database is long on a phone.
+     */
+    function guessGroupId(): string | undefined {
+      const groupIds = [...(memberships ?? [])]
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(({ groupId }) => groupId);
+      return groupIds.find((groupId) => groupId === lastGroup.read()) ?? groupIds[0];
+    }
+
     function listGroups(): GroupSummary[] {
       return [...groupRecords.values()]
         .filter((record) => !record.deleted)
@@ -1406,7 +1417,7 @@ export function createGroupSession({
         return;
       }
       const picked = pickGroup();
-      watchOpenGroup(picked === 'loading' ? undefined : picked?.id);
+      watchOpenGroup(picked === 'loading' ? guessGroupId() : picked?.id);
       if (picked === undefined) {
         setState({ status: 'no-group', email, hasUnsharedChanges });
       } else if (picked === 'loading' || !openGroupData) {
